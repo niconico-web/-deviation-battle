@@ -189,6 +189,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         SC.ilvl = ilvl; PW = pw || { hp: 1, dmg: 1, spd: 1 };
     }
     const RUSHD = window.STAGE_DATA.RUSH, CD = window.STAGE_DATA.CORRIDOR, RUSHD_EXTREME = window.STAGE_DATA.RUSH_DIFFS.length - 1;
+    const DG = (CORR_ON && stage.dungeon && window.SBDungeons) ? window.SBDungeons.get(stage.dungeon) : null;      // 名物ダンジョン（無限回廊のしくみを使う、終わりのあるテーマ別ダンジョン。stage-data.js）
+    const CMOBS = () => (DG ? DG.mobs : CD.mobs);
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const RS = { ph: 0, st: 0, t: 0, limit: 0, inter: 0 };      // ボスラッシュの進行：ph=フェーズ(1〜6)、st=0待機/1戦闘中/2幕間、t=フェーズ開始からの秒、limit=制限秒、inter=幕間の残り秒
     const TILE = 22, CELL_T = 14;                                  // 無限回廊：1タイルの大きさ(px)／1区画の幅（タイル数。区画の中に部屋を1つ作り、区画どうしを通路でつなぐ＝トルネコの大冒険のような構造）
@@ -339,7 +341,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function adoptEnemies() {
         enemies = enemies.map(e => {
             const def = e.boss ? { name: stage.boss.name, icon: stage.boss.icon, color: stage.boss.color, arch: 'chaser' }
-                : (CORR_ON ? (CD.mobs.find(d => d.name === e.def.name) || (e.def.name === CD.mimic.name ? CD.mimic : CD.mobs[0])) : (stage.enemies.find(d => d.name === e.def.name) || stage.enemies[0]));
+                : (CORR_ON ? (CMOBS().find(d => d.name === e.def.name) || (e.def.name === CD.mimic.name ? CD.mimic : CMOBS()[0])) : (stage.enemies.find(d => d.name === e.def.name) || stage.enemies[0]));
             const st = enemyStats(def, e.boss, e.elite);
             return { id: e.id, def: def, arch: def.arch, boss: e.boss, elite: !!e.elite, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp, dmg: st.dmg, spd: st.spd, r: e.r,
                 t: 0, state: 0, st: { burn: 0, burnT: 0, poison: 0, poisonT: 0, slowT: 0, stunT: 0, bleed: 0, bleedT: 0, curseT: 0, weakenT: 0, blindT: 0 }, kx: 0, ky: 0, aim: 0, fuse: 0, patIdx: 0, enraged: e.hp / e.maxHp < 0.5, air: 0, mv: null };
@@ -956,6 +958,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const hpR = e.hp / e.maxHp;
         if (!e.enraged && hpR < 0.5) { e.enraged = true; netAnnounce('ボスが激昂した！', 1800); }
         const pats = bdef(e).patterns, SET = setOf(e);
+        if (e.mel == null) e.mel = bossMeleeOK(e);
+        if (e.mel && e.state === 0 && !e.mv && (e.ma || e.t >= 0.1)) { if (meleeUpdate(e, dt, d, ang, 0, 0, 0, true)) return; }      // 通常攻撃：近づいたら、溜め→ドット攻撃→硬直（その間は歩かず、次の技も始めない）
         // 歩行
         if (e.state === 0 && !bdef(e).stand) { const sp = e.spd * slow * (e.enraged ? 1.3 : 0.8); if (d > 150) { e.x += Math.cos(ang) * sp * dt; e.y += Math.sin(ang) * sp * dt; } }
         // 技セット(boss-moves.js)があるボスは技の合間を短めにして、技そのものの見せ場を増やす
@@ -1365,6 +1369,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (e.dead) return;
         if (e.arch === 'wcore' && WS) { wormCoreBreak(e); return; }      // 核は、すぐには壊れない（中と外が同時に壊したときだけ）
         e.dead = true; e.hp = 0;
+        if (window.InnateRuntime && InnateRuntime.active()) InnateRuntime.event('kill', { id: iidOf(e), x: e.x, y: e.y, r: e.r || 20, name: String(e.name || ''), icon: String(e.icon || ''), color: String(e.color || ''), maxHp: e.maxHp || 0, boss: !!e.boss });      // 固有能力のコードへ「敵を倒した」を伝える
         run.kills++;
         if (e.boss && GMK === 'worm') wormCleanup(true);
         if (e.boss && GMK === 'necro') necroCleanup();
@@ -1850,6 +1855,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         accEvent('hurt');
         if (window.ClassFx) ClassFx.onHurt(dmg);                                // 職業：怒りゲージ・剣気
         popups.push({ x: me.x, y: me.y - 24, t: 0.8, text: '-' + dmg, c: '#ff7b7b', big: true });
+        if (window.InnateRuntime && InnateRuntime.active()) InnateRuntime.event('hurt', { amount: dmg, frac: dmg / Math.max(1, me.maxHp) });      // 固有能力のコードへ「攻撃を受けた」を伝える
         // 被弾時効果
         if (A('thorns') > 0) { const n = nearestEnemy(me.x, me.y, 140); if (n) dealHit(n, weapon.dmg * P.atkMul * A('thorns'), {}); }
         if (AB('thorn_armor')) { const n = nearestEnemy(me.x, me.y, 170); if (n) dealHit(n, weapon.dmg * P.atkMul * Math.min(6, 0.15 * 40 * (dmg / me.maxHp)), {}); }   // 棘の鎧：受けたダメージの15%ぶんを反射
@@ -2577,6 +2583,51 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         else if (key === 'barrier') { me.barrierHp = (me.barrierHp || 0) + Math.max(10, Math.round(me.maxHp * 0.25)); tag('バリア', '#7fc8ff'); }
     }
 
+    // ---------- 固有能力（AIが書いたコード）との橋渡し ----------
+    //  コードは innate-runtime.js の隔離環境の中で動き、「命令」だけを返してくる。ここでは、その命令を検証済みの値のまま、
+    //  このエンジンの弾・ダメージ・回復・ダッシュに変える。実際にダメージを与えるのはこちら（威力の合計は階級・制約・習熟度で上限が決まっている）。
+    const iidMap = new Map(); let iidSeq = 0;
+    const iidOf = (e) => e._iid || (e._iid = 'e' + (++iidSeq));
+    const INNATE_EFF_OK = ['burn', 'poison', 'freeze', 'frostbite', 'shatter', 'explosion', 'stun', 'knockback', 'gravity', 'weaken', 'blind', 'drain'];
+    function innateBase() { return weapon.dmg * P.atkMul * atkDyn() * SKILL_MUL() * (me.empowerT > 0 ? 1.15 : 1); }
+    function innateWorld() {
+        iidMap.clear();
+        const list = enemies.filter(e => e.hp > 0 && !e.dead && Math.abs(e.x - me.x) < 1100 && Math.abs(e.y - me.y) < 900).sort((a, b) => dist(me.x, me.y, a.x, a.y) - dist(me.x, me.y, b.x, b.y)).slice(0, 30);
+        const en = list.map(e => { const id = iidOf(e); iidMap.set(id, e); return { id: id, x: e.x, y: e.y, r: e.r || 20, hp: e.hp, maxHp: e.maxHp || e.hp }; });
+        return { me: { x: me.x, y: me.y, hp: me.hp, maxHp: me.maxHp, ang: me.ang || 0 }, en: en };
+    }
+    function innateApply(c, info) {
+        const base = (info.base || 0) * (c.mult || 0);
+        switch (c.k) {
+            case 'shot': myShots.push({ x: c.x, y: c.y, vx: Math.cos(c.angle) * c.speed, vy: Math.sin(c.angle) * c.speed, r: c.r, life: c.life, pierce: c.pierce, hit: {}, homing: !!c.homing, c: c.color, skill: { base: base, hasDmg: true, eff: c.eff || [] } }); break;
+            case 'hit': { const e = iidMap.get(c.id); if (e && e.hp > 0 && !e.dead) skillHit(e, base, true, c.eff || [], Math.atan2(e.y - me.y, e.x - me.x)); break; }
+            case 'area':
+                fx.push({ k: 'ring', x: c.x, y: c.y, r: 0, max: c.r, t: 0.35, life: 0.35, c: '#9df0ff', fill: true });
+                enemies.forEach(e => { if (e.hp > 0 && !e.dead && dist(c.x, c.y, e.x, e.y) <= c.r + (e.r || 20)) skillHit(e, base, true, c.eff || [], 0); }); break;
+            case 'line': {
+                const len = Math.hypot(c.x2 - c.x1, c.y2 - c.y1), a = Math.atan2(c.y2 - c.y1, c.x2 - c.x1);
+                skillFx({ f: 'laser', x: c.x1, y: c.y1, a: a, len: len, w: c.w });
+                enemies.forEach(e => { if (e.hp > 0 && !e.dead && distSeg(e.x, e.y, c.x1, c.y1, c.x2, c.y2) <= c.w / 2 + (e.r || 20)) skillHit(e, base, true, c.eff || [], a); }); break;
+            }
+            case 'status': { const e = iidMap.get(c.id); if (e && e.st && !e.dead) ['stun', 'slow', 'weaken', 'blind', 'curse'].forEach(k => { if (c[k] > 0) e.st[k] = Math.max(e.st[k] || 0, e.boss ? c[k] * 0.4 : c[k]); }); break; }
+            case 'heal': healMe(me.maxHp * c.frac); break;
+            case 'dash': if (!me.dead && !(me.stunT > 0)) { me.dashVX = c.dx * c.dist / 0.18; me.dashVY = c.dy * c.dist / 0.18; me.dashT = 0.18; me.inv = Math.max(me.inv, 0.2); } break;
+            case 'popup': popups.push({ x: me.x, y: me.y - 40, t: 0.9, text: c.text, c: c.color }); break;
+            default: break;
+        }
+    }
+    function innateInit() {
+        if (innateReady || !window.InnateRuntime) return; innateReady = true;
+        InnateRuntime.setAdapter({ world: innateWorld, apply: innateApply, bounds: { w: WORLD_W, h: WORLD_H }, allowEff: k => INNATE_EFF_OK.indexOf(k) >= 0, error: m => announce('⚠ ' + m, 2800) });
+    }
+    let innateReady = false, innatePassiveOn = false;
+    // 常時スクリプト（passive）は、戦闘が始まったら装備スロットにあるものを自動で動かし始める
+    function startInnatePassives() {
+        if (innatePassiveOn || run.phase !== 'run') return; innatePassiveOn = true; innateInit();
+        if (!window.InnateRuntime) return;
+        skillSlots.forEach(s => { if (s && s.skill && s.skill.kind === 'code' && s.skill.passive) { const el = s.params.element ? ['el:' + s.params.element] : []; InnateRuntime.cast(s.skill, { ang: 0, params: s.params, base: innateBase(), eff: el }); } });
+    }
+
     // ---------- 職業システムとの橋渡し ----------
     let classReady = false;
     function classInit() {
@@ -2628,6 +2679,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function castSkill(slot, charged) {      // charged=true は、溜めが終わって実際に発動するとき
         const s = skillSlots[slot];
         if (!s || me.dead || me.stunT > 0 || me.ultT > 0 || run.phase !== 'run') return;
+        if (s.skill.kind === 'code' && s.skill.passive) { innateInit(); if (window.InnateRuntime) InnateRuntime.event('press', { slot: slot, ang: aimAngle() }); return; }      // 固有能力の常時スクリプト：キーは「押した」という知らせとしてコードへ渡す
         if (!charged) {
             if (s.cdLeft > 0 || me.cast || me.gch > 0) return;
             classInit();
@@ -2636,7 +2688,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (me.energy < pCost) { flashEnergy(); return; }
             me.energy -= pCost; s.cdLeft = s.cooldown * (1 + A('skillCdUp')) * pCd; updateEnergyUI();
             if (window.SBSound) SBSound.sfx('skill');
-            const cs = CHARGE_SEC[s.params.form] || 0;
+            const isCode = s.skill.kind === 'code', ip = isCode ? s.params.innate : null;
+            if (ip && ip.hpCost > 0) { me.hp = Math.max(1, me.hp - Math.round(me.maxHp * ip.hpCost)); popups.push({ x: me.x, y: me.y - 24, t: 0.8, text: '血の代償', c: '#ff7b7b' }); }      // 固有能力の制約：発動のたびにHPを失う（HP1は残る）
+            const cs = isCode ? (ip.castDelay || 0) : (CHARGE_SEC[s.params.form] || 0);
             if (cs > 0) {      // 溜め開始：エネルギーとクールタイムは先に使う。発動の向きと狙いは、溜め終わりの瞬間に決まる
                 me.cast = { slot: slot, t: cs, max: cs, form: s.params.form }; me.dashT = 0; me.ang = aimAngle();
                 popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: '溜め…' + (CHARGE_NAME[s.params.form] || ''), c: '#ffe08a' });
@@ -2657,6 +2711,12 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         // 職業：固有効果による威力の倍率（怒りゲージ・剣気・賭け…）。専用の形は、ここから class-forms.js が動かす
         classInit();
         const base = base0 * (window.ClassFx ? ClassFx.castMul(p, s, slot) : 1);
+        if (s.skill.kind === 'code') {      // 固有能力：AIのコードを隔離環境で動かす。出てきた命令を innateApply が実行する
+            innateInit(); if (!window.InnateRuntime) return;
+            const el = p.element ? ['el:' + p.element] : [];
+            if (InnateRuntime.cast(s.skill, { ang: ang, params: p, base: base, eff: el }) == null) popups.push({ x: me.x, y: me.y - 46, t: 1.0, text: '発動できなかった', c: '#ff9a9a' });
+            return;
+        }
         if (p.classForm && window.ClassForms && ClassForms.cast(p.classForm, { base: base, hasDmg: hasDmg, eff: eff, ang: ang, p: p, skill: s.skill })) { netSend('cf', { k: p.classForm, a: Math.round(ang * 1000) / 1000, e: typeof p.element === 'string' ? p.element : undefined }); return; }      // ほかのプレイヤーの画面にも、同じ動きを見た目だけで出す
 
         if (p.pieces) { castPieces(p, base, hasDmg, eff, ang, later, s.skill.id); return; }   // 自由配置のスキル、突き、一閃
@@ -3140,6 +3200,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         for (const e of enemies) {
             if (e.pvp || e.hp <= 0 || e.st.stunT > 0 || e.air > 20 || e.noContact) continue;
             if (!e.boss && (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank')) { meleeHitCheck(e); continue; }      // 近接の敵：触れてもダメージなし。攻撃モーションの「攻撃」の瞬間にだけ当たる
+            if (e.boss && e.mel && e.state === 0) { meleeHitCheck(e); continue; }      // ボスの通常攻撃：触れてもダメージなし。モーションの「攻撃」の瞬間にだけ当たる（突進・技の最中の接触は従来どおり）
             if (e.arch === 'ranged' && !e.boss) continue;      // 遠距離の敵は弾で攻撃する（体当たりはしない）
             if (e.arch === 'charger' && !e.boss && e.state !== 2) continue;      // 突進の敵は、突進中だけ当たる
             if (dist(e.x, e.y, me.x, me.y) < e.r + me.r - 2) { if (e.arch === 'bomber' || e.arch === 'heart' || e.arch === 'wscale' || e.arch === 'wcore' || (e.arch === 'slime' && (e.air || 0) > e.r * 0.4) || (G.hid && (e.boss || e.arch === 'wseg')) || (GMK === 'worm' && wmZone(e.x) !== wmZone(me.x))) continue; hurtMe(ed(e) * (e.arch === 'charger' && e.state === 2 ? 1.3 : (e.boss && e.state === 11 ? 1.7 : 1.0)), e.affix === 'venom' ? { poison: true } : null); }
@@ -4124,7 +4185,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function makeSnap0() {
         const fullRows = ((snapSeq + 1) % 16) === 0;      // 16回に1回は、全員ぶんの名前・絵文字・色を送る（途中から入った人・取りこぼした人のため）
         return {
-            e: enemies.map(e => { const fl = ((e.sn = (e.sn || 0) + 1) <= 4) || fullRows; return [e.id, fl ? e.def.icon : 0, fl ? e.def.color : 0, Math.round(e.x), Math.round(e.y), Math.round(e.hp), e.maxHp, e.r, e.boss ? 1 : 0, e.state, fl ? e.def.name : 0, fl ? (e.arch || 'chaser') : 0, e.elite ? 1 : 0, e.dmgMul || 1, Math.round(e.air || 0), (e.inv ? 1 : 0) | (e.echo ? 2 : 0) | (e.boss && !e.echo && bdef(e).gate ? 4 : 0) | (e.valve ? 8 : 0), e.ma > 0 ? [e.ma, Math.round(e.mt * 100), Math.round((e.maim || 0) * 100), e.mk | 0, e.mn | 0, Math.round(e.mL || 0)] : 0]; }),
+            e: enemies.map(e => { const fl = ((e.sn = (e.sn || 0) + 1) <= 4) || fullRows; return [e.id, fl ? e.def.icon : 0, fl ? e.def.color : 0, Math.round(e.x), Math.round(e.y), Math.round(e.hp), e.maxHp, e.r, e.boss ? 1 : 0, e.state, fl ? e.def.name : 0, fl ? (e.arch || 'chaser') : 0, e.elite ? 1 : 0, e.dmgMul || 1, Math.round(e.air || 0), (e.inv ? 1 : 0) | (e.echo ? 2 : 0) | (e.boss && !e.echo && bdef(e).gate ? 4 : 0) | (e.valve ? 8 : 0) | (e.mel ? 16 : 0), e.ma > 0 ? [e.ma, Math.round(e.mt * 100), Math.round((e.maim || 0) * 100), e.mk | 0, e.mn | 0, Math.round(e.mL || 0)] : 0]; }),
             b: eBullets.map(b => [b.id, Math.round(b.x), Math.round(b.y), b.r, b.c, b.kd || 0, b.kd ? +Math.atan2(b.vy, b.vx).toFixed(2) : 0, b.refl || 0]),
             t: telegraphs.map(t => [t.id, t.x, t.y, t.r, +t.t.toFixed(2), t.max, t.c, t.sh || '', t.a != null ? +t.a.toFixed(2) : 0, t.arc != null ? +t.arc.toFixed(2) : 0, t.ri || 0, t.w || 0, t.stun ? 1 : 0, t.live ? 1 : 0]),
             k: run.kills, n: run.need, tm: Math.round(run.time), bs: run.bossSpawned ? 1 : 0, g: G,
@@ -4157,7 +4218,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (ic === 0) { const sc = snapStat[a[0]]; if (sc) { ic = sc[0]; co = sc[1]; nm = sc[2]; ar = sc[3]; } else { ic = '👾'; co = '#9aa6b8'; nm = ''; ar = 'chaser'; } } else snapStat[a[0]] = [ic, co, nm, ar];
             const o = old[a[0]] || { x: a[3], y: a[4], flash: 0 };
             let evx = 0, evy = 0; if (o.sx != null) { evx = clamp((a[3] - o.sx) / dtH, -1400, 1400); evy = clamp((a[4] - o.sy) / dtH, -1400, 1400); if (o.vx != null) { evx = o.vx * 0.4 + evx * 0.6; evy = o.vy * 0.4 + evy * 0.6; } if (Math.hypot(a[3] - o.sx, a[4] - o.sy) > 380) { evx = evy = 0; o.x = a[3]; o.y = a[4]; } }      // 前の位置との差から速度を求めて、次が届くまで先読みする。瞬間移動は補間しない
-            return { id: a[0], def: { icon: ic, color: co, name: nm }, x: o.x, y: o.y, tx: a[3], ty: a[4], sx: a[3], sy: a[4], vx: evx, vy: evy, hist: pushHist(o.hist, a[3], a[4], htS), hp: a[5], maxHp: a[6], r: a[7], boss: !!a[8], state: a[9], flash: o.flash || 0, st: { stunT: 0 }, arch: ar || 'chaser', elite: !!a[12], dmg: fdm(ar || 'chaser', !!a[8], !!a[12]), dmgMul: a[13] || 1, air: a[14] || 0, inv: !!((a[15] || 0) & 1), echo: !!((a[15] || 0) & 2), gate: !!((a[15] || 0) & 4), valve: !!((a[15] || 0) & 8), noContact: !!((a[15] || 0) & 8), ma: a[16] ? a[16][0] : 0, mt: a[16] ? a[16][1] / 100 : 0, maim: a[16] ? a[16][2] / 100 : 0, mk: a[16] ? a[16][3] : 0, mn: a[16] ? a[16][4] : 0, mL: a[16] ? a[16][5] : 0, mrx: nowS };
+            return { id: a[0], def: { icon: ic, color: co, name: nm }, x: o.x, y: o.y, tx: a[3], ty: a[4], sx: a[3], sy: a[4], vx: evx, vy: evy, hist: pushHist(o.hist, a[3], a[4], htS), hp: a[5], maxHp: a[6], r: a[7], boss: !!a[8], state: a[9], flash: o.flash || 0, st: { stunT: 0 }, arch: ar || 'chaser', elite: !!a[12], dmg: fdm(ar || 'chaser', !!a[8], !!a[12]), dmgMul: a[13] || 1, air: a[14] || 0, inv: !!((a[15] || 0) & 1), echo: !!((a[15] || 0) & 2), gate: !!((a[15] || 0) & 4), valve: !!((a[15] || 0) & 8), noContact: !!((a[15] || 0) & 8), mel: !!((a[15] || 0) & 16), ma: a[16] ? a[16][0] : 0, mt: a[16] ? a[16][1] / 100 : 0, maim: a[16] ? a[16][2] / 100 : 0, mk: a[16] ? a[16][3] : 0, mn: a[16] ? a[16][4] : 0, mL: a[16] ? a[16][5] : 0, mrx: nowS };
         });
         if (Object.keys(snapStat).length > enemies.length + 160) { const keep = {}; enemies.forEach(e => { if (snapStat[e.id]) keep[e.id] = snapStat[e.id]; }); snapStat = keep; }
         const oldB = {}; eBullets.forEach(x => { oldB[x.id] = x; });
@@ -4393,7 +4454,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const arr = [corrTotal()]; Object.keys(allies).forEach(id => { if (allies[id].tt > 0) arr.push(allies[id].tt); });
         return arr.reduce((a, b) => a + b, 0) / arr.length;
     }
-    function corrMul(f) { return 0.85 * Math.pow(1.095, f - 1); }                   // 階層ごとの倍率（敵の合計ステータス ＝ プレイヤーの合計 × この倍率 × 敵の種類の倍率）。1階は0.85倍、約5階で1.2倍、10階で1.9倍、20階で4.7倍、40階で48倍（深いほど急に自分より強くなる）
+    function corrMul(f) { return 0.85 * Math.pow(1.095, f - 1) * (DG ? DG.mul : 1); }                   // 階層ごとの倍率（敵の合計ステータス ＝ プレイヤーの合計 × この倍率 × 敵の種類の倍率）。1階は0.85倍、約5階で1.2倍、10階で1.9倍、20階で4.7倍、40階で48倍（深いほど急に自分より強くなる）
     function corrIlvl(f) { return Math.min(46, 6 + f * 0.85); }                      // 階層ごとのドロップ・敵のレベル
     function corrScaleFloor(f) { applyScale(corrPartyTotal(), corrIlvl(f), { hp: 1, dmg: 1, spd: Math.min(1.3, 1 + f * 0.005) }); SC.hpMul = 1; }      // 基準はプレイヤーの合計ステータス。敵ごとの強さは spawnEnemy が「合計ステータス」から決める
     function corrPool(il) {      // この階層で出る武器の表（レベルが近い武器）
@@ -4487,7 +4548,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function corrGen(f, spawn) {
         const rng = seeded((CF.seed + f * 7919) >>> 0), RI = n => Math.floor(rng() * n);
         const cols = Math.min(15, 9 + Math.floor(f / 5)), rows = Math.min(10, 6 + Math.floor(f / 7));
-        CF.pal = CPALS[Math.min(CPALS.length - 1, Math.floor((f - 1) / 5))];
+        CF.pal = DG ? DG.pal : CPALS[Math.min(CPALS.length - 1, Math.floor((f - 1) / 5))];
         { let tw0 = 0; CTHEMES.forEach(t => { tw0 += t.w; }); let r0 = rng() * tw0, th0 = CTHEMES[0]; for (const t of CTHEMES) { if ((r0 -= t.w) <= 0) { th0 = t; break; } } CF.theme = f < 2 ? CTHEMES[0] : th0; }
         const open = new Uint8Array(cols * rows), vis = new Uint8Array(cols * rows), st = [], idx = (cx, cy) => cy * cols + cx;
         const sy = RI(rows); vis[idx(0, sy)] = 1; st.push([0, sy]);
@@ -4550,7 +4611,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const props = [];
         const sc = corrCenter(startC), fc = corrCenter(far);
         const inRoom = c => { const r = roomR[c]; return { x: (r.x + 1 + rng() * (r.w - 2)) * TILE, y: (r.y + 1 + rng() * (r.h - 2)) * TILE }; };
-        CF.start = sc; props.push({ k: 'stairs', x: fc.x, y: fc.y, r: 34, c: far });
+        CF.start = sc; if (DG && f >= DG.floors) props.push({ k: 'portal', x: fc.x, y: fc.y, r: 38, c: far, final: true }); else props.push({ k: 'stairs', x: fc.x, y: fc.y, r: 34, c: far });      // 名物ダンジョンの最深部は、階段のかわりに「最深部のボスの部屋」
         { const c = takeCell(), p = inRoom(c); props.push({ k: 'gate', x: p.x, y: p.y, r: 30, c: c }); }       // 脱出ゲート：各階層に1つ。どこかの部屋にある
         const thm = CF.theme.id, nChest = 1 + (rng() < 0.5 ? 1 : 0) + (f % 5 === 0 ? 1 : 0) + (thm === 'treasure' ? 3 : 0) + (thm === 'quiet' ? 1 : 0);
         for (let i = 0; i < nChest; i++) { const c = takeCell(), p = inRoom(c); props.push({ k: 'chest', x: p.x, y: p.y, r: 20, c: c, mimic: f >= 2 && rng() < (thm === 'treasure' ? 0.3 : 0.16) }); }
@@ -4559,10 +4620,19 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         // 棘の罠：部屋の中にある。見えている間は、周期的に飛び出す
         { const nTrap = Math.min(14, 3 + Math.floor(f / 2)); for (let i = 0; i < nTrap; i++) { const c = free.length ? free[RI(free.length)] : far, p = inRoom(c); props.push({ k: 'trap', x: p.x, y: p.y, r: 26, c: c, ph: rng() * 3.2 }); } }
         if (f >= 2 && rng() < 0.42) { const c = takeCell(), p = inRoom(c); props.push({ k: 'portal', x: p.x, y: p.y, r: 30, c: c }); }
+        if (DG && DG.gim) {      // 名物ダンジョンの仕掛け：階層が深いほど数が増える（乱数の使い方は全員同じ）
+            Object.keys(DG.gim).forEach(k => {
+                const sp = DG.gim[k], n = Math.min(k === 'altar' ? 5 : 14, Math.round(sp[0] + sp[1] * f));
+                for (let i = 0; i < n; i++) {
+                    if (k === 'altar') { const c2 = takeCell(), q2 = inRoom(c2); props.push({ k: 'altar', x: q2.x, y: q2.y, r: 30, c: c2 }); }
+                    else { const c = free.length ? free[RI(free.length)] : far, q = inRoom(c); props.push({ k: k, x: q.x, y: q.y, r: k === 'lava' ? 46 : 66, c: c, ph: rng() * 6 }); }
+                }
+            });
+        }
         CF.props = props; CF.seen = new Uint8Array(cols * rows); CF.flow = null; CF.flowFor = -1;
         CF.mini = document.createElement('canvas'); CF.mini.width = tw; CF.mini.height = th; CF.miniCtx = CF.mini.getContext('2d'); CF.miniDone = new Uint8Array(cols * rows);
         // 敵（グループごとに、スタートから離れたマスへ）。乱数の使い方は全員同じにして（同じ迷路・同じ宝箱になる）、敵を実際に出すのはホストだけ
-        const avail = CD.mobs.filter(m => m.from <= f), recent = avail.filter(m => m.from > f - 10);
+        const avail = CMOBS().filter(m => m.from <= f), recent = avail.filter(m => m.from > f - 10);
         const dens = thm === 'horde' ? 1.6 : (thm === 'quiet' ? 0.55 : 1), eliteP = thm === 'elite' ? Math.max(0.45, DIFF.elite * 3) : DIFF.elite;
         const groups = Math.min(34, Math.round((6 + Math.floor(f * 0.5)) * 1.4 * dens)); let planned = 0;
         const put = (def, q, elite) => {
@@ -4713,10 +4783,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function corrEnterBoss(p) {      // ホストだけが呼ぶ
         if (!CF.on) return;
         corrEnterBossLocal(p.i);
-        CF.saved.enemies = CF.saved.enemies; CF.portalIdx = p.i;
-        const tier = (DBG && DBG.corrBoss) ? clamp(DBG.corrBoss | 0, 1, 10) : clamp(Math.round(1 + CF.floor / 4.5 + rnd(-1.2, 1.2)), 1, 10), bd = CD.bosses[tier - 1];      // デバッグ戦闘では、ボスを指定できる
+        CF.saved.enemies = CF.saved.enemies; CF.portalIdx = p.i; CF.finalBoss = !!p.final;
+        const tier = (DBG && DBG.corrBoss) ? clamp(DBG.corrBoss | 0, 1, 10) : (DG ? (p.final ? DG.boss : clamp(Math.round(DG.boss * 0.4 + (CF.floor / DG.floors) * DG.boss * 0.5 + rnd(-0.8, 0.8)), 1, Math.max(1, DG.boss - 1))) : clamp(Math.round(1 + CF.floor / 4.5 + rnd(-1.2, 1.2)), 1, 10)), bd = CD.bosses[tier - 1];      // 名物ダンジョン：最深部は決まったボス、途中のボス部屋はそれより弱いボス      // デバッグ戦闘では、ボスを指定できる
         applyScale(corrPartyTotal(), corrIlvl(CF.floor) + 4, { hp: 1, dmg: 1, spd: 1.05 }); SC.hpMul = 1.2 + tier * 0.1;
-        const b = spawnEnemy({ name: bd.name, icon: bd.icon, arch: 'chaser', color: bd.color }, WORLD_W - 420, WORLD_H / 2, true, false, corrPartyTotal() * corrMul(CF.floor) * bd.mul * 1.35);
+        const b = spawnEnemy({ name: bd.name, icon: bd.icon, arch: 'chaser', color: bd.color }, WORLD_W - 420, WORLD_H / 2, true, false, corrPartyTotal() * corrMul(CF.floor) * bd.mul * 1.35 * (DG && p.final ? 1.5 : 1));
         b.bd = { name: bd.name, icon: bd.icon, color: bd.color, stand: true, patterns: ['radial'], set: bd.set }; b.bset = (BM && BM.SETS && BM.SETS[bd.set]) || null; b.cboss = tier; b.spd = 60 * PW.spd; b.t = -1.5;
         if (DBG && DBG.hp > 0 && DBG.hp !== 1) b.maxHp = b.hp = Math.max(1, Math.round(b.maxHp * DBG.hp));
         run.bossSpawned = true; run.bossDead = false;
@@ -4725,6 +4795,13 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function corrBossDown() {      // ボス部屋のボスを倒した
         CF.st.bosses++; run.bossSpawned = false;
         CF.exit = { x: WORLD_W / 2, y: WORLD_H / 2, r: 34 };
+        if (DG && CF.finalBoss) {      // 名物ダンジョンの踏破：特別な報酬。迷路にもどって、脱出ゲートから持ち帰る
+            CF.finalBoss = false; const cx = WORLD_W / 2, cy = WORLD_H / 2;
+            netAnnounce('👑 ' + DG.name + ' 踏破！　脱出ゲートで報酬を持ち帰ろう', 4200);
+            corrGiveItem('rarity', cx - 44, cy + 34, 1); corrGiveItem('slot', cx + 44, cy + 34, 1); corrGiveItem('reroll', cx, cy + 56, 1);
+            rollLoot(L().bossDrops, A('rarePct') + DIFF.luck + 2.0, 'epic', cx, cy - 56, 'cboss'); giveOrb(true);
+            try { if (window.SBAch && !DBG) SBAch.report('dgClear', DG.id, weapon.type); } catch (e) { /* 実績の記録に失敗してもゲームは続ける */ }
+        }
         netAnnounce('🏆 ボスを討伐！　出口から回廊へ戻れる', 3000);
     }
     function corrLeaveBoss() { if (CF.inBoss) corrLeaveBossLocal(); }
@@ -4742,10 +4819,15 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             const cx = c % CF.cols, cy = Math.floor(c / CF.cols);
             CDIR.forEach(d => { if (CF.open[c] & d[2]) { const nx = cx + d[0], ny = cy + d[1]; if (nx >= 0 && ny >= 0 && nx < CF.cols && ny < CF.rows) { const n = corrCenter(ny * CF.cols + nx); if (dist(me.x, me.y, n.x, n.y) < 330) CF.seen[ny * CF.cols + nx] = 1; } } });
             CF.clock = (CF.clock || 0) + dt;
+            if (CF.altar) me.inv = Math.max(me.inv, 0.3);      // 祭壇の問題に答えている間は、敵の攻撃を受けない
             let onGate = false;
             for (const p of CF.props.slice()) {
                 const d = dist(me.x, me.y, p.x, p.y);
                 if (p.k === 'trap') { const ph = (CF.clock + p.ph) % 3.2; p.on = ph > 2.5 ? 2 : (ph > 2.0 ? 1 : 0); if (p.on === 2 && d < p.r + 6) hurtMe(foeDmg('chaser', false, false) * 0.9); continue; }
+                if (p.k === 'lava' && d < p.r - 4) { p.ht = (p.ht || 0) - dt; if (p.ht <= 0) { p.ht = 0.5; hurtMe(foeDmg('chaser', false, false) * 0.4); } continue; }      // 溶岩：触れ続けるとダメージ
+                if (p.k === 'miasma' && d < p.r) { p.ht = (p.ht || 0) - dt; me.energy = Math.max(0, me.energy - 10 * dt); if (p.ht <= 0) { p.ht = 0.8; hurtMe(foeDmg('chaser', false, false) * 0.16); } continue; }      // 毒霧：ダメージとエネルギー減
+                if (p.k === 'frost' && d < p.r) { me.energy = Math.max(0, me.energy - 18 * dt); continue; }      // 凍結の床：エネルギーが凍る
+                if (p.k === 'altar' && d < p.r && !CF.altar && !(p.lock > CF.clock)) { corrAltar(p); continue; }
                 if (p.k === 'spring' && d < p.r + 10) { p.k = 'spring_done'; netSend('cuse', { i: p.i }); addHp(me.maxHp * 0.5); me.energy = Math.min(ENERGY_MAX, me.energy + ENERGY_MAX * 0.5); popups.push({ x: p.x, y: p.y - 28, t: 1.2, text: '泉：HP回復', c: '#7aff9a', big: true }); fx.push({ k: 'ring', x: p.x, y: p.y, r: 0, max: 110, t: 0.6, life: 0.6, c: '#7aff9a' }); continue; }
                 if (p.k === 'stairs' && d < p.r + 6) { corrAsk('stairs'); return; }
                 else if (p.k === 'chest' && !p.mimic && d < p.r + 18) corrOpenChest(p);
@@ -4755,6 +4837,42 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (onGate) { CF.gateT += dt; if (CF.gateT >= 1.2) { CF.gateT = 0; corrEscape(); } }
             else CF.gateT = Math.max(0, CF.gateT - dt * 2);
         } else if (CF.inBoss && CF.exit && dist(me.x, me.y, CF.exit.x, CF.exit.y) < CF.exit.r + 6) corrAsk('exit');
+    }
+    // ---------- 名物ダンジョンの「知識の祭壇」：問題に答えると回復＋報酬、間違えるとダメージ（答えている間は、敵の攻撃を受けない）----------
+    function dgQuestion() {
+        try {
+            const pl = getPlayerData() || {}, g = Math.max(1, Math.min(12, parseInt(pl.grade, 10) || 1)), lv = g <= 6 ? 'elementary' : (g <= 9 ? 'junior_high' : 'high_school'), gg = g <= 6 ? g : (g <= 9 ? g - 6 : g - 9);
+            const data = (typeof QUESTIONS_DATA !== 'undefined' && QUESTIONS_DATA[lv]) || {}, subs = (pl.studySubjects && pl.studySubjects.length) ? pl.studySubjects : Object.keys(data), pool = [];
+            subs.forEach(sub => { const arr = data[sub] && (data[sub][gg] || data[sub][String(gg)]); if (Array.isArray(arr)) arr.forEach(x => { if (x && (x.question || x.q) && (x.answer != null || x.a != null)) pool.push({ q: String(x.question || x.q), a: String(x.answer != null ? x.answer : x.a), wrong: Array.isArray(x.wrong) ? x.wrong : [] }); }); });
+            if (pool.length >= 4) {
+                const it = pool[Math.floor(Math.random() * pool.length)], others = pool.filter(x => x.a !== it.a).map(x => x.a).sort(() => Math.random() - 0.5);
+                const wrong = it.wrong.concat(others).filter((v, i, ar) => v !== it.a && ar.indexOf(v) === i).slice(0, 3);
+                if (wrong.length === 3) return { q: it.q, a: it.a, opts: [it.a].concat(wrong).sort(() => Math.random() - 0.5) };
+            }
+        } catch (e) { /* 問題が取れなければ、予備の計算問題 */ }
+        const a = 3 + Math.floor(Math.random() * 8), b = 3 + Math.floor(Math.random() * 8), ans = String(a * b);
+        return { q: a + ' × ' + b + ' = ?', a: ans, opts: [ans, String(a * b + a), String(a * b - b), String(a * b + 10)].sort(() => Math.random() - 0.5) };
+    }
+    function corrAltar(p) {
+        if (CF.altar || me.dead) return;
+        const Q = dgQuestion(), box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);width:min(520px,92vw);background:rgba(20,16,36,.96);border:2px solid #ffd84a;border-radius:14px;padding:14px;z-index:9999;color:#fff;text-align:center;font-family:inherit';
+        box.innerHTML = '<div style="font-size:.8rem;color:#ffd84a;margin-bottom:4px">📖 知識の祭壇　正解で回復＋報酬／不正解でダメージ</div><div style="font-size:1.1rem;font-weight:700;margin:6px 0 10px"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>';
+        box.children[1].textContent = Q.q;
+        const close = (ok) => {
+            if (!CF.altar) return; CF.altar = null; clearTimeout(tm); setTimeout(() => { if (box.parentNode) box.parentNode.removeChild(box); }, ok == null ? 0 : 700);
+            if (ok === true) {
+                p.k = 'altar_done'; addHp(me.maxHp * 0.4); me.energy = Math.min(ENERGY_MAX, me.energy + ENERGY_MAX * 0.5);
+                run.stats.coins += Math.round((1 + corrIlvl(CF.floor) * 0.6) * 10 * (1 + A('goldPct')));
+                if (Math.random() < 0.7) corrGiveItem(corrPickItem(), p.x, p.y + 24, 1);
+                if (Math.random() < 0.35) rollLoot(L().drops, A('rarePct') + DIFF.luck + 0.4, 'rare', p.x, p.y, 'mimic');
+                popups.push({ x: p.x, y: p.y - 34, t: 1.6, text: '✨ 正解！ 祭壇の祝福', c: '#ffe08a' });
+            } else if (ok === false) { hurtMe(foeDmg('chaser', false, false) * 1.2); p.lock = CF.clock + 6; popups.push({ x: p.x, y: p.y - 34, t: 1.4, text: '❌ 祭壇の呪い', c: '#ff8a8a' }); }
+            else p.lock = CF.clock + 4;
+        };
+        const tm = setTimeout(() => close(null), 25000);
+        Q.opts.forEach(o => { const b = document.createElement('button'); b.type = 'button'; b.textContent = o; b.style.cssText = 'padding:10px 6px;font-size:.95rem;border-radius:8px;border:2px solid #4a5a90;background:#1c2540;color:#fff;cursor:pointer'; b.addEventListener('click', () => { if (!CF.altar) return; b.style.background = o === Q.a ? '#1e7a45' : '#8a2b2b'; close(o === Q.a); }); box.children[2].appendChild(b); });
+        document.body.appendChild(box); CF.altar = { p: p };
     }
     // 袋の中身を、持ち物に反映する（脱出に成功したときだけ呼ばれる）
     function corrCommit() {
@@ -4864,7 +4982,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (PVP) h.pvpPlayed = true;      // ビギナーミッション「オンラインマッチに参加しよう」用
         if (!h.clearedDiff) h.clearedDiff = {};
         const diffIdx = DIFFS.indexOf(DIFF);
-        if (CORR_ON) { h.corridorBest = Math.max(h.corridorBest | 0, CF.floor); }
+        if (CORR_ON && !DG) { h.corridorBest = Math.max(h.corridorBest | 0, CF.floor); }      // 名物ダンジョンの階層は、無限回廊の「行ったことのある階層」には数えない
         if (RUSH_ON) { const reached = win ? RUSHD.phases.length : Math.max(0, RS.ph - (RS.st === 2 ? 0 : 1)); h.rushBest = h.rushBest || {}; h.rushBest[diffIdx] = Math.max(h.rushBest[diffIdx] | 0, reached); run.rushReached = reached; }
         if (win && !PVP && !CORR_ON) { const cd = h.clearedDiff[stage.id] = h.clearedDiff[stage.id] || {}; cd[diffIdx] = (cd[diffIdx] | 0) + 1; }     // どの難易度でクリアしたか（ボスラッシュのエクストリーム解放などに使う）
         if (win && RUSH_ON && !h.corridorOpen) { h.corridorOpen = true; h.worldNotice = { t: '無限回廊が解放された！', s: '果てしない迷宮が、町のステージゲートに現れた' }; run.worldBanner = { t: '🌀 無限回廊が解放された！', s: 'ステージゲートの「無限回廊」へ。階段を探して、どこまでも下へ' }; }
@@ -4942,6 +5060,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         fx.forEach(f => { if (f.x != null && wmHidden(f.x)) return; drawFx(f); });
         if (window.ClassForms) ClassForms.draw(ctx);       // 職業の専用の形（世界座標）
         if (window.ClassFx) ClassFx.draw(ctx);             // 職業の固有効果のゲージなど
+        if (window.InnateRuntime && InnateRuntime.active()) { try { InnateRuntime.draw(ctx); } catch (e) { /* 描画の失敗でゲームは止めない */ } }      // 固有能力の描画（隔離環境が作った表示リスト）
         popups.forEach(p => { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.font = (p.big ? 'bold 18px' : 'bold 14px') + ' sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.fillStyle = p.c; ctx.fillText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.globalAlpha = 1; });
         cineDraw();
         ctx.restore();
@@ -4988,6 +5107,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 if (pr > 0) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(p.x, p.y, 38, -Math.PI / 2, -Math.PI / 2 + pr * Math.PI * 2); ctx.stroke(); }
                 if (near) { ctx.font = 'bold 13px sans-serif'; ctx.fillStyle = '#c8fff0'; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 3; ctx.strokeText(pr > 0 ? '脱出中…' : '脱出ゲート（乗ると脱出）', p.x, p.y - 50); ctx.fillText(pr > 0 ? '脱出中…' : '脱出ゲート（乗ると脱出）', p.x, p.y - 50); }
             }
+            else if (p.k === 'lava') { const pu = 0.5 + 0.5 * Math.sin(now * 3 + p.ph); ctx.fillStyle = 'rgba(255,' + (70 + pu * 70 | 0) + ',20,0.88)'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,225,100,0.55)'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.55, 0, 7); ctx.fill(); }
+            else if (p.k === 'miasma') { for (let i = 0; i < 3; i++) { ctx.fillStyle = 'rgba(120,220,90,' + (0.16 + 0.05 * Math.sin(now * 1.6 + p.ph + i)) + ')'; ctx.beginPath(); ctx.arc(p.x + Math.cos(now * 0.7 + i * 2 + p.ph) * 16, p.y + Math.sin(now * 0.8 + i * 2 + p.ph) * 12, p.r * (0.7 + i * 0.15), 0, 7); ctx.fill(); } }
+            else if (p.k === 'frost') { ctx.fillStyle = 'rgba(170,230,255,0.28)'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(220,245,255,0.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.stroke(); ctx.font = '22px sans-serif'; ctx.fillText('❄', p.x, p.y); }
+            else if (p.k === 'altar') { ctx.strokeStyle = 'rgba(255,216,74,' + (0.55 + 0.3 * Math.sin(now * 3)) + ')'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 34, 0, 7); ctx.stroke(); ctx.fillStyle = 'rgba(60,40,10,0.7)'; ctx.beginPath(); ctx.arc(p.x, p.y, 29, 0, 7); ctx.fill(); ctx.font = '28px sans-serif'; ctx.fillText('📖', p.x, p.y + 1); if (dist(me.x, me.y, p.x, p.y) < 150) { ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = '#ffe9a8'; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 3; ctx.strokeText('知識の祭壇（乗ると問題）', p.x, p.y - 46); ctx.fillText('知識の祭壇（乗ると問題）', p.x, p.y - 46); } }
+            else if (p.k === 'altar_done') { ctx.globalAlpha = 0.4; ctx.font = '26px sans-serif'; ctx.fillText('📖', p.x, p.y); ctx.globalAlpha = 1; }
             else if (p.k === 'spring') { ctx.fillStyle = 'rgba(80,220,160,' + (0.25 + 0.12 * Math.sin(now * 2.5)) + ')'; ctx.beginPath(); ctx.arc(p.x, p.y, 34, 0, 7); ctx.fill(); ctx.font = '28px sans-serif'; ctx.fillText('⛲', p.x, p.y); }
             else if (p.k === 'spring_done') { ctx.globalAlpha = 0.4; ctx.font = '26px sans-serif'; ctx.fillText('⛲', p.x, p.y); ctx.globalAlpha = 1; }
             else if (p.k === 'trap') { const on = p.on | 0; ctx.fillStyle = on === 2 ? 'rgba(255,80,80,0.9)' : (on === 1 ? 'rgba(255,200,80,0.55)' : 'rgba(255,255,255,0.12)'); ctx.beginPath(); ctx.arc(p.x, p.y, on === 2 ? 26 : 22, 0, 7); ctx.fill(); if (on === 2) { ctx.font = '22px sans-serif'; ctx.fillText('▲▲', p.x, p.y); } }
@@ -5203,7 +5327,19 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         swipe: { i: 5, shape: 'cone', wind: 0.5, strike: 0.22, rec: 0.5, cd: 0.4, reach: 50, arc: 1.5, dm: 1.25, lunge: 16 }
     };
     const MK_BY_I = [MK.engulf, MK.claw, MK.slash, MK.slam, MK.pounce, MK.swipe];
+    //  ボスの通常攻撃：ザコと同じモーション（溜め→ドット攻撃→硬直）。範囲と粒は大きめ（mrc）。名前で系統を選ぶ
+    function mrc(e) { return e.boss ? 1.9 : 1; }      // ボスは届く範囲が広い
+    function bossMeleeOK(e) { const b = bdef(e); return !!(e.boss && !e.echo && !e.vz && !b.stand); }      // 歩いて近づくボスだけ（門・ギミック専用の据え置きボスは対象外）
+    function bossMeleeKindOf(e) {
+        const n = (bdef(e).name || (e.def && e.def.name) || '');
+        if (/スライム|鯨|クジラ|リヴァイアサン|ケートス|クラーケン/.test(n)) return 0;      // 飲み込み
+        if (/ゴーレム|巨人|巨神|タイタン|トロール|ガーディアン|樹母|ヘパイストス|マザー/.test(n)) return 3;      // 叩きつけ
+        if (/竜|ドラゴン|ドレイク|バハムート|ティアマト|ヨルムンガンド|フェンリル|狼|ガルーダ|スフィンクス/.test(n)) return 1;      // 爪
+        if (/将軍|戦将|騎士|伯爵|キング|ルシフェル|ケルビム|グラディエーター|ゼウス|アルカディア|王|ゴブリン|オーク|ボット/.test(n)) return 2;      // 斬撃
+        return 5;      // 素手の一撃
+    }
     function meleeKindOf(e) {
+        if (e.boss) return bossMeleeKindOf(e);
         const n = (e.def && e.def.name) || '', ic = (e.def && e.def.icon) || '';
         if (/スライム|ゼリー/.test(n) || /🟢|🟩|🟠/.test(ic)) return 0;
         if (/竜|ドラゴン|トカゲ|ワイバーン/.test(n) || /🐉|🦎|🐲/.test(ic)) return 1;
@@ -5218,7 +5354,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             e.mcd = (e.mcd == null ? 0.4 : e.mcd) - dt;
             if (e.mk == null) e.mk = meleeKindOf(e);
             const K = MK_BY_I[e.mk];
-            if (e.mcd <= 0 && los && d < e.r + 14 + K.reach) { e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; }
+            if (e.mcd <= 0 && los && d < e.r + 14 + K.reach * mrc(e)) { e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; }
             else return false;
             return true;
         }
@@ -5229,7 +5365,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         } else if (e.ma === 2) {
             if (K.lunge) { const v = K.lunge / K.strike * dt; e.x += Math.cos(e.maim) * v; e.y += Math.sin(e.maim) * v; }
             if (e.mt >= K.strike) { e.ma = 3; e.mt = 0; }
-        } else if (e.mt >= K.rec) { e.ma = 0; e.mt = 0; e.mcd = K.cd * (0.8 + Math.random() * 0.5); }
+        } else if (e.mt >= K.rec) { e.ma = 0; e.mt = 0; e.mcd = K.cd * (0.8 + Math.random() * 0.5) * (e.boss && e.enraged ? 0.7 : 1); }
         return true;
     }
     function meleeP(e) {      // 今のフェーズの進み具合 { p: 0〜1, el: 経過秒 }（ゲストは、スナップショットが届いてからの時間を足す）
@@ -5239,25 +5375,27 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     function meleeShape(e) {
         const K = MK_BY_I[e.mk | 0], a = e.maim || 0;
-        if (K.shape === 'circle') { const L = Math.min(e.mL || e.r + 14, e.r + 14 + K.reach); return { t: 'c', x: e.x + Math.cos(a) * L, y: e.y + Math.sin(a) * L, R: K.R + e.r * 0.6 }; }
-        if (K.shape === 'lunge') { const L = e.r + K.reach * 0.55; return { t: 'c', x: e.x + Math.cos(a) * L, y: e.y + Math.sin(a) * L, R: e.r + 24 }; }
-        if (K.shape === 'ring') return { t: 'r', x: e.x, y: e.y, R: e.r + K.reach + 30 };
-        return { t: 'k', x: e.x, y: e.y, a: a, len: e.r + K.reach + 25, arc: K.arc };
+        if (K.shape === 'circle') { const L = Math.min(e.mL || e.r + 14, e.r + 14 + K.reach * mrc(e)); return { t: 'c', x: e.x + Math.cos(a) * L, y: e.y + Math.sin(a) * L, R: K.R * (e.boss ? 1.6 : 1) + e.r * 0.6 }; }
+        if (K.shape === 'lunge') { const L = e.r + K.reach * mrc(e) * 0.55; return { t: 'c', x: e.x + Math.cos(a) * L, y: e.y + Math.sin(a) * L, R: e.r + 24 }; }
+        if (K.shape === 'ring') return { t: 'r', x: e.x, y: e.y, R: e.r + K.reach * mrc(e) + 30 };
+        return { t: 'k', x: e.x, y: e.y, a: a, len: e.r + K.reach * mrc(e) + 25, arc: K.arc };
     }
     function meleeHitCheck(e) {      // 各自の画面で：攻撃の瞬間に、自分が範囲に入っていたらダメージ（1回の攻撃につき1回）
         if (e.pvp || e.hp <= 0 || me.dead) return;
         if (!(e.ma === 2 || (e.ma === 3 && (e.mt || 0) < 0.12))) return;
         if (meleeDone[e.id] === e.mn) return; meleeDone[e.id] = e.mn;
+        if (e.boss) addShake(5, 0.18);      // ボスの一撃：画面が揺れる
         if (Object.keys(meleeDone).length > 400) { for (const k in meleeDone) delete meleeDone[k]; }
         const sh = meleeShape(e), K = MK_BY_I[e.mk | 0]; let hit = false;
         if (sh.t === 'c') hit = dist(sh.x, sh.y, me.x, me.y) < sh.R + me.r * 0.5;
         else if (sh.t === 'r') hit = dist(sh.x, sh.y, me.x, me.y) < sh.R + me.r * 0.4;
         else { const dd = dist(sh.x, sh.y, me.x, me.y); if (dd < sh.len + me.r * 0.5) { const df = Math.atan2(Math.sin(Math.atan2(me.y - sh.y, me.x - sh.x) - sh.a), Math.cos(Math.atan2(me.y - sh.y, me.x - sh.x) - sh.a)); hit = Math.abs(df) < sh.arc / 2 + me.r / Math.max(30, dd); } }
-        if (hit) hurtMe(ed(e) * K.dm, e.affix === 'venom' ? { poison: true } : null);
+        if (hit) hurtMe(ed(e) * K.dm * (e.boss && e.enraged ? 1.15 : 1), e.affix === 'venom' ? { poison: true } : null);
     }
     // ---- 描画 ----
     function mHash(id, i) { let h = (((id | 0) * 374761393) + i * 668265263) >>> 0; h = ((h ^ (h >>> 13)) * 1274126177) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
-    function mDot(x, y, s, c, a) { ctx.globalAlpha = a; ctx.fillStyle = c; ctx.fillRect(Math.round((x - s / 2) / 3) * 3, Math.round((y - s / 2) / 3) * 3, s, s); }      // ドット（3px の格子に吸着）
+    let MS = 1;      // 粒の大きさの倍率（ボスは大きい）
+    function mDot(x, y, s, c, a) { s *= MS; ctx.globalAlpha = a; ctx.fillStyle = c; ctx.fillRect(Math.round((x - s / 2) / 3) * 3, Math.round((y - s / 2) / 3) * 3, s, s); }      // ドット（3px の格子に吸着）
     function drawMeleeTele(e) {
         const P = meleeP(e), sh = meleeShape(e), p = P.p;
         ctx.save(); ctx.fillStyle = 'rgba(255,60,60,' + (0.10 + 0.2 * p).toFixed(3) + ')'; ctx.strokeStyle = 'rgba(255,110,110,' + (0.5 + 0.4 * p).toFixed(3) + ')'; ctx.lineWidth = 2;
@@ -5269,17 +5407,18 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.fill(); ctx.restore();
     }
     function meleeBodyXf(e) {      // 体の変形：溜め＝しゃがんで引く／攻撃＝攻撃方向へ伸びる（飲み込みは大きく膨らむ）
-        const K = MK_BY_I[e.mk | 0], P = meleeP(e), p = P.p, a = e.maim || 0; let st = 0, sq = 0, bx = 0;
+        const K = MK_BY_I[e.mk | 0], P = meleeP(e), p = P.p, a = e.maim || 0, kb = e.boss ? 0.45 : 1; let st = 0, sq = 0, bx = 0;
         if (e.ma === 1) { sq = 0.16 * p; bx = -9 * p; if (K === MK.engulf) { st = -0.15 * p; sq = -0.12 * p; } }
         else if (e.ma === 2) { const s = Math.sin(p * Math.PI); st = (K === MK.engulf ? 1.0 : (K === MK.pounce ? 0.5 : 0.18)) * s; sq = (K === MK.engulf ? 0.35 : 0.1) * s; }
         else { const q = 1 - p; st = 0.12 * q; sq = -0.1 * q; }
-        ctx.translate(e.x + Math.cos(a) * bx, e.y + Math.sin(a) * bx); ctx.rotate(a); ctx.scale(1 + st, 1 - sq); ctx.rotate(-a); ctx.translate(-e.x, -e.y);
+        bx *= kb; st *= kb; sq *= kb; ctx.translate(e.x + Math.cos(a) * bx, e.y + Math.sin(a) * bx); ctx.rotate(a); ctx.scale(1 + st, 1 - sq); ctx.rotate(-a); ctx.translate(-e.x, -e.y);
     }
     function drawMeleeFx(e) {
         const K = MK_BY_I[e.mk | 0], P = meleeP(e), p = P.p, sh = meleeShape(e), a = e.maim || 0, col = (e.def && e.def.color) || '#ff7a5a', id = e.id | 0, strike = e.ma === 2;
+        MS = e.boss ? 1.5 : 1;
         ctx.save();
         if (K === MK.engulf) {            // 飲み込み：粒が標的の円いっぱいに広がり、ぎゅっと縮む
-            const grow = strike ? 1 - Math.pow(1 - p, 3) : Math.max(0, 1 - P.el / (K.rec * 0.55)), N = 52;
+            const grow = strike ? 1 - Math.pow(1 - p, 3) : Math.max(0, 1 - P.el / (K.rec * 0.55)), N = e.boss ? 96 : 52;
             for (let i = 0; i < N; i++) {
                 const ang = mHash(id, i) * 6.283, rad = Math.sqrt(mHash(id, i + 99)) * sh.R * 0.95, t = strike ? grow : 1;
                 const tx = sh.x + Math.cos(ang) * rad * (strike ? 1 : grow), ty = sh.y + Math.sin(ang) * rad * (strike ? 1 : grow);
@@ -5290,7 +5429,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         } else if (K === MK.claw || K === MK.slash || K === MK.swipe) {      // 爪・斬撃：弧をなぞる粒の軌跡（爪は3本、斬撃は1本）
             const claws = K === MK.claw ? 3 : 1, fade = strike ? 1 : Math.max(0, 1 - P.el / (K.rec * 0.5));
             for (let c = 0; c < claws; c++) {
-                const rr = claws === 1 ? e.r + K.reach * 0.7 : e.r + K.reach * (0.5 + 0.25 * c), delay = c * 0.14, pp = strike ? clamp((p - delay) / (1 - delay), 0, 1) : 1;
+                const rr = claws === 1 ? e.r + K.reach * mrc(e) * 0.7 : e.r + K.reach * mrc(e) * (0.5 + 0.25 * c), delay = c * 0.14, pp = strike ? clamp((p - delay) / (1 - delay), 0, 1) : 1;
                 const a0 = a - K.arc / 2, a1 = a0 + K.arc * pp;
                 for (let i = 0; i <= 26; i++) {
                     const u = i / 26, ang = a0 + (a1 - a0) * u; if (u * K.arc > K.arc * pp) break;
@@ -5307,7 +5446,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             const fade = strike ? 1 : Math.max(0, 1 - P.el / (K.rec * 0.5));
             for (let i = 1; i <= 14; i++) { const back = i * 9; mDot(e.x - Math.cos(a) * back + (mHash(id, i) - 0.5) * 8, e.y - Math.sin(a) * back + (mHash(id, i + 20) - 0.5) * 8, 7 - i * 0.3, i % 2 ? col : '#ffffff', (1 - i / 15) * fade); }
         }
-        ctx.globalAlpha = 1; ctx.restore();
+        ctx.globalAlpha = 1; ctx.restore(); MS = 1;
     }
 
     function drawEnemy(e) {
@@ -5321,13 +5460,13 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const fl = e.flash > 0;
         if (e.boss && !e.echo && (e.gate != null ? e.gate : bdef(e).gate)) drawGateRing(e);
         ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(e.x, e.y + e.r * 0.8, e.r * 0.9, e.r * 0.4, 0, 0, 7); ctx.fill();
-        if (!e.boss && e.ma === 1) drawMeleeTele(e);      // 近接の敵の攻撃予告（赤い範囲）
+        if ((!e.boss || e.mel) && e.ma === 1) drawMeleeTele(e);      // 近接の敵の攻撃予告（赤い範囲）
         ctx.save(); if (e.air > 0) ctx.translate(0, -e.air);   // 跳躍中は影を残して本体だけ浮く
         if (e.arch === 'charger' && e.state === 1 && e.aim != null) { ctx.strokeStyle = 'rgba(255,80,80,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(e.aim) * 340, e.y + Math.sin(e.aim) * 340); ctx.stroke(); }
         if (e.boss && e.state === 1 && e.aim != null) { ctx.strokeStyle = 'rgba(255,80,80,0.7)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(e.aim) * 600, e.y + Math.sin(e.aim) * 600); ctx.stroke(); }
         const pxE = !!(window.SBPix && SBPix.on() && !e.boss && SBPix.hasEnemy(e.arch));      // ドット絵で描く敵
         const pxB = !!(window.SBPix && SBPix.on() && SBPix.drawBoss && e.boss);      // ドット絵で描くボス
-        const mxf = (!e.boss && e.ma > 0); if (mxf) { ctx.save(); meleeBodyXf(e); }      // 攻撃モーション中の体の変形（溜め・伸び・のけぞり）
+        const mxf = ((!e.boss || e.mel) && e.ma > 0); if (mxf) { ctx.save(); meleeBodyXf(e); }      // 攻撃モーション中の体の変形（溜め・伸び・のけぞり）
         ctx.fillStyle = fl ? '#fff' : (e.def.color || '#a44'); ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); if (!pxE && !pxB) ctx.fill(); ctx.globalAlpha = 1;
         if (pxB) SBPix.drawBoss(ctx, e.x, e.y, e.r, e.def.name, e.def.icon, e.def.color, { flash: fl, left: me.x < e.x });
         if (pxE) SBPix.drawEnemy(ctx, e.x, e.y, e.r, e.arch, e.def.color || '#a44', { flash: fl, left: me.x < e.x, seed: (e.id | 0) * 1.7, now: performance.now() });
@@ -5348,7 +5487,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (e.st && (e.st.stunT > 0)) ctx.fillText('💫', e.x, e.y - e.r * 1.2);
         ctx.textBaseline = 'alphabetic';
         ctx.restore();
-        if (!e.boss && e.ma > 1) drawMeleeFx(e);      // 攻撃のドット絵エフェクト（飲み込み・爪・叩きつけ…）
+        if ((!e.boss || e.mel) && e.ma > 1) drawMeleeFx(e);      // 攻撃のドット絵エフェクト（飲み込み・爪・叩きつけ…）
         if (SE && (e.boss || e.elite) && !e.pvp) {   // 弱点（×1.6）と耐性（×0.5）の属性
             const wk = SE.weakOf(e.def && e.def.name);
             ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
@@ -5791,6 +5930,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             run.time += dt;
             skillSlots.forEach(sk => { if (sk && sk.cdLeft > 0) sk.cdLeft = Math.max(0, sk.cdLeft - dt); });
             if ((skillT -= dt) <= 0) { skillT = 0.1; updateSkillBar(); }
+            if (window.InnateRuntime) { startInnatePassives(); InnateRuntime.update(dt); }
             updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }

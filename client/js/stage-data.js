@@ -815,6 +815,53 @@
     };
 
 
+    // ============================================================
+    // 名物ダンジョン：無限回廊の「迷路・宝箱とミミック・ボス部屋・脱出ゲート」のしくみを使った、テーマごとの凝ったダンジョン
+    //  ・階層には終わりがあり、いちばん下に「最深部のボス」がいる（倒すと踏破）。敵の強さは「自分のステータス合計 × mul × 階層の倍率」
+    //  ・仕掛け（gim）：lava=溶岩（触れるとダメージ） / miasma=毒霧（ダメージ＋エネルギー減） / frost=凍結の床（エネルギーが凍る）
+    //                  altar=知識の祭壇（問題に答えると、回復と特殊アイテム。間違えるとダメージ）
+    //    数は [1階の数, 1階ごとの増え方]
+    //  ・フィールドの各地域（zone）に入口がある（field.js）。ここに足すだけで、入口・ステージ・敵が増える
+    // ============================================================
+    const DM = (from, name, icon, arch, color) => ({ from: from, name: name, icon: icon, arch: arch, color: color });
+    const DUNGEONS = {
+        dg_roots: { name: '世界樹の根', icon: '🌳', zone: 2, floors: 6, mul: 0.62, boss: 3, bossName: '根の守護者',
+            pal: { n: '根の回廊', wall: '#06140a', hi: 'rgba(150,255,170,0.32)', floor: '#3f6a4a', edge: 'rgba(170,255,190,0.78)' }, gim: { miasma: [1, 0.5], altar: [0.6, 0.2] },
+            desc: '知識の森の地下に広がる、巨大な根の迷宮。毒の胞子の霧が漂う。短くて入りやすい最初のダンジョン。',
+            mobs: [DM(1, '根っこスライム', '🟢', 'chaser', '#58c24a'), DM(1, '胞子キノコ', '🍄', 'ranged', '#d8a0d0'), DM(1, '蔦の群れ', '🌿', 'swarm', '#6ac06a'), DM(3, '木霊', '🪵', 'tank', '#8a6a4a'), DM(4, '毒蜂', '🐝', 'swarm', '#e8d84a'), DM(5, '樹海の狼', '🐺', 'charger', '#7a9a6a')] },
+        dg_frost: { name: '氷結の大洞窟', icon: '❄️', zone: 4, floors: 7, mul: 0.72, boss: 4, bossName: '氷窟の王',
+            pal: { n: '凍てつく大洞窟', wall: '#0a1622', hi: 'rgba(170,230,255,0.34)', floor: '#46647f', edge: 'rgba(190,240,255,0.8)' }, gim: { frost: [1.5, 0.6] },
+            desc: '岩山の奥の氷の洞窟。凍結の床に乗ると、エネルギーが凍りつく。攻撃を続けるには、避けて進むこと。',
+            mobs: [DM(1, '氷のスライム', '🧊', 'chaser', '#9ad8ff'), DM(1, '雪コウモリ', '🦇', 'swarm', '#c8e8ff'), DM(2, '氷の弓兵', '🏹', 'ranged', '#b8e0ff'), DM(3, '雪男', '🦍', 'tank', '#e8f4ff'), DM(5, '吹雪の狼', '🐺', 'charger', '#a0c8ff'), DM(6, '氷結の砲台', '🔮', 'ranged', '#80c0ff')] },
+        dg_pyramid: { name: '砂の大ピラミッド', icon: '🔺', zone: 6, floors: 7, mul: 0.8, boss: 5, bossName: 'ファラオの亡霊',
+            pal: { n: '砂の回廊', wall: '#1a1608', hi: 'rgba(255,230,140,0.34)', floor: '#7a6a40', edge: 'rgba(255,238,160,0.8)' }, gim: { altar: [1, 0.35], miasma: [0.3, 0.3] },
+            desc: '数学砂漠にそびえる巨大なピラミッド。罠と宝箱（ミミック多め）が多く、知識の祭壇に答えれば財宝が手に入る。',
+            mobs: [DM(1, 'ミイラ', '🧟', 'chaser', '#e8e0c0'), DM(1, 'スカラベ', '🪲', 'swarm', '#4a8ac8'), DM(2, '砂漠の弓兵', '🏹', 'ranged', '#e0c880'), DM(3, '黄金の像', '🗿', 'tank', '#f0d060'), DM(5, 'アヌビスの番犬', '🐕', 'charger', '#c0a060'), DM(6, '呪いの爆弾壺', '🏺', 'bomber', '#d89040')] },
+        dg_forge: { name: '溶岩の鍛冶場', icon: '🌋', zone: 9, floors: 8, mul: 0.95, boss: 6, bossName: '炎獄の鍛冶王',
+            pal: { n: '溶岩の鍛冶場', wall: '#1c0b06', hi: 'rgba(255,170,90,0.36)', floor: '#6a4332', edge: 'rgba(255,190,120,0.8)' }, gim: { lava: [2, 0.8] },
+            desc: '火山の地下にある、巨大な鍛冶場。床のあちこちに溶岩が煮えたぎる。足元を見て進め。',
+            mobs: [DM(1, '火の精', '🔥', 'chaser', '#ff7a3a'), DM(1, '溶岩蝙蝠', '🦇', 'swarm', '#ff9a5a'), DM(2, '炎の砲手', '🔮', 'ranged', '#ff6a3a'), DM(3, '鉄の炉兵', '🛡️', 'tank', '#b0786a'), DM(5, '炎の猟犬', '🐺', 'charger', '#e04a2a'), DM(6, '爆炎の虫', '🪲', 'bomber', '#ffb04a')] },
+        dg_crypt: { name: '呪われた地下墓所', icon: '⚰️', zone: 12, floors: 8, mul: 1.05, boss: 7, bossName: '墓所の主',
+            pal: { n: '地下墓所', wall: '#0b0716', hi: 'rgba(200,170,255,0.30)', floor: '#4b4468', edge: 'rgba(210,195,255,0.75)' }, gim: { miasma: [1.2, 0.5], altar: [0.5, 0.2] },
+            desc: '墓地の下に眠る、呪われた墓所。毒の霧が立ちこめ、亡者がうごめく。祭壇に正しく答えると、呪いが解けて報酬が得られる。',
+            mobs: [DM(1, '骸骨剣士', '💀', 'chaser', '#e8e4d0'), DM(1, '墓守の亡霊', '👻', 'ranged', '#d0d8ff'), DM(1, '蝙蝠の群れ', '🦇', 'swarm', '#7a5a9a'), DM(3, '墓石の兵', '🗿', 'tank', '#9a9aa8'), DM(5, '屍の猟犬', '🐺', 'charger', '#a05a5a'), DM(6, '死霊の爆弾', '💣', 'bomber', '#b080ff')] },
+        dg_library: { name: '知識の大図書館', icon: '📚', zone: 13, floors: 9, mul: 1.15, boss: 8, bossName: '禁書の番人',
+            pal: { n: '大図書館', wall: '#120c1c', hi: 'rgba(255,220,160,0.34)', floor: '#5a4a6a', edge: 'rgba(255,230,180,0.8)' }, gim: { altar: [2, 0.4], frost: [0.3, 0.2] },
+            desc: 'SchoolBattleの名物。無数の本棚が迷路をつくる、天空の大図書館。あちこちの「知識の祭壇」の問題に答えるほど、豪華な報酬が手に入る。勉強した人がいちばん得をするダンジョン。',
+            mobs: [DM(1, '動く本', '📖', 'chaser', '#c8a060'), DM(1, 'インクの精', '🖋️', 'ranged', '#6a6aff'), DM(1, '紙吹雪', '📄', 'swarm', '#f0f0e0'), DM(3, '巨大な辞書', '📕', 'tank', '#a04a4a'), DM(5, '賢者の影', '🧙', 'charger', '#8a6ad0'), DM(7, '禁書の爆弾', '📜', 'bomber', '#ffc060')] },
+        dg_abyss: { name: '深淵の螺旋', icon: '🌀', zone: 15, floors: 12, mul: 1.35, boss: 10, bossName: '不壊の悪魔',
+            pal: { n: '深淵の螺旋', wall: '#07040f', hi: 'rgba(255,120,230,0.34)', floor: '#3c2c5c', edge: 'rgba(255,150,235,0.8)' }, gim: { lava: [0.8, 0.4], miasma: [0.8, 0.4], frost: [0.8, 0.4], altar: [0.8, 0.2] },
+            desc: 'すべての仕掛けが入り混じる、最難関のダンジョン。最深部には、最強のボス「不壊の悪魔」が待つ。',
+            mobs: [DM(1, '虚無の使徒', '👁️', 'charger', '#b060ff'), DM(1, '影の群れ', '🌑', 'swarm', '#6a5a8a'), DM(1, '地獄の砲手', '😈', 'ranged', '#ff4a3a'), DM(3, '堕天の騎士', '⚔️', 'chaser', '#e8c0ff'), DM(5, '無貌の巨人', '🗿', 'tank', '#7a6a9a'), DM(7, '終焉の爆弾', '💥', 'bomber', '#ff6a4a')] }
+    };
+    Object.keys(DUNGEONS).forEach(id => {
+        const d = DUNGEONS[id]; d.id = id;
+        add({ id: id, world: 6, corridor: true, dungeon: id, anyChar: true, power: { hp: 1, dmg: 1, spd: 1 }, reqOverride: 1000, name: d.name, icon: d.icon, ilvl: 46, bg: d.pal.floor, bg2: d.pal.wall,
+            desc: d.desc, enemies: [E(d.mobs[0].name, d.mobs[0].icon, d.mobs[0].arch, d.mobs[0].color)], boss: { name: d.bossName, icon: '😈', color: '#ff4a6a', patterns: ['radial'], stand: true }, drops: [], bossDrops: [] });
+    });
+    window.SBDungeons = { all: DUNGEONS, get: (id) => DUNGEONS[id] || null, byZone: (z) => Object.keys(DUNGEONS).map(k => DUNGEONS[k]).find(d => d.zone === z) || null };
+
+
     // 世界(ワールド)の定義
     //  unlock.stageId/diff : このステージを diff 以上の難易度（0=ノーマルでもよい）でクリアすると「門」が現れる（gateFlag）
     //  unlock.gateId       : 門のステージ。ゲートキーパーを倒すと世界が解放される（flag）

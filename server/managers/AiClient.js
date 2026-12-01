@@ -59,10 +59,21 @@ async function callClaudeApi(o, signal) {
     return (j.content || []).filter(c => c.type === "text").map(c => c.text).join("");
 }
 
-// o = { system, user, maxTokens, timeoutMs, claudeModel, geminiModelEnv, tag } → 文章（失敗・キー無しなら null）
+// ---- 1日の呼び出し回数の上限（全員ぶんの合計）。無料枠（Gemini は1日あたりの回数に上限がある）を使い切らないための安全装置。
+//  上限を超えたら null を返す → 呼び出し側は、AIを使わない簡易版で作る。AI_DAILY_CAP で変えられる（0以下なら無制限）
+const DAILY_CAP = process.env.AI_DAILY_CAP === undefined ? 180 : parseInt(process.env.AI_DAILY_CAP, 10);
+let capDay = "", capCount = 0;
+function takeBudget(tag) {
+    const day = new Date().toISOString().slice(0, 10);
+    if (day !== capDay) { capDay = day; capCount = 0; }
+    if (DAILY_CAP > 0 && capCount >= DAILY_CAP) { if (capCount === DAILY_CAP) { console.warn("[AI] 1日の上限(" + DAILY_CAP + "回)に達しました。今日はこのあと簡易版で動きます"); capCount++; } return false; }
+    capCount++; return true;
+}
+// o = { system, user, maxTokens, timeoutMs, claudeModel, geminiModelEnv, tag } → 文章（失敗・キー無し・1日の上限超えなら null）
 async function callText(o) {
     const p = provider();
     if (!p) return null;
+    if (!takeBudget(o && o.tag)) return null;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), o.timeoutMs || 60000);
     try { return p === "gemini" ? await callGemini(o, ctrl.signal) : await callClaudeApi(o, ctrl.signal); }
@@ -73,4 +84,4 @@ async function callText(o) {
 // 起動時に、どのAIを使うかを1回だけ表示する（キーが読み込めているかの確認用。キーの中身は表示しない）
 console.log("[AI] 使うAI: " + ({ gemini: "Gemini（Google AI Studio）", claude: "Claude" }[provider()] || "なし（キーが見つからないため、簡易版で動きます）"));
 
-module.exports = { callText, provider, geminiKey, claudeKey };
+module.exports = { callText, provider, geminiKey, claudeKey, _budget: () => ({ day: capDay, used: capCount, cap: DAILY_CAP }) };

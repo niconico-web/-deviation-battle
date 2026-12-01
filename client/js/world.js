@@ -181,8 +181,19 @@
         }
     };
 
+    // 全部つながった1つの世界（オーバーワールド）：町＋15地域を1枚の地図に並べ、ゲートなしで歩いて行き来できる（field.js）。
+    // 町は世界の左上のマスの中に置く（建物・NPCの座標をずらすだけ）。従来の地域ごとのREGIONSは、読み込めないとき用に残してある。
+    const OVR = window.SBField ? SBField.layout : null;
+    if (OVR) {
+        const off = OVR.TOWN_OFF;
+        REGIONS.overworld = {
+            name: "ひろがる世界", w: OVR.W, h: OVR.H, spawn: { x: OVR.SPAWN.x, y: OVR.SPAWN.y }, bg: "#2f5233",
+            buildings: TOWN_BUILDINGS.map(b => Object.assign({}, b, { x: b.x + off.x, y: b.y + off.y })),
+            npcs: TOWN_NPCS.map(n => Object.assign({}, n, { x: n.x + off.x, y: n.y + off.y }))
+        };
+    }
     // 現在いる地域（ワールド）。移動時にtravelToRegion()で切り替える
-    let currentRegionId = "town_main";
+    let currentRegionId = OVR ? "overworld" : "town_main";
     let BUILDINGS = REGIONS[currentRegionId].buildings;
     let NPCS = REGIONS[currentRegionId].npcs;
 
@@ -298,7 +309,14 @@
         window.addEventListener("keydown", onKeyDown);
         window.addEventListener("keyup", onKeyUp);
 
-        canvas.addEventListener("click", (e) => handleTapAt(e.clientX, e.clientY));
+        canvas.addEventListener("click", (e) => handleTapAt(e.clientX, e.clientY, true));
+        // マウス（lesson.html と同じ）：左ボタンを押している間、カーソルの方向へ攻撃。建物・NPCの上は攻撃しない
+        const isoMouse = () => currentRegionId === "overworld" && window.SBField && window.SBIso && SBIso.ready && !(SBField.isTouch && SBField.isTouch());
+        const mpos = (e) => { const r = canvas.getBoundingClientRect(); const sx = (e.clientX - r.left) / zoom, sy = (e.clientY - r.top) / zoom; const w = SBIso.unproj(sx, sy); return { sx: sx, sy: sy, x: w.x, y: w.y }; };
+        canvas.addEventListener("mousedown", (e) => { if (e.button !== 0 || !isoMouse()) return; const m = mpos(e); if (isoHitInteract(m.sx, m.sy)) return; SBField.mouse("down", m.x, m.y); });
+        canvas.addEventListener("mousemove", (e) => { if (!isoMouse()) return; const m = mpos(e); SBField.mouse("move", m.x, m.y); });
+        window.addEventListener("mouseup", () => { if (window.SBField && SBField.mouse) SBField.mouse("up"); });
+        canvas.addEventListener("contextmenu", (e) => { if (isoMouse()) e.preventDefault(); });
 
         if (interactBtn) {
             interactBtn.addEventListener("click", () => {
@@ -326,6 +344,8 @@
         if (!sectionActive) return;
         const tag = (e.target && e.target.tagName) || "";
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return; // チャット入力中などは移動しない
+        // つながった世界は lesson.html と同じキー：Z X C V=スキル、1〜4=回答、Tab=問題の表示、G=エイム切替
+        if (currentRegionId === "overworld" && window.SBField && SBField.key && SBField.key(e.code)) { e.preventDefault(); return; }
         switch (e.key) {
             case "w": case "W": case "ArrowUp": keys.up = true; break;
             case "s": case "S": case "ArrowDown": keys.down = true; break;
@@ -338,9 +358,13 @@
                 } else {
                     const npc = findNearbyNPC();
                     if (npc) talkToNPC(npc);
+                    else if (e.key === " " && currentRegionId === "overworld" && window.SBField) { e.preventDefault(); SBField.setHeld(true); SBField.attack(local); }      // 近くに何もなければ攻撃（押している間つづける）
                 }
                 break;
             }
+            case "j": case "J": case "k": case "K":
+                if (currentRegionId === "overworld" && window.SBField) SBField.attack(local);
+                break;
         }
     }
 
@@ -350,16 +374,32 @@
             case "s": case "S": case "ArrowDown": keys.down = false; break;
             case "a": case "A": case "ArrowLeft": keys.left = false; break;
             case "d": case "D": case "ArrowRight": keys.right = false; break;
+            case " ": if (currentRegionId === "overworld" && window.SBField) SBField.setHeld(false); break;
         }
     }
 
     // 画面上の座標(clientX/Y)をタップしたときの処理：建物なら入る、NPCなら話しかける
-    function handleTapAt(clientX, clientY) {
+    // 斜め視点：画面の座標で、建物・NPCの絵の上かどうかを調べる
+    function isoHitInteract(sx, sy) {
+        for (const b of BUILDINGS) { SBIso.proj(b.x + b.w / 2, b.y + b.h, null); if (sx >= SBIso.sx - b.w / 2 - 8 && sx <= SBIso.sx + b.w / 2 + 8 && sy >= SBIso.sy - b.h - 8 && sy <= SBIso.sy + 22) return b; }
+        for (const npc of NPCS) { SBIso.proj(npc.x, npc.y, null); if (Math.hypot(sx - SBIso.sx, sy - (SBIso.sy - 14)) < 30) return npc; }
+        return null;
+    }
+    function handleTapAt(clientX, clientY, fromMouse) {
         if (!canvas) return;
         const rect = canvas.getBoundingClientRect();
+        if (currentRegionId === "overworld" && window.SBField && window.SBIso && SBIso.ready) {
+            const sx = (clientX - rect.left) / zoom, sy = (clientY - rect.top) / zoom;
+            if (!fromMouse && SBField.tap(sx, sy, local)) return;      // 敵をタップ → 攻撃（マウスは押している間の攻撃で済ませる）
+            const hit = isoHitInteract(sx, sy);
+            if (hit) { if (hit.label !== undefined) enterBuilding(hit); else talkToNPC(hit); }
+            return;
+        }
         const cam = camera();
         const tapX = (clientX - rect.left) / zoom + cam.x;
         const tapY = (clientY - rect.top) / zoom + cam.y;
+
+        if (currentRegionId === "overworld" && window.SBField && SBField.tap && SBField.tap(tapX, tapY, local)) return;      // 敵をタップ → 攻撃
 
         // 建物のタップ判定（指で触れやすいように少し余白を持たせる）
         const pad = 10;
@@ -472,6 +512,11 @@
     }
 
     function talkToNPC(npc) {
+        // 村長：フィールドのクエスト（ダンジョンの主 → 封印された地域ボス）。従来のメインミッションは、画面内のボタンから
+        if (npc.id === "village_head" && currentRegionId === "overworld" && window.SBField) {
+            SBField.talkVillageHead(typeof showNPCDialogue === "function" ? () => showNPCDialogue(npc.id) : null);
+            return;
+        }
         if (typeof showNPCDialogue === "function") {
             showNPCDialogue(npc.id);
         }
@@ -515,6 +560,7 @@
     }
 
     function collidesWithBuilding(x, y) {
+        if (currentRegionId === "overworld" && window.SBField && SBField.collides(x, y)) return true;      // ダンジョンの壁
         const r = 16; // プレイヤーの当たり判定半径
         for (const b of BUILDINGS) {
             if (x + r > b.x && x - r < b.x + b.w && y + r > b.y && y - r < b.y + b.h) {
@@ -540,15 +586,20 @@
         }
 
         local.moving = dx !== 0 || dy !== 0;
-
+        const isoOn = currentRegionId === "overworld" && window.SBField && window.SBIso && SBIso.ready;
         if (local.moving) {
             if (Math.abs(dx) > Math.abs(dy)) {
                 local.dir = dx > 0 ? "right" : "left";
             } else {
                 local.dir = dy > 0 ? "down" : "up";
             }
+            let slope = 1;
+            if (isoOn) {      // 斜め視点：キーは「画面の向き」。世界の向きに直す。坂は登りが遅く、下りが少し速い
+                const w = SBIso.screenDirToWorld(dx, dy); dx = w.x; dy = w.y; local.fa = Math.atan2(dy, dx);
+                slope = SBIso.slopeSpeed(local.x, local.y, dx, dy);
+            }
 
-            const step = MOVE_SPEED * power * dt;
+            const step = MOVE_SPEED * power * slope * dt * (window.SBField && currentRegionId === "overworld" ? SBField.speedMul() : 1);      // 疾風の加護で速くなる
             const nx = local.x + dx * step;
             const ny = local.y + dy * step;
 
@@ -601,6 +652,15 @@
     }
 
     function drawBackground(cam) {
+        if (currentRegionId === "overworld" && window.SBField && SBField.drawGround) {      // （旧）平面の地面。斜め視点が使えないときだけ
+            SBField.drawGround(ctx, cam, viewportW, viewportH);
+            if (window.SBPix && SBPix.on() && SBPix.pattern) {
+                ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(-cam.x, -cam.y);
+                for (const b of BUILDINGS) SBPix.drawPathPatch(ctx, b.x + b.w / 2, b.y + b.h + 18, 54, 18);      // 建物の前の道
+                ctx.restore();
+            }
+            return;
+        }
         // マップの外側（画面がマップより広いとき）は暗くして、マップ内だけ地域の色で塗る
         ctx.fillStyle = "#05070a";
         ctx.fillRect(0, 0, viewportW, viewportH);
@@ -653,7 +713,11 @@
             const x = b.x - cam.x;
             const y = b.y - cam.y;
             if (x + b.w < 0 || x > viewportW || y + b.h < 0 || y > viewportH) continue;
-
+            drawOneBuilding(b, x, y);
+        }
+    }
+    function drawOneBuilding(b, x, y) {
+        {
             if (window.SBPix && SBPix.on() && SBPix.drawBuilding) {      // ドット絵の建物（家・門・道しるべ）
                 const kind = (b.isStageGate || b.isBossGate) ? 'gate' : (b.isExit ? 'sign' : 'house');
                 SBPix.drawBuilding(ctx, x, y, b.w, b.h, b.color, kind);
@@ -687,7 +751,11 @@
             
             // 画面外の場合は描画しない
             if (x < 0 || x > viewportW || y < 0 || y > viewportH) continue;
-            
+            drawOneNPC(npc, x, y);
+        }
+    }
+    function drawOneNPC(npc, x, y) {
+        {
             // 影
             ctx.fillStyle = "rgba(0,0,0,0.3)";
             ctx.beginPath();
@@ -866,21 +934,58 @@
     function updatePlayerListUI() {
         if (!playerListEl) return;
         const count = Object.keys(remotePlayers).length + 1;
-        const regionName = (REGIONS[currentRegionId] && REGIONS[currentRegionId].name) || "町";
+        let regionName = (REGIONS[currentRegionId] && REGIONS[currentRegionId].name) || "町";
+        if (currentRegionId === "overworld" && window.SBField) regionName = SBField.zoneLabel(local.x, local.y);      // 今いる地域の名前
         const text = `📍 ${regionName}　👥 ${count}人`;
         if (text === lastInfoText) return;
         lastInfoText = text;
         playerListEl.textContent = text;
     }
 
+    // つながった世界：斜め視点（ウルティマオンライン風）。地面→地面の表示→奥から手前の順に、飾り・建物・人・敵を描く
+    let frameDt = 0.016;
+    function renderIso() {
+        const I = SBIso; ctx.imageSmoothingEnabled = false;
+        I.begin(local.x, local.y, viewportW, viewportH, frameDt);
+        const list = [], props = [];
+        I.drawGround(ctx, props);
+        SBField.groundFx(ctx, local);
+        props.forEach((p) => list.push({ d: p.depth, f: () => I.drawProp(ctx, p) }));
+        for (const b of BUILDINGS) {
+            I.proj(b.x + b.w / 2, b.y + b.h, null); const x = I.sx - b.w / 2, y = I.sy - b.h;
+            if (x + b.w < -40 || x > viewportW + 40 || y + b.h < -40 || y > viewportH + 60) continue;
+            list.push({ d: b.x + b.w / 2 + b.y + b.h, f: () => drawOneBuilding(b, x, y) });
+        }
+        for (const npc of NPCS) {
+            I.proj(npc.x, npc.y, null); const x = I.sx, y = I.sy - 16;
+            if (x < -40 || x > viewportW + 40 || y < -60 || y > viewportH + 60) continue;
+            list.push({ d: npc.x + npc.y, f: () => drawOneNPC(npc, x, y) });
+        }
+        for (const id in remotePlayers) {
+            const p = remotePlayers[id]; I.proj(p.x, p.y, null); const x = I.sx, y = I.sy - 16;
+            if (x < -60 || x > viewportW + 60 || y < -80 || y > viewportH + 80) continue;
+            list.push({ d: p.x + p.y, f: () => drawPlayer(x, y, colorForId(id), p.name, p.level, p.dir, false, p.avatar) });
+        }
+        const player = getMyPlayer(), myAvatar = player && player.avatar ? player.avatar : null;
+        I.proj(local.x, local.y, null); const mx = I.sx, my = I.sy - 16;
+        list.push({ d: local.x + local.y, f: () => drawPlayer(mx, my, "#3ddc84", (player && player.name) || "あなた", player && player.level, local.dir, true, myAvatar) });
+        SBField.collect(list, ctx, local);
+        list.sort((a, b) => a.d - b.d);
+        for (let i = 0; i < list.length; i++) list[i].f();
+        drawPartyIndicators({ iso: true });
+        SBField.drawTop(ctx, local);
+    }
+
     function render() {
         if (!ctx) return;
         // 以降の描画は「マップ上の座標」で行う（実ピクセルへの変換はここで一括）
         ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0);
+        if (currentRegionId === "overworld" && window.SBField && window.SBIso && SBIso.ready) { renderIso(); return; }
         const cam = camera();
         drawBackground(cam);
         drawBuildings(cam);
         drawNPCs(cam);
+        const ovr = currentRegionId === "overworld" && window.SBField;
         drawMonsters(cam);
         drawPartyIndicators(cam);
 
@@ -892,20 +997,21 @@
         const player = getMyPlayer();
         const myAvatar = player && player.avatar ? player.avatar : null;
         drawPlayer(local.x - cam.x, local.y - cam.y, "#3ddc84", (player && player.name) || "あなた", player && player.level, local.dir, true, myAvatar);
-
     }
 
     function loop(timestamp) {
         if (!sectionActive) { rafId = null; return; }
         if (lastFrameTime == null) lastFrameTime = timestamp;
         const dt = Math.min(0.1, (timestamp - lastFrameTime) / 1000);
-        lastFrameTime = timestamp;
+        lastFrameTime = timestamp; frameDt = dt;
 
+        const inOvr = currentRegionId === "overworld" && window.SBField;
         updateLocalMovement(dt);
         updateRemoteInterpolation(dt);
-        updateMonsters(dt);
+        if (inOvr) { SBField.ensureHud(canvas.parentElement); SBField.update(dt, local, remotePlayers, viewportW, viewportH); }
+        else { updateMonsters(dt); }
         maybeSendPosition();
-        checkEncounter();
+        if (!inOvr) checkEncounter();      // 従来の「敵に触れたら戦闘画面へ」は、つながった世界では使わない（その場で戦う）
         updatePromptUI();
         updatePlayerListUI();
         render();
@@ -933,6 +1039,7 @@
 
     function setupSocketListeners() {
         if (!window.socket) return;
+        if (window.SBField) SBField.bind(window.socket, getMyPlayer);      // モンスター・戦闘の通信
 
         window.socket.on("world:state", (data) => {
             if (!data || data.worldId !== currentRegionId) return;
@@ -1030,11 +1137,13 @@
         });
         joined = true;
         joinInFlight = false;
+        if (window.SBField && currentRegionId === "overworld") SBField.onJoin();
     }
 
     // script.jsのメニュー切り替えから呼ばれる：町タブがアクティブになったか
     window.onTownSectionActivated = function (isActive) {
         sectionActive = isActive;
+        if (window.SBField) SBField.setActive(isActive);
         if (isActive) {
             resizeCanvas(); // 非表示中にサイズが変わっていた場合に備えて再計算
             lastPromptKey = null;
@@ -1069,7 +1178,7 @@
         // モンスターをスポーン（ボットマッチと同じ「プレイヤーの実戦闘ステータス
         // （武器・スキル補正込み）× BOT_MONSTERSのstatMultiplier」でステータスを決める）
         // ただし町（はじまりの町）は安全地帯としてモンスターを出現させない
-        if (currentRegionId !== 'town_main' && typeof spawnMonsters === 'function') {
+        if (currentRegionId !== 'town_main' && currentRegionId !== 'overworld' && typeof spawnMonsters === 'function') {
             const monsterCount = 16; // フィールドを広くしたのでモンスター数も増やす
             const player = getMyPlayer();
             const playerBattleStats = player && typeof getBattleStats === 'function' ? getBattleStats(player) : null;
@@ -1191,8 +1300,9 @@
             // 自分は表示しない
             if (player && member.playerId === player.id) continue;
             
-            const x = member.x - cam.x;
-            const y = member.y - cam.y;
+            let x = member.x - cam.x;
+            let y = member.y - cam.y;
+            if (cam.iso) { SBIso.proj(member.x, member.y, null); x = SBIso.sx; y = SBIso.sy - 16; }
             
             // 画面外の場合は描画しない
             if (x < 0 || x > viewportW || y < 0 || y > viewportH) continue;

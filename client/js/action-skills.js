@@ -181,6 +181,7 @@
 
     // スキルの定義を検証・正規化する
     function normalize(skill, restrictToUnlocked) {
+        if (skill && skill.kind === "code") return normCode(skill);      // 固有能力（AIが書いたコード）
         const s = Object.assign({ id: "", name: "スキル", form: "projectile", effects: ["damage"], augments: [] }, skill || {});
         if (!FORMS[s.form]) s.form = "projectile";
         if (FORMS[s.form].cls && !isFormUnlocked(s.form)) s.form = "projectile";      // 職業を変えて、使えなくなった専用の形は、投射に戻す
@@ -214,6 +215,7 @@
     // 実際の性能を計算する（プレイヤーも敵も共通）
     function compute(skillInput) {
         const s = normalize(skillInput);
+        if (s.kind === "code") return computeCode(s);
         const multi = countAug(s, "multi"), extend = countAug(s, "extend"),
               amplify = countAug(s, "amplify"), pierce = countAug(s, "pierce"), swift = countAug(s, "swift");
 
@@ -339,13 +341,15 @@
     ];
 
     function loadSkills() {
+        let base = null;
         try {
             const raw = JSON.parse(localStorage.getItem(KEY_SKILLS) || "null");
-            if (Array.isArray(raw) && raw.length) return raw.map(normalize);
+            if (Array.isArray(raw) && raw.length) base = raw.filter(x => x && x.kind !== "code").map(normalize);
         } catch (e) { /* 壊れていたら初期スキルに戻す */ }
-        return STARTER_SKILLS.map(normalize);
+        if (!base) base = STARTER_SKILLS.map(normalize);
+        return base.concat(innateSkills());      // 固有能力は、一覧の末尾に並ぶ（保存はしない）
     }
-    function saveSkills(list) { localStorage.setItem(KEY_SKILLS, JSON.stringify(list.map(normalize))); }
+    function saveSkills(list) { localStorage.setItem(KEY_SKILLS, JSON.stringify(list.filter(x => !(x && (x.innate || x.kind === "code"))).map(normalize))); }
 
     function loadLoadout() {
         const skills = loadSkills();
@@ -478,7 +482,90 @@
     }
     if (global.ClassSys) registerClass(global.ClassSys.CLASSES);
 
+    // ============================================================
+    //  固有能力（1キャラ1つ。AIが「原理」と、基本能力1＋応用能力3を、戦闘中に動くコードごと作る）
+    //   ・強さの数字（消費・クールタイム・威力の上限）は、AIではなく、ここの表（階級 TIERS と 制約 CONSTRAINTS）が決める
+    //   ・制約が重いほど威力が上がる。習熟度（勉強30分ごとに+1）が上がると、制約の重さが軽くなり、威力が少し伸びる
+    //   ・保存先 localStorage "sbInnate"：{ v:2, standard: 固有能力|null, season: 固有能力|null }（キャラごと）
+    //   ・安全：AIのコードは、client/js/innate-runtime.js の隔離環境（iframe）の中だけで動く
+    // ============================================================
+    const INNATE_KEY = "sbInnate";
+    const INNATE_MASTERY_MAX = 10;
+    const INNATE_SEC_PER_MASTERY = 1800;      // 勉強30分ごとに習熟度+1
+    const INNATE_EXTRA_AT = [3, 6];           // 習熟度3と6で、応用能力を1枠ずつ追加できる
+    // 階級：消費・クールタイム（秒）・威力の予算（基準ダメージの何倍ぶんまで攻撃できるか）
+    const INNATE_TIERS = {      // 威力の予算は、AIへの指示文(InnateCodeManager の API_DOC)の目安と同じ値
+        1: { name: "階級1", cost: 20, cd: 1.8, budget: 1.4 },
+        2: { name: "階級2", cost: 30, cd: 3.0, budget: 2.2 },
+        3: { name: "階級3", cost: 44, cd: 4.6, budget: 3.2 },
+        4: { name: "階級4", cost: 64, cd: 7.5, budget: 4.6 }
+    };
+    // 制約：w=重さ（強いほど威力が上がる）。同じ group は1つだけ。AIは「少し厳しめ」の制約をつけて作る
+    const INNATE_CONSTRAINTS = {
+        slow:      { name: "詠唱が遅い",       icon: "🐌", w: 1, group: "cast",  desc: "発動までに溜め時間がかかる（約0.6秒）", castDelay: 0.6 },
+        veryslow:  { name: "詠唱がとても遅い", icon: "🐢", w: 2, group: "cast",  desc: "発動までの溜め時間が長い（約1.3秒）", castDelay: 1.3 },
+        heavy:     { name: "消費が重い",       icon: "⚖️", w: 1, group: "cost",  desc: "エネルギー消費が1.5倍", costMul: 1.5 },
+        veryheavy: { name: "消費がとても重い", icon: "🪨", w: 2, group: "cost",  desc: "エネルギー消費が2.2倍", costMul: 2.2 },
+        narrow:    { name: "範囲が狭い",       icon: "🎯", w: 1, group: "range", desc: "効果の範囲・距離が7割", rangeMul: 0.7 },
+        pointblank:{ name: "超近距離のみ",     icon: "🤏", w: 2, group: "range", desc: "効果の範囲・距離が半分", rangeMul: 0.5 },
+        longcd:    { name: "再使用が遅い",     icon: "⏳", w: 1, group: "cd",    desc: "クールタイムが1.6倍", cdMul: 1.6 },
+        verylongcd:{ name: "再使用がとても遅い", icon: "⌛", w: 2, group: "cd",  desc: "クールタイムが2.4倍", cdMul: 2.4 },
+        blood:     { name: "血の代償",         icon: "🩸", w: 1, group: "price", desc: "発動のたびに最大HPの6%を失う（HP1は残る）", hpCost: 0.06 },
+        bloodpact: { name: "血の誓約",         icon: "🩸", w: 2, group: "price", desc: "発動のたびに最大HPの12%を失う（HP1は残る）", hpCost: 0.12 }
+    };
+    const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const innateKey = () => { try { const d = JSON.parse(localStorage.getItem("sbSeason") || "null"); return d && d.active === "season" ? "season" : "standard"; } catch (e) { return "standard"; } };
+    function currentMode() { return innateKey(); }
+    function readInnateStore() { try { const d = JSON.parse(localStorage.getItem(INNATE_KEY) || "null"); if (d && typeof d === "object" && d.v === 2) return d; } catch (e) { /* 壊れていたら空 */ } return { v: 2, standard: null, season: null }; }
+    function getInnate() { const d = readInnateStore(); const a = d[innateKey()]; return a && a.base ? a : null; }
+    function saveInnate(a) { const d = readInnateStore(); d[innateKey()] = a || null; try { localStorage.setItem(INNATE_KEY, JSON.stringify(d)); } catch (e) { console.warn("[Innate] 保存できませんでした", e); } }
+    function playerStudySeconds() { try { const p = JSON.parse(localStorage.getItem("player") || "null"); return p ? Number(p.totalStudySeconds) || 0 : 0; } catch (e) { return 0; } }
+    function innateMastery(a) {
+        if (!a) return 0;
+        const gain = Math.max(0, playerStudySeconds() - (Number(a.studyBase) || 0));
+        return _clamp(Math.floor(gain / INNATE_SEC_PER_MASTERY), 0, INNATE_MASTERY_MAX);
+    }
+    function innateExtraSlots(a) { const m = innateMastery(a); return INNATE_EXTRA_AT.filter(x => m >= x).length; }
+    // いまの固有能力を、スキル一覧に並べる形にする（id・種別・役割をつける）
+    function innateSkills() {
+        const a = getInnate(); if (!a) return [];
+        const mk = (sk, id, role) => normCode(Object.assign({}, sk, { id: id, role: role, innate: true, kind: "code", element: sk.element || a.element }));
+        const out = [mk(a.base, a.id + "_base", "base")];
+        (a.apps || []).forEach((sk, i) => out.push(mk(sk, a.id + "_app" + (i + 1), "app")));
+        (a.extra || []).slice(0, innateExtraSlots(a)).forEach((sk, i) => out.push(mk(sk, a.id + "_ex" + (i + 1), "app")));
+        return out;
+    }
+    function normCode(sk) {
+        const tier = _clamp(Math.round(Number(sk.tier) || 1), 1, 4);
+        const cons = [], used = {};
+        (Array.isArray(sk.constraints) ? sk.constraints : []).forEach(k => { const d = INNATE_CONSTRAINTS[k]; if (d && !used[d.group]) { used[d.group] = true; cons.push(k); } });
+        const o = { id: String(sk.id || ""), name: String(sk.name || "固有能力").slice(0, 14), desc: String(sk.desc || "").slice(0, 80), lore: String(sk.lore || "").slice(0, 80), kind: "code", innate: !!sk.innate, role: sk.role === "base" ? "base" : "app",
+            passive: sk.passive === true, tier: tier, constraints: cons, code: String(sk.code || ""), form: "projectile", effects: ["damage"], augments: [] };
+        if (sk.element && window.SBElem && SBElem.ELEMS[sk.element]) o.element = sk.element;
+        return o;
+    }
+    // コード型スキルの性能：階級が土台、制約が重いほど威力が上がる（代わりに不便になる）。習熟度で制約が軽くなる
+    function computeCode(s) {
+        const T = INNATE_TIERS[s.tier] || INNATE_TIERS[1], m = s.innate ? innateMastery(getInnate()) : 0, ease = 1 - 0.04 * m;
+        let W = 0, castDelay = 0, costMul = 1, cdMul = 1, rangeMul = 1, hpCost = 0;
+        s.constraints.forEach(k => {
+            const c = INNATE_CONSTRAINTS[k]; if (!c) return; W += c.w;
+            if (c.castDelay) castDelay = Math.max(castDelay, c.castDelay * ease);
+            if (c.costMul) costMul *= 1 + (c.costMul - 1) * ease;
+            if (c.cdMul) cdMul *= 1 + (c.cdMul - 1) * ease;
+            if (c.rangeMul) rangeMul *= 1 - (1 - c.rangeMul) * ease;
+            if (c.hpCost) hpCost += c.hpCost * ease;
+        });
+        const budget = T.budget * (1 + 0.1 * W) * (1 + 0.03 * m);
+        return {
+            skill: s, cost: Math.min(95, Math.round(T.cost * costMul)), cooldown: T.cd * cdMul,      // 消費の上限95：エネルギー上限(100〜)を超えて「撃てない能力」にならないように
+            params: { form: "projectile", count: 1, dmgMult: 1, baseMult: 1, effects: ["damage"], element: s.element || null, pieces: null, custom: false, kind: "code",
+                innate: { tier: s.tier, budget: budget, rangeMul: rangeMul, castDelay: castDelay, hpCost: hpCost, passive: s.passive, mastery: m, weight: W } }
+        };
+    }
+
     global.ActionSkills = {
+        INNATE_CONSTRAINTS, INNATE_TIERS, INNATE_EXTRA_AT, INNATE_MASTERY_MAX, INNATE_SEC_PER_MASTERY, currentMode, getInnate, saveInnate, innateMastery, innateExtraSlots, innateSkills,
         registerClass, FORMS, EFFECTS, AUGMENTS, isFormUnlocked, MAX_PIECES, LAYOUT_RANGE, defaultPiece, normLayout, MAX_EFFECTS, MAX_AUGMENTS, maxEffects, maxEffectsFor, skillPowerFor, skillDamageMul, SKILL_DMG_RATIO, energyMaxFor, playerSpecial,
         normalize, compute, describe,
         loadSkills, saveSkills, loadLoadout, saveLoadout, newId,
