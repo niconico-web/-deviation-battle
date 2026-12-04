@@ -197,7 +197,7 @@ function onMove(chId, playerId, x, y) {
     if (!p || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     const now = Date.now(), dt = Math.min(1500, now - p.lastMoveAt) / 1000; p.lastMoveAt = now;
     x = Math.max(0, Math.min(WORLD_W, x)); y = Math.max(0, Math.min(WORLD_H, y));
-    let allow = PLAYER_SPEED * (p.buf.haste > now ? 2.2 : 1.6) * dt + 70;
+    let allow = PLAYER_SPEED * (p.buf.haste > now ? 2.2 : 1.6) * (1 + FieldCombat.ex(p, 'moveSpd')) * dt + 70;
     if (p.dashAllow) { if (now < p.dashAllow.until) allow += p.dashAllow.amt; else p.dashAllow = null; }      // スキルの瞬間移動
     const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
     let corrected = false;
@@ -298,7 +298,7 @@ function quizAnswer(chId, playerId, ok) {
     const now = Date.now(); if (now - (p.quizAt || 0) < 600) return; p.quizAt = now;
     if (!ok) { p.streak = 0; return; }
     p.streak = (p.streak | 0) + 1;
-    const emax = FieldCombat.energyMaxFor((p.build && p.build.sp) || 0), mul = Math.max(0.2, Math.sqrt(emax / 100));
+    const emax = FieldCombat.emaxOf(p), mul = Math.max(0.2, Math.sqrt(emax / 100)) * (1 + FieldCombat.ex(p, 'energyUp'));      // エネルギーのたまりやすさ
     const sl = Math.max(0, Math.min(20, (p.build && p.build.sl) | 0)), gain = (25 + (p.streak >= 3 ? 10 : 0)) * mul * (1 + 0.02 * sl);      // 勉強の熟練で、正解のエネルギー+2%/Lv
     if (p.energy == null) p.energy = Math.min(emax, 40);
     p.energy = Math.min(emax, p.energy + gain); p.eAt = now;
@@ -376,16 +376,22 @@ function hurtPct(m, t, mult, now) {
     if (t.barrier > 0 && now < t.barrierUntil) { const ab = Math.min(pct, t.barrier); t.barrier -= ab; pct -= ab; }
     return pct;
 }
-function dealHurt(ch, m, t, mult) {
+// 地域ごとの属性（その地域の敵の攻撃は、この属性）。属性防御力が効く
+const ZONE_EL = { 1: 'wind', 2: 'earth', 3: 'earth', 4: 'earth', 5: 'water', 6: 'fire', 7: 'water', 8: 'earth', 9: 'fire', 10: 'water', 11: 'earth', 12: 'thunder', 13: 'wind', 14: 'thunder', 15: 'thunder' };
+// cat: 'melee'（近距離）／'ranged'（弾）／'big'（衝撃波・ビーム・隕石などの大技）
+function dealHurt(ch, m, t, mult, cat) {
     const now = Date.now();
     if (m.dead || !ch.players.get(t.id) || isSafe(t.x, t.y)) return;
     if (t.inv > now) return;      // ダッシュ・必殺技・パリィ直後の無敵
     if (t.parryUntil > now) {      // ジャスト防御（Bを押した直後の一瞬）：ダメージ無し、ゲージとエネルギーがたまる
         t.parryUntil = 0; t.inv = now + 400; t.ult = Math.min(100, (t.ult || 0) + 15);
-        const emax = FieldCombat.energyMaxFor((t.build && t.build.sp) || 0); t.energy = Math.min(emax, (t.energy == null ? 0 : t.energy) + 10);
+        const emax = FieldCombat.emaxOf(t); t.energy = Math.min(emax, (t.energy == null ? 0 : t.energy) + 10);
         toPlayer(t, 'field:parry', {}); toPlayer(t, 'field:energy', { e: Math.round(t.energy * 10) / 10, max: emax, why: '' }); return;
     }
-    const pct = hurtPct(m, t, mult, now) * (t.guardOn ? 0.25 : 1);      // ガード中は受けるダメージが1/4
+    const X = FieldCombat.ex;
+    if (Math.random() < X(t, 'dodge')) { toPlayer(t, 'field:announce', { text: '💨 回避！', k: 'info' }); return; }      // 回避率：攻撃を完全に避ける
+    let red = (cat === 'ranged' ? X(t, 'rangedDef') : X(t, 'meleeDef')) + (cat === 'big' ? X(t, 'skillDef') : 0) + X(t, 'elDef:' + (ZONE_EL[m.zone] || 'earth')) + (t.ultDefUntil > now ? X(t, 'ultDef') : 0);
+    const pct = hurtPct(m, t, mult, now) * (t.guardOn ? 0.25 : 1) * (1 - Math.min(0.85, red));      // ガード中は受けるダメージが1/4。各種防御力で、さらに軽減
     if (pct > 0.0005) toPlayer(t, 'field:hurt', { pct: Math.round(pct * 1000) / 1000, by: m.id });
 }
 function inShape(f, x, y, a, r, w, arc, px, py) {
@@ -401,7 +407,7 @@ function sendMfx(ch, m, fx) {
 // 予告（t秒）のあとに、その形の中にいるプレイヤー全員へダメージ
 function telegraph(ch, m, f, x, y, a, r, w, arc, t, mult) {
     sendMfx(ch, m, { f: f, x: x | 0, y: y | 0, a: Math.round(a * 100) / 100, r: r | 0, w: w | 0, arc: arc || 0, t: t });
-    if (ch.pend.length < 600) ch.pend.push({ t: Date.now() + t * 1000, fn: () => { ch.players.forEach(q => { if (inShape(f, x, y, a, r, w, arc, q.x, q.y)) dealHurt(ch, m, q, mult); }); } });
+    if (ch.pend.length < 600) ch.pend.push({ t: Date.now() + t * 1000, fn: () => { ch.players.forEach(q => { if (inShape(f, x, y, a, r, w, arc, q.x, q.y)) dealHurt(ch, m, q, mult, f === 'cone' ? 'melee' : 'big'); }); } });
 }
 function launchShot(ch, m, a, spd, r, life, mult) {
     if (ch.shots.length > 120) return;
@@ -421,7 +427,7 @@ function updateShots(ch, dt) {
         });
         s.x = nx; s.y = ny;
         if (hit || s.life <= 0 || m.dead) {
-            if (hit) dealHurt(ch, m, hit, s.mult);
+            if (hit) dealHurt(ch, m, hit, s.mult, 'ranged');
             ch.players.forEach(q => { if (Math.abs(q.x - s.x) < 1500 && Math.abs(q.y - s.y) < 1500) toPlayer(q, 'field:mfx', { f: 'projend', sid: s.id, hit: hit ? 1 : 0 }); });
             ch.shots.splice(i, 1);
         }
@@ -551,8 +557,9 @@ function tick(ch) {
     ch.players.forEach(p => {      // ガードのエネルギー消費／必殺技ゲージの送信
         if (p.guardOn) {
             p.energy = Math.max(0, (p.energy == null ? 0 : p.energy) - 6 * dt);
-            if (p.energy <= 0 || now - p.guardAt > 3000) { p.guardOn = false; p.guardCd = now + 800; toPlayer(p, 'field:guard', { on: false }); toPlayer(p, 'field:energy', { e: Math.round(p.energy * 10) / 10, max: FieldCombat.energyMaxFor((p.build && p.build.sp) || 0), why: '' }); }
+            if (p.energy <= 0 || now - p.guardAt > 3000) { p.guardOn = false; p.guardCd = now + 800; toPlayer(p, 'field:guard', { on: false }); toPlayer(p, 'field:energy', { e: Math.round(p.energy * 10) / 10, max: FieldCombat.emaxOf(p), why: '' }); }
         }
+        { const rg = FieldCombat.ex(p, 'regen'); if (rg > 0 && !p.dead) { p.regAcc = (p.regAcc || 0) + rg * dt; if (p.regAcc >= 0.01) { api.heal(p, p.regAcc); p.regAcc = 0; } } }      // 自然治癒
         const g = Math.floor(p.ult || 0); if (g !== p.ultSent) { p.ultSent = g; toPlayer(p, 'field:ult', { g: g }); }
     });
     // 2) 配信：プレイヤーの周り(±VIEW チャンク)のモンスターを、変化したぶんだけ

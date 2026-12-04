@@ -131,8 +131,9 @@
         if (tier < 1) { toast(T.icon + ' ' + K.name + 'には「' + T.name + '」が必要！ 町の道具屋で買えます（熟練ツリー → 採取）'); return true; }
         if (tier < need) { toast(T.tiers[tier - 1] + 'では歯が立たない…（' + T.tiers[need - 1] + ' 以上が必要）'); return true; }
         lastGather = now;
-        const dex = window.SBPoints && SBPoints.dex ? SBPoints.dex(p) : 50, mlv = SBMastery.level(K.track, p), r = rollRarity(dex, tier, mlv, n.tier);
-        let cnt = 1 + (Math.random() < 0.3 ? 1 : 0) + (tier >= 3 ? 1 : 0);
+        const dex = window.SBPoints && SBPoints.dex ? SBPoints.dex(p) : 50, mlv = SBMastery.level(K.track, p), xt = window.SBExtend ? SBExtend.totals(p) : {}, gp = xt.gatherPct || 0, lk = xt.luck || 0;      // Extend：採集力・運
+        const r = rollRarity(dex + (gp + lk) * 150, tier, mlv, n.tier);
+        let cnt = 1 + (Math.random() < 0.3 ? 1 : 0) + (tier >= 3 ? 1 : 0) + (Math.random() < gp ? 1 : 0);
         const id = K.mats[r - 1]; p.materials = p.materials || {}; p.materials[id] = (p.materials[id] || 0) + cnt;
         persist(p); depleted.set(n.key, now + RESPAWN_MS);
         SBMastery.add(K.track, 8 + r * 4, p); SBMastery.flush(p);

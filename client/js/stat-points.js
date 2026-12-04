@@ -9,7 +9,7 @@
 //  ・ポイントの記録は、プレイヤーごとに別のキー（sbStatPts:<id>）に保存する（buildPlayerが知らない項目を捨ててしまうため）
 (function () {
     'use strict';
-    const RATE = 0.2, PLUS_POINTS = 1000;
+    const RATE = 0.2, PLUS_POINTS = 1000, EXT_PER_LEVEL = 5;      // Extend：1レベルごとに5ポイント
     const KEYS = ['maxHp', 'atk', 'def', 'speed', 'special'];
     const LABEL = { maxHp: 'HP', atk: '攻撃', def: '防御', speed: '素早さ', special: '特殊', dex: '技量' };
     const cache = {};
@@ -31,15 +31,22 @@
     function sync(p) {
         if (!p) return 0;
         const lv = levelOf(p), plus = plusOf(p); let r = load(p);
-        if (!r) { save(p, { lv: lv, plus: plus, pt: 0, spent: 0 }); return 0; }      // 初めて見たキャラ：今のレベルを起点にする（遡ってはあげない）
-        let gain = 0;
-        for (let L = r.lv; L < lv; L++) gain += pointsForLevel(L);
+        if (!r) { save(p, { lv: lv, plus: plus, pt: 0, spent: 0, ept: EXT_PER_LEVEL * (lv - 1), ext: {}, extInit: 1 }); return 0; }      // 初めて見たキャラ：ステータスポイントは今のレベルを起点にする（遡ってはあげない）。Extendは新しい機能なので、これまでのレベル分もあげる
+        if (!r.extInit) { r.ept = (r.ept || 0) + EXT_PER_LEVEL * (r.lv - 1); r.ext = r.ext || {}; r.extInit = 1; save(p, r); }      // すでにいるキャラ：Extendの、これまでのレベル分
+        let gain = 0, eg = 0;
+        for (let L = r.lv; L < lv; L++) { gain += pointsForLevel(L); eg += EXT_PER_LEVEL; }
         if (plus > r.plus) gain += (plus - r.plus) * PLUS_POINTS;
-        if (lv > r.lv || plus > r.plus || gain) { r.lv = Math.max(r.lv, lv); r.plus = Math.max(r.plus, plus); r.pt += gain; save(p, r); }
-        if (gain > 0) { notify(gain, r.pt); refreshBtn(p); }
+        if (lv > r.lv || plus > r.plus || gain) { r.lv = Math.max(r.lv, lv); r.plus = Math.max(r.plus, plus); r.pt += gain; r.ept = (r.ept || 0) + eg; save(p, r); }
+        if (gain > 0) { notify(gain, r.pt, eg); refreshBtn(p); }
         return gain;
     }
     const points = (p) => { const r = p && load(p); return r ? r.pt : 0; };
+    const epoints = (p) => { const r = p && load(p); return r ? (r.ept | 0) : 0; };
+    // Extendにポイントを振る
+    function spendExt(p, id, n) {
+        const r = load(p); n = Math.max(0, Math.min(n | 0, r ? (r.ept | 0) : 0)); if (!r || !n) return 0;
+        r.ext = r.ext || {}; r.ext[id] = (r.ext[id] | 0) + n; r.ept -= n; save(p, r); persist(p); return n;
+    }
     // 技量：武器作成・強化の失敗率、採取で手に入る素材のレア度、「技量」を参照する武器（刀・双剣・銃・弓）の威力に効く。基礎値50。ポイントを振って上げる
     const dex = (p) => { const r = p && load(p); return 50 + (r && r.dex ? r.dex : 0); };
 
@@ -60,10 +67,10 @@
     }
 
     // ---------- 画面 ----------
-    function notify(gain, total) {
+    function notify(gain, total, eg) {
         try {
             const d = document.createElement('div');
-            d.textContent = '🎯 ステータスポイント +' + gain.toLocaleString() + '（残り ' + total.toLocaleString() + '）';
+            d.textContent = '🎯 ステータスポイント +' + gain.toLocaleString() + '（残り ' + total.toLocaleString() + '）' + (eg ? '　🧩 Extend +' + eg : '');
             d.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,26,50,.95);border:2px solid #ffd84a;color:#fff;border-radius:10px;padding:8px 14px;font-size:14px;z-index:99999;pointer-events:none';
             document.body.appendChild(d); setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 3800);
         } catch (e) { /* 画面が無い（lesson など）ときは何もしない */ }
@@ -71,14 +78,14 @@
     function refreshBtn(p) {
         try {
             if (!document || !document.body) return;
-            let b = document.getElementById('sbPtBtn'); const n = points(p || (typeof getPlayerData === 'function' ? getPlayerData() : null));
-            if (!n) { if (b) b.style.display = 'none'; return; }
+            const pp = p || (typeof getPlayerData === 'function' ? getPlayerData() : null); let b = document.getElementById('sbPtBtn'); const n = points(pp), en = epoints(pp);
+            if (!n && !en) { if (b) b.style.display = 'none'; return; }
             if (!b) {
                 b = document.createElement('button'); b.id = 'sbPtBtn'; b.type = 'button';
                 b.style.cssText = 'position:fixed;left:10px;bottom:74px;z-index:9000;background:#ffd84a;color:#222;border:2px solid #fff;border-radius:22px;padding:8px 14px;font-weight:700;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:pointer';
-                b.addEventListener('click', openPanel); document.body.appendChild(b);
+                document.body.appendChild(b);
             }
-            b.textContent = '🎯 ステータスポイント ' + n.toLocaleString(); b.style.display = 'block';
+            b.textContent = (n ? '🎯 ステータス ' + n.toLocaleString() : '') + (n && en ? '　' : '') + (en ? '🧩 Extend ' + en : ''); b.style.display = 'block'; b.onclick = () => { if (n && en) { if (confirm('「OK」でステータス振り分け、「キャンセル」でExtendを開きます')) openPanel(); else if (window.SBExtend) SBExtend.openPanel(); } else if (n) openPanel(); else if (window.SBExtend) SBExtend.openPanel(); };
         } catch (e) { /* 画面が無いときは何もしない */ }
     }
     function openPanel() {
@@ -123,5 +130,5 @@
     hook();
     if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { hook(); try { const p = typeof getPlayerData === 'function' ? getPlayerData() : null; if (p) { sync(p); refreshBtn(p); } } catch (e) { /* 初期表示に失敗しても続行 */ } });
 
-    window.SBPoints = { sync: sync, points: points, dex: dex, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
+    window.SBPoints = { sync: sync, points: points, epoints: epoints, spendExt: spendExt, record: (p) => load(p), dex: dex, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
 })();

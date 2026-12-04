@@ -217,7 +217,8 @@ function calcStatsFromSubjects(s) {
 // レベルの上限は100。それ以降は、経験値が PLUS_STEP_XP たまるごとに「+1」（Lv.100 +N）。ステータスポイントは stat-points.js
 const LEVEL_CAP = 100, PLUS_STEP_XP = 5000;
 function xpToNextLevel(l) { return Math.max(40, l * 50); }
-function calcPlus(xp) { return Math.max(0, Math.floor(((xp || 0) - 25 * LEVEL_CAP * (LEVEL_CAP - 1)) / PLUS_STEP_XP)); }
+const PLUS_ENABLED = false;      // Lv100以降の「+N」のボーナス値は、いったんなし（代わりに Extend：extend.js）
+function calcPlus(xp) { return PLUS_ENABLED ? Math.max(0, Math.floor(((xp || 0) - 25 * LEVEL_CAP * (LEVEL_CAP - 1)) / PLUS_STEP_XP)) : 0; }
 function levelLabel(p) {
     const lv = Math.min(LEVEL_CAP, (p && (p.level || calcLevel(p.xp || 0))) || 1), plus = calcPlus(p && p.xp);
     return 'Lv.' + lv + (lv >= LEVEL_CAP && plus > 0 ? ' +' + plus : '');

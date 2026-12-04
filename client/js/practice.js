@@ -33,6 +33,7 @@
     const FXCOL = (weapon && weapon.fxColor && HW.cleanColor(weapon.fxColor)) || null;                                              // 自分で決めた攻撃エフェクトの色
     const agg = HW.aggregate(weapon);
     try { if (window.SBArmor) SBArmor.merge(agg, hack); } catch (e) { /* 防具が読めなくても戦える */ }
+    try { if (window.SBExtend) SBExtend.merge(agg, weapon, pdata); } catch (e) { /* Extendが読めなくても戦える */ }
     // コスト制度：装備とスキルのコストが、ステータス合計で決まる上限を超えていたら、武器・防具の効果とスキルの威力をまとめて弱める（cost.js）
     const COSTCHK = window.SBCost ? (function () { try { return SBCost.breakdown(hack, SBCost.totalOf(pdata)); } catch (e) { return null; } })() : null;
     if (COSTCHK && COSTCHK.over) SBCost.scaleAgg(agg, COSTCHK.ratio);
@@ -1593,6 +1594,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             rollLoot(stage.bossDrops, rareBonus, 'rare', ev.x + 22, ev.y, 'boss');
             rollLoot(stage.drops, rareBonus, 'magic', ev.x - 22, ev.y, 'boss');
             rollArmor(rareBonus, 'rare', ev.x, ev.y - 20, 'boss'); if (Math.random() < 0.5) rollArmor(rareBonus, 'magic', ev.x + 18, ev.y - 24, 'boss');
+            bossSetDrop('st_' + stage.id, (stage.boss && stage.boss.name) || ev.name || '', rareBonus, ev.x, ev.y);      // ボス専用のレアドロップ
             if (Math.random() < 0.8) giveOrb(true);
             if (stage.emergency) emgBossBonus(ev);      // 緊急ステージ（ニグス）：専用の追加報酬
         } else if (ev.elite) {
@@ -1615,6 +1617,19 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
     }
 
+    // ボスごとの専用レアドロップ（専用の防具セット・専用の武器）。boss-sets.js
+    function bossSetDrop(key, name, rb, x, y) {
+        if (!window.SBBossSets || !key || !name) return;
+        let items = []; try { items = SBBossSets.rollDrops(key, name, L().ilvl, rb); } catch (e) { return; }
+        items.forEach((it, i) => {
+            if (it.type === 'armor') { if (CORR_ON) BAG.armors.push(it.item); else { const d = hwLoad(); SBArmor.add(d, it.item); hwSave(d); } }
+            else { if (CORR_ON) BAG.weapons.push(it.item); else { const d = hwLoad(); d.weapons.push(it.item); hwSave(d); } }
+            run.stats.loot.push(it.item);
+            popups.push({ x: x + 30 * (i - 0.5), y: y - 44, t: 2.4, text: '★ ボス専用：' + it.item.name, c: '#ffd84a', big: true });
+            fx.push({ k: 'ring', x: x, y: y, r: 0, max: 80, t: 0.7, life: 0.7, c: '#ffd84a' });
+        });
+        if (items.length) refreshLootLog();
+    }
     function rollArmor(luck, minR, x, y, src) {
         if (!window.SBArmor) return;
         const a = SBArmor.roll({ ilvl: L().ilvl, luck: luck, minRarity: minR, source: L().id + ':' + src });
@@ -4757,6 +4772,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             rollLoot(L().bossDrops, rb + 0.8, 'rare', ev.x, ev.y, 'cboss'); rollLoot(L().bossDrops, rb + 1.2, 'epic', ev.x + 24, ev.y, 'cboss');
             if (t >= 6) rollLoot(L().bossDrops, rb + 1.6, 'epic', ev.x - 24, ev.y, 'cboss');
             rollArmor(rb + 0.8, 'rare', ev.x, ev.y - 22, 'cboss');
+            { const bd = CD.bosses[Math.max(0, Math.min(CD.bosses.length - 1, t - 1))]; if (bd) bossSetDrop('cb_' + t, bd.name, rb + 0.5, ev.x, ev.y); }      // 階級ごとのボス専用レアドロップ
             rollAcc(rb + 1.0, t >= 6 ? 'epic' : 'rare', ev.x, ev.y + 34); if (t >= 8) rollAcc(rb + 1.4, 'epic', ev.x - 36, ev.y + 34);      // ボスは、アクセサリーを必ず落とす
             corrGiveItem('slot', ev.x - 30, ev.y + 20, t >= 8 ? 2 : 1); if (t >= 4 || Math.random() < 0.5) corrGiveItem('rarity', ev.x, ev.y + 26, t >= 9 ? 2 : 1); corrGiveItem('reroll', ev.x + 30, ev.y + 20, 1);      // ボスの特殊アイテムも控えめに
             giveOrb(true);

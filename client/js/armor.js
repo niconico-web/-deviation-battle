@@ -112,7 +112,9 @@
     function describeEffect(fx) { const e = EFFECT_BY_ID[fx.id]; return e ? e.desc(fx.v) : fx.id; }
     function statLines(a) {
         const names = { hpPct: v => `最大HP +${pct(v)}`, dr: v => `被ダメージ -${pct(v)}`, defPct: v => `防御 +${pct(v)}`, moveSpd: v => `移動速度 +${pct(v)}` };
-        return Object.keys(a.stats || {}).map(k => names[k] ? names[k](a.stats[k]) : '');
+        const base = Object.keys(a.stats || {}).map(k => names[k] ? names[k](a.stats[k]) : '');
+        try { if (a.setId && window.SBBossSets) base.push(SBBossSets.pieceLine(a)); } catch (e) { /* 表示できなくても続行 */ }
+        return base;
     }
     function rarityOf(a) { return H().rarityOf(a); }
     function sellValue(a) { const idx = H().RARITY_ORDER.indexOf(a.rarity); return Math.max(1, Math.round((3 + a.ilvl * 1.4) * (1 + idx * 1.3))); }
@@ -155,6 +157,7 @@
             Object.keys(a.stats || {}).forEach(k => add(k, a.stats[k]));
             (a.effects || []).forEach(fx => { const e = EFFECT_BY_ID[fx.id]; if (!e) return; if (e.mods) { const m = e.mods(fx.v); Object.keys(m).forEach(k => add(k, m[k])); } else add(e.key, fx.v); });
         });
+        try { if (window.SBBossSets) { const sb = SBBossSets.bonusFor(eq, SLOT_ORDER); Object.keys(sb).forEach(k => add(k, sb[k])); } } catch (e) { /* セット効果が読めなくても、防具の効果は有効 */ }      // 同じボスの防具を3点そろえたときの追加効果
         return st;
     }
     function merge(agg, d) {
@@ -166,6 +169,7 @@
         const t = totals(d), lines = [];
         const nm = { hpPct: '最大HP', dr: '被ダメージ軽減', defPct: '防御', moveSpd: '移動速度', atkPct: '攻撃力', critRate: 'クリ率', aspd: '攻撃速度', dodge: '回避率', regen: '自然回復', skillPct: 'スキル威力', energyUp: 'エネルギー', goldPct: 'コイン', dropPct: 'ドロップ率', elAtkAll: '全属性ダメージ' };
         Object.keys(t).forEach(k => { if (nm[k]) lines.push(nm[k] + ' +' + pct(t[k])); else if (k.indexOf('elAtk:') === 0) lines.push(ELN[k.slice(6)] + '属性ダメージ +' + pct(t[k])); });
+        try { if (window.SBBossSets) SBBossSets.activeSets(equipped(d), SLOT_ORDER).forEach(s => lines.push((s.full ? '✨ ' : '') + s.boss + 'のセット ' + s.n + '/' + SLOT_ORDER.length + (s.full ? '「' + s.name + '」発動' : '（3点そろえると「' + s.name + '」）'))); } catch (e) { /* 表示できなくても続行 */ }
         return lines;
     }
 

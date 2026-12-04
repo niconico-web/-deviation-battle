@@ -41,6 +41,10 @@ const FX_RANGE = 1300;              // 演出を送る範囲
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 6.2832; while (d < -Math.PI) d += 6.2832; return d; };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const energyMaxFor = (sp) => Math.round(100 + 30 * Math.log2(Math.max(1, sp / 50)));
+// ---- Extend（レベルアップで振るボーナス値）：クライアントが送る合計。上限をここでも決める（client/js/extend.js と同じ）----
+const EX_CAPS = { 'elAtk:fire': 0.8, 'elAtk:water': 0.8, 'elAtk:wind': 0.8, 'elAtk:thunder': 0.8, 'elAtk:earth': 0.8, 'elDef:fire': 0.5, 'elDef:water': 0.5, 'elDef:wind': 0.5, 'elDef:thunder': 0.5, 'elDef:earth': 0.5, meleeAtk: 0.8, meleeDef: 0.5, rangedAtk: 0.8, rangedDef: 0.5, areaPct: 0.6, gatherPct: 0.8, critRate: 0.4, moveSpd: 0.5, dodge: 0.35, luck: 0.6, energyUp: 0.8, energyMax: 1.5, lifesteal: 0.15, regen: 0.06, skillPct: 1.0, skillDef: 0.5, skillArea: 0.6, skillCd: 0.5, buffPow: 0.8, buffDur: 1.0, debuffPow: 0.8, debuffDur: 1.0, ultAtk: 1.0, ultDef: 0.5 };
+const ex = (p, k) => (p && p.build && p.build.ex && p.build.ex[k]) || 0;
+const emaxOf = (p) => Math.round(energyMaxFor((p.build && p.build.sp) || 0) * (1 + ex(p, 'energyMax')));
 const skillPower = (sp) => Math.min(3, 1 + sp / 900);
 
 // 形のあたり判定
@@ -64,6 +68,7 @@ function sanitizeBuild(b, defaultT) {
     const T = Number(b.T); if (isFinite(T) && T > 0) out.T = Math.min(5e6, Math.round(T));
     const sp = Number(b.sp); if (isFinite(sp) && sp > 0) out.sp = Math.min(out.T, Math.round(sp));
     const cl = (v, lo, hi, d) => { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d; };
+    out.ex = {}; if (b.ex && typeof b.ex === 'object') Object.keys(EX_CAPS).forEach(k => { const v = Number(b.ex[k]); if (isFinite(v) && v > 0) out.ex[k] = Math.min(EX_CAPS[k], v); });
     out.dx = cl(b.dx, 0, 1e6, 50); out.rar = cl(b.rar, 0, 5, 0); out.ml = cl(b.ml, 0, 20, 0); out.sl = cl(b.sl, 0, 20, 0);      // 技量・武器のレア度・武器系統の熟練・勉強の熟練
     if (AS && Array.isArray(b.sk)) {
         for (let i = 0; i < 4; i++) {
@@ -93,7 +98,8 @@ function create(api) {
     // 基準の1発ぶん（％）。敵の HITS_TO_KILL から決まる。強さ係数 × 向き・バフなど
     // 武器の補正：「技量」を参照する武器（刀・双剣・銃・弓）は技量が威力に効く（1ポイントで他の2.5倍）。熟練は+1.5%/Lv。熟練が足りない武器（レア度が高すぎる）は半分
     function weaponMul(p) {
-        const b = p.build || {}, dexW = DEX_WEAPONS.indexOf(b.w) >= 0; let k = 1 + 0.015 * (b.ml | 0);
+        const b = p.build || {}, dexW = DEX_WEAPONS.indexOf(b.w) >= 0, Wk = WEAPONS[b.w]; let k = 1 + 0.015 * (b.ml | 0);
+        k *= 1 + ((Wk && Wk.kind === 'proj') ? ex(p, 'rangedAtk') : ex(p, 'meleeAtk'));      // 近距離／遠距離の攻撃力
         if (dexW && b.T > 0) k *= Math.max(0.6, Math.min(8, (b.T + ((b.dx == null ? 50 : b.dx) - 50) * 2.5) / b.T));
         const need = b.rar >= 5 ? 19 : [0, 3, 7, 11, 15][b.rar | 0] || 0; if ((b.ml | 0) < need) k *= 0.5;
         return k;
@@ -109,10 +115,11 @@ function create(api) {
 
     // ----- 通常攻撃（武器） -----
     function weaponAttack(ch, p, aim, q) {
-        const now = api.now(), W = weaponOf(p);
+        const now = api.now(); let W = weaponOf(p);
+        { const am = 1 + ex(p, 'areaPct'); if (am > 1) W = Object.assign({}, W, { range: W.range && W.range * am, radius: W.radius && W.radius * am, width: W.width && W.width * am }); }      // 範囲影響力
         if (now - p.lastAtk < W.cd * 1000 * 0.85) return;
         // エネルギー：通常攻撃でも消費する。足りなければ撃てない（問題に正解して回復する）
-        const emax = energyMaxFor((p.build && p.build.sp) || 0);
+        const emax = emaxOf(p);
         p.energy = Math.min(emax, (p.energy == null ? Math.min(emax, START_ENERGY) : p.energy) + (now - (p.eAt || now)) / 1000 * ENERGY_REGEN); p.eAt = now;
         const cost = Math.max(1, Math.round(W.cd * ATK_ENERGY_PER_SEC * 10) / 10);
         if (p.energy < cost) { p.lastAtk = now - W.cd * 600; api.energy(p, p.energy, emax, 'energy'); return; }
@@ -132,8 +139,9 @@ function create(api) {
         api.fx(ch, p, { k: W.kind === 'cone' ? 'c' : W.kind === 'ring' ? 'r' : 'l', a: aim, r: range, w: W.width || (W.radius ? W.radius * 2 : 0), arc: W.arc || 0, t: 0 });
         const times = W.double ? 2 : 1; let drained = 0;
         targets.slice(0, 8).forEach(m => {
-            const crit = Math.random() < ((W.crit || 0) + 0.1);
+            const crit = Math.random() < ((W.crit || 0) + 0.1 + ex(p, 'critRate'));
             const d = api.hit(ch, m, p, dmgOf(m, p, (W.mult || 1) * times, crit), crit, q);
+            { const ls = ex(p, 'lifesteal'); if (ls > 0) api.heal(p, ls * 0.02); }      // ライフスティール
             if (d > 0) { if (W.knock && m.kind < 2) pushBack(m, p, Math.min(60, W.knock * 0.35)); drained += d; }
         });
         if (W.lifesteal && drained > 0) api.heal(p, Math.min(0.05, drained * 0.0006 * W.lifesteal * 10));
@@ -141,20 +149,21 @@ function create(api) {
 
     // ----- スキル -----
     function applyEffects(ch, m, p, effects, hitPct) {
-        const now = api.now(), boss = m.kind >= 2;
+        const now = api.now(), boss = m.kind >= 2, dd = 1 + ex(p, 'debuffDur'), dp = 1 + ex(p, 'debuffPow');      // デバフ効果時間・効果上昇
+        hitPct *= dp;
         effects.forEach(e => {
             switch (e) {
-                case 'burn': addDot(m, p, hitPct * 0.35, 3000, now); break;
-                case 'poison': addDot(m, p, hitPct * 0.28, 4000, now); break;
-                case 'soulburn': addDot(m, p, hitPct * 0.7, 3000, now); break;
-                case 'frostbite': addDot(m, p, hitPct * 0.3, 3000, now); m.slow = now + 2500; break;
-                case 'freeze': m.slow = now + (boss ? 1200 : 2000); break;
-                case 'stun': m.stun = now + (boss ? 300 : 1000); break;
-                case 'petrify': m.stun = now + (boss ? 400 : 1600); break;
-                case 'chronowarp': m.stun = now + (boss ? 500 : 2500); break;
-                case 'weaken': m.weak = now + 3000; break;
-                case 'blind': m.blind = now + 2500; break;
-                case 'shatter': m.shatter = now + 3000; break;
+                case 'burn': addDot(m, p, hitPct * 0.35, 3000 * dd, now); break;
+                case 'poison': addDot(m, p, hitPct * 0.28, 4000 * dd, now); break;
+                case 'soulburn': addDot(m, p, hitPct * 0.7, 3000 * dd, now); break;
+                case 'frostbite': addDot(m, p, hitPct * 0.3, 3000 * dd, now); m.slow = now + 2500 * dd; break;
+                case 'freeze': m.slow = now + (boss ? 1200 : 2000) * dd; break;
+                case 'stun': m.stun = now + (boss ? 300 : 1000) * dd; break;
+                case 'petrify': m.stun = now + (boss ? 400 : 1600) * dd; break;
+                case 'chronowarp': m.stun = now + (boss ? 500 : 2500) * dd; break;
+                case 'weaken': m.weak = now + 3000 * dd; break;
+                case 'blind': m.blind = now + 2500 * dd; break;
+                case 'shatter': m.shatter = now + 3000 * dd; break;
                 case 'knockback': if (!boss) pushBack(m, p, 80); break;
                 case 'gravity': if (!boss) pushBack(m, p, -90); break;
                 default: break;
@@ -165,20 +174,21 @@ function create(api) {
     function applySelf(p, effects) {
         const now = api.now();
         effects.forEach(e => {
-            if (e === 'fortify') api.buff(p, 'fort', 3000);
-            else if (e === 'haste') api.buff(p, 'haste', 3000);
-            else if (e === 'empower') api.buff(p, 'emp', 3000);
-            else if (e === 'barrier') { p.barrier = 0.25; p.barrierUntil = now + 8000; api.buff(p, 'barrier', 8000); }
-            else if (e === 'regenerate') for (let i = 1; i <= 4; i++) api.schedule(p.ch, i * 1000, () => api.heal(p, 0.03));
+            const bd = 1 + ex(p, 'buffDur'), bp = 1 + ex(p, 'buffPow');      // バフ効果時間・効果上昇
+            if (e === 'fortify') api.buff(p, 'fort', 3000 * bd);
+            else if (e === 'haste') api.buff(p, 'haste', 3000 * bd);
+            else if (e === 'empower') api.buff(p, 'emp', 3000 * bd);
+            else if (e === 'barrier') { p.barrier = 0.25 * bp; p.barrierUntil = now + 8000 * bd; api.buff(p, 'barrier', 8000 * bd); }
+            else if (e === 'regenerate') for (let i = 1; i <= 4 * Math.round(bd); i++) api.schedule(p.ch, i * 1000, () => api.heal(p, 0.03 * bp));
         });
     }
 
     // 1ヒット：ダメージ＋状態異常＋吸収
     function skillHit(ch, m, p, params, mult, q, healBox) {
-        const crit = Math.random() < 0.1;
+        const crit = Math.random() < 0.1 + ex(p, 'critRate');
         const fx = params.effects || ['damage'];
         let mm = mult * (fx.indexOf('explosion') >= 0 ? 1.2 : 1);
-        const d = api.hit(ch, m, p, dmgOf(m, p, mm * SKILL_DMG_RATIO * skillPower(p.build.sp), crit, true), crit, q);
+        const d = api.hit(ch, m, p, dmgOf(m, p, mm * SKILL_DMG_RATIO * skillPower(p.build.sp) * (1 + ex(p, 'skillPct')) * (1 + (params.element ? ex(p, 'elAtk:' + params.element) : 0)), crit, true), crit, q);
         if (d > 0) {
             applyEffects(ch, m, p, fx, d);
             const dr = fx.indexOf('voidrend') >= 0 ? 2.5 : (fx.indexOf('drain') >= 0 ? 1 : 0);
@@ -189,14 +199,15 @@ function create(api) {
 
     function castSkill(ch, p, slot, aim, tx, ty, q) {
         const sk = p.build && p.build.skills[slot]; if (!sk || !AS) return { ok: false, why: 'none' };
-        const now = api.now(), c = sk.comp, pr = c.params;
+        const now = api.now(), c = sk.comp; let pr = c.params;
+        { const am = 1 + ex(p, 'areaPct') + ex(p, 'skillArea'); if (am > 1) pr = Object.assign({}, pr, { radius: pr.radius && pr.radius * am, range: pr.range && pr.range * am }); }      // 範囲影響力・スキル範囲影響力
         if (!p.skillCd) p.skillCd = [0, 0, 0, 0];
         if (now < p.skillCd[slot]) return { ok: false, why: 'cd' };
         // エネルギー：自然に回復し、スキルで消費する
-        const emax = energyMaxFor(p.build.sp);
+        const emax = emaxOf(p);
         p.energy = Math.min(emax, (p.energy == null ? Math.min(emax, START_ENERGY) : p.energy) + (now - (p.eAt || now)) / 1000 * ENERGY_REGEN); p.eAt = now;
         if (p.energy < c.cost) return { ok: false, why: 'energy', e: Math.round(p.energy), max: emax };
-        p.energy -= c.cost; p.skillCd[slot] = now + c.cooldown * 1000 * 0.9;
+        p.energy -= c.cost; p.skillCd[slot] = now + c.cooldown * 1000 * 0.9 * (1 - ex(p, 'skillCd'));
         const healBox = { v: 0 }, form = pr.form, base = (pr.baseMult || 1) * (pr.dmgMult || 1), count = pr.count || 1;
         const fxs = pr.effects || ['damage'], selfOnly = fxs.every(e => ['fortify', 'haste', 'regenerate', 'empower', 'barrier'].indexOf(e) >= 0);
         const near = api.nearMobs(ch, p.x, p.y, 900);
@@ -248,7 +259,7 @@ function create(api) {
         } else {      // 職業専用の形など：衝撃波として扱う
             hitSet(near.filter(m => inCircle(m, p.x, p.y, 150)), base); show({ k: 'r', a: aim, r: 150 });
         }
-        return { ok: true, e: Math.round(p.energy), max: emax, cd: Math.round(c.cooldown * 1000 * 0.9) };
+        return { ok: true, e: Math.round(p.energy), max: emax, cd: Math.round(c.cooldown * 1000 * 0.9 * (1 - ex(p, 'skillCd'))) };
     }
 
     // 必殺技（R）：ゲージ100で、自分のまわりに大爆発（武器の威力×8）＋HP30%回復＋1.2秒の無敵
@@ -257,11 +268,11 @@ function create(api) {
         p.ult = 0; p.inv = Math.max(p.inv || 0, now + 1200);
         const W = WEAPONS[p.build.w] || {}, R = 400;
         api.fx(ch, p, { k: 'r', a: 0, r: R, w: R * 2, arc: 0, t: 0, ult: 1 });
-        api.nearMobs(ch, p.x, p.y, R).forEach(m => { if (Math.hypot(m.x - p.x, m.y - p.y) <= R + m.sz * 0.5) api.hit(ch, m, p, dmgOf(m, p, (W.mult || 1) * 8, true), true, q); });
-        api.heal(p, 0.3);
+        api.nearMobs(ch, p.x, p.y, R).forEach(m => { if (Math.hypot(m.x - p.x, m.y - p.y) <= R + m.sz * 0.5) api.hit(ch, m, p, dmgOf(m, p, (W.mult || 1) * 8 * (1 + ex(p, 'ultAtk')), true), true, q); });
+        api.heal(p, 0.3); p.ultDefUntil = now + 6000;      // 必殺技のあと6秒は、必殺技防御力が効く
         return { ok: true };
     }
     return { weaponAttack, castSkill, ultimate };
 }
 
-module.exports = { create, sanitizeBuild, publicWeapons, energyMaxFor, WEAPONS: () => WEAPONS, hasSkills: () => !!AS };
+module.exports = { create, sanitizeBuild, publicWeapons, energyMaxFor, emaxOf, ex, WEAPONS: () => WEAPONS, hasSkills: () => !!AS };

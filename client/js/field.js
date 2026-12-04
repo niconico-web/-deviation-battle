@@ -495,7 +495,8 @@
         try { if (window.SBPoints && SBPoints.dex) dx = SBPoints.dex(p); } catch (e) { /* 既定 */ }
         try { if (p.equippedWeapon && window.HW && HW.rIdx) rar = Math.max(0, HW.rIdx(p.equippedWeapon.rarity)); } catch (e) { /* 既定 */ }
         try { if (window.SBMastery) { ml = SBMastery.weaponLevel(wt, p); sl = SBMastery.level('study', p); } } catch (e) { /* 既定 */ }
-        return { w: wt, T: T, sp: sp, sk: sk, dx: dx, rar: rar, ml: ml, sl: sl };
+        let ex = {}; try { if (window.SBExtend) ex = SBExtend.forField(p); } catch (e) { /* 既定 */ } S.ex = ex;      // Extend（フィールドで効くもの）
+        return { w: wt, T: T, sp: sp, sk: sk, dx: dx, rar: rar, ml: ml, sl: sl, ex: ex };
     }
     function syncBuild(force) {
         const now = Date.now(); if (!force && now - S.buildAt < 2000) return; S.buildAt = now;
@@ -785,7 +786,7 @@
         layout: L, zones: ZONES, zoneAt: zoneAt, zoneLabel: zoneLabel, collides: collides, recLevel: recLevel,
         bind: bind, onJoin: onJoin, setActive: setActive, ensureHud: ensureHud,
         update: update, collect: collect, homeSpawn: homeSpawn, townInteract: townInteract, toast: toast, say: (x, y, t, c) => addText(x, y, t, c, 1.1), guard: guard, dash: dash, ultimate: ultimate, enterGate: () => { const g = gateNear(S.local, 170); return g ? enterDungeon(g) : false; }, groundFx: groundFx, drawTop: drawTop, key: key, mouse: mouse, isSafe: isSafe, isTouch: isTouch,
-        attack: attack, cast: cast, tap: tap, speedMul: () => (S.buf.haste > Date.now() ? 1.3 : 1), setHeld: (v) => { S.attackHeld = !!v; }, talkVillageHead: talkVillageHead,
+        attack: attack, cast: cast, tap: tap, speedMul: () => (S.buf.haste > Date.now() ? 1.3 : 1) * (1 + ((S.ex && S.ex.moveSpd) || 0)), setHeld: (v) => { S.attackHeld = !!v; }, talkVillageHead: talkVillageHead,
         shakeAmount: () => S.shake > 0 ? 3 : 0,
         _state: S
     };
