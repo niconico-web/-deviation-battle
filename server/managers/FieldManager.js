@@ -37,7 +37,17 @@ const LAIR = { x: 2400, y: 1500 };                       // 地域ボスの巣�
 
 // 町の安全地帯（町の建物の周り）。町のあるマスの残りは、やさしい敵のいる原っぱ
 const SAFE = { x: TOWN_OFF.x - 200, y: TOWN_OFF.y - 200, w: 2000, h: 1500 };
-function isSafe(x, y) { return x >= SAFE.x && x <= SAFE.x + SAFE.w && y >= SAFE.y && y <= SAFE.y + SAFE.h; }
+// 各地域の町：危険すぎる地域（11以降）には作らない。町の中は安全地帯で、ホームポイント・道具屋・露店広場がある（client/js/field.js と同じ配置）
+const TOWN_ZONES = [2, 4, 6, 9, 10], TOWN_REL = { x: 700, y: 3300, w: 1800, h: 1200 };
+const TOWN_RECTS = [], HOME_SPOTS = [{ x: 1400 + 130, y: 900 + 100 }];      // ホームポイントの水晶の位置（町ごと）
+function isSafe(x, y) {
+    if (x >= SAFE.x && x <= SAFE.x + SAFE.w && y >= SAFE.y && y <= SAFE.y + SAFE.h) return true;
+    for (let i = 0; i < TOWN_RECTS.length; i++) { const r = TOWN_RECTS[i]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true; }
+    return false;
+}
+function initTowns() {
+    TOWN_ZONES.forEach(z => { const o = cellOrigin(z); TOWN_RECTS.push({ x: o.x + TOWN_REL.x, y: o.y + TOWN_REL.y, w: TOWN_REL.w, h: TOWN_REL.h }); HOME_SPOTS.push({ x: o.x + TOWN_REL.x + 900, y: o.y + TOWN_REL.y + 560 }); });
+}
 function cellOfZone(i) { const row = Math.floor(i / COLS), k = i % COLS; return { col: row % 2 === 0 ? k : COLS - 1 - k, row: row }; }
 function zoneAt(x, y) {
     const col = Math.max(0, Math.min(COLS - 1, Math.floor(x / CELL_W))), row = Math.max(0, Math.min(ROWS - 1, Math.floor(y / CELL_H)));
@@ -150,7 +160,8 @@ function populate(ch) {
 function inRect(x, y, rx, ry, rw, rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; }
 
 function createChannel() {
-    const ch = { id: 'overworld#' + (nextChannelNo++), players: new Map(), mobs: new Map(), chunks: new Map(), nextMobId: 1, timer: null, nextBossAt: Date.now() + 90000 + Math.random() * 120000, fieldBoss: null, emgBoss: null, emgKey: '', shots: [], shotNo: 1, stamp: 0, pend: [] };
+    if (!TOWN_RECTS.length) initTowns();
+    const ch = { id: 'overworld#' + (nextChannelNo++), players: new Map(), mobs: new Map(), chunks: new Map(), nextMobId: 1, timer: null, nextBossAt: Date.now() + 90000 + Math.random() * 120000, fieldBoss: null, emgBoss: null, emgKey: '', stalls: new Map(), shots: [], shotNo: 1, stamp: 0, pend: [] };
     populate(ch);
     channels.set(ch.id, ch);
     return ch;
@@ -169,11 +180,13 @@ function addPlayer(chId, p, sid) {
     const x = Number.isFinite(p.x) ? p.x : SPAWN.x, y = Number.isFinite(p.y) ? p.y : SPAWN.y;
     ch.players.set(p.id, { id: p.id, sid: sid, name: p.name || '', level: Math.max(1, p.level | 0 || 1), x: Math.max(0, Math.min(WORLD_W, x)), y: Math.max(0, Math.min(WORLD_H, y)), lastMoveAt: Date.now(), lastAtk: 0, known: new Map(), stamp: 0, ch: ch, build: FieldCombat.sanitizeBuild(null, fallbackT(Math.max(1, p.level | 0 || 1))), buf: {}, energy: null, eAt: 0, skillCd: [0, 0, 0, 0], barrier: 0, barrierUntil: 0, dashAllow: null, nope: false, buildAt: 0 });
     if (!ch.timer) ch.timer = setInterval(() => { try { tick(ch); } catch (e) { console.error('[Field] tick エラー:', e); } }, TICK_MS);
+    if (ch.stalls.size) sendStalls(ch);
     return ch.players.get(p.id);
 }
 function removePlayer(chId, playerId) {
     const ch = channels.get(chId); if (!ch) return;
     ch.players.delete(playerId);
+    if (ch.stalls && ch.stalls.delete(playerId)) sendStalls(ch);
     ch.mobs.forEach(m => { if (m.tgt === playerId) { m.tgt = null; m.st = 2; } m.contrib.delete(playerId); });
     if (ch.players.size === 0) destroyChannel(ch);      // 誰もいなければ、世界ごと破棄
 }
@@ -190,11 +203,32 @@ function onMove(chId, playerId, x, y) {
     let corrected = false;
     if (d > allow) { x = p.x + dx / d * allow; y = p.y + dy / d * allow; corrected = true; }
     p.x = x; p.y = y;
+    const st = ch.stalls && ch.stalls.get(playerId); if (st && Math.hypot(st.x - x, st.y - y) > 90) { ch.stalls.delete(playerId); sendStalls(ch); }      // 露店は、動くと閉まる
     return { x: x, y: y, corrected: corrected };
+}
+// ホームポイント：町の水晶の近くでだけ設定できる。復活とログインの場所になる
+function onHome(chId, playerId, x, y) {
+    const ch = channels.get(chId), p = ch && ch.players.get(playerId); if (!p || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    let best = null, bd = 1e9; HOME_SPOTS.forEach(h => { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; best = h; } });
+    if (!best || bd > 120 || !isSafe(best.x, best.y)) return false;
+    p.home = { x: best.x, y: best.y + 70 }; return true;
+}
+// 露店：町の中で開ける。品物は「市場」に出品したもの（市場のしくみで売買する）。動くと閉まる
+function sendStalls(ch) {
+    const list = []; ch.stalls.forEach(s => list.push({ id: s.id, n: s.name, t: s.title, x: Math.round(s.x), y: Math.round(s.y) }));
+    ch.players.forEach(q => toPlayer(q, 'field:stalls', { s: list }));
+}
+function onStall(chId, playerId, open, title) {
+    const ch = channels.get(chId), p = ch && ch.players.get(playerId); if (!p) return;
+    if (!open) { if (ch.stalls.delete(playerId)) sendStalls(ch); return; }
+    if (!isSafe(p.x, p.y)) { toPlayer(p, 'field:announce', { text: '露店は町の中でだけ開けます', k: 'info' }); return; }
+    if (ch.stalls.size >= 60 && !ch.stalls.has(playerId)) return;
+    ch.stalls.set(playerId, { id: playerId, name: String(p.name || '').slice(0, 12), title: String(title || '').replace(/[<>]/g, '').slice(0, 24) || (p.name + 'の露店'), x: p.x, y: p.y, title2: '' });
+    ch.stalls.get(playerId).title = ch.stalls.get(playerId).title; sendStalls(ch);
 }
 function respawn(chId, playerId) {
     const ch = channels.get(chId), p = ch && ch.players.get(playerId); if (!p) return null;
-    p.x = SPAWN.x; p.y = SPAWN.y; p.lastMoveAt = Date.now();
+    const hp = p.home || SPAWN; p.x = hp.x; p.y = hp.y; p.lastMoveAt = Date.now();      // ホームポイントで復活
     ch.mobs.forEach(m => { if (m.tgt === playerId) { m.tgt = null; m.st = 2; } });
     return { x: p.x, y: p.y };
 }
@@ -216,6 +250,7 @@ const combat = FieldCombat.create({
         if (m.sealed && !q) { p.nope = true; return 0; }
         if (m.kind === 5 && p.level <= EMG_WEAK_LV) pct *= EMG_WEAK_MUL;      // 緊急ニグス：Lv50以下はほとんどダメージを与えられない
         pct = Math.min(pct, m.hp);
+        p.ult = Math.min(100, (p.ult || 0) + Math.min(2.5, pct * 0.5));      // 与えたダメージで必殺技ゲージがたまる
         m.hp -= pct;
         m.contrib.set(p.id, (m.contrib.get(p.id) || 0) + pct);
         if (m.st !== 1 || !m.tgt) { m.st = 1; m.tgt = p.id; }      // 攻撃してきた相手を狙う
@@ -264,10 +299,26 @@ function quizAnswer(chId, playerId, ok) {
     if (!ok) { p.streak = 0; return; }
     p.streak = (p.streak | 0) + 1;
     const emax = FieldCombat.energyMaxFor((p.build && p.build.sp) || 0), mul = Math.max(0.2, Math.sqrt(emax / 100));
-    const gain = (25 + (p.streak >= 3 ? 10 : 0)) * mul;
+    const sl = Math.max(0, Math.min(20, (p.build && p.build.sl) | 0)), gain = (25 + (p.streak >= 3 ? 10 : 0)) * mul * (1 + 0.02 * sl);      // 勉強の熟練で、正解のエネルギー+2%/Lv
     if (p.energy == null) p.energy = Math.min(emax, 40);
     p.energy = Math.min(emax, p.energy + gain); p.eAt = now;
+    p.ult = Math.min(100, (p.ult || 0) + 6);
     toPlayer(p, 'field:energy', { e: Math.round(p.energy * 10) / 10, max: emax, gain: Math.round(gain), streak: p.streak });
+}
+// ダッシュ（Shift/右クリック）：0.22秒の無敵。移動の補正をゆるめる。クールタイム1.1秒
+function onDash(chId, playerId) {
+    const ch = channels.get(chId), p = ch && ch.players.get(playerId), now = Date.now(); if (!p || now < (p.dashCd || 0) || isSafe(p.x, p.y) && false) return false;
+    p.dashCd = now + 1100; p.inv = Math.max(p.inv || 0, now + 220); p.dashAllow = { amt: 190, until: now + 450 }; return true;
+}
+// ガード（B）：押した直後の0.25秒はジャスト防御。そのあとは、受けるダメージが1/4（エネルギーを毎秒6使う。最長3秒）
+function onGuard(chId, playerId, on) {
+    const ch = channels.get(chId), p = ch && ch.players.get(playerId), now = Date.now(); if (!p) return;
+    if (on) { if (now < (p.guardCd || 0) || (p.energy != null && p.energy < 5)) { toPlayer(p, 'field:guard', { on: false }); return; } p.guardOn = true; p.guardAt = now; p.parryUntil = now + 250; }
+    else if (p.guardOn) { p.guardOn = false; p.guardCd = now + 800; }
+}
+function onUlt(chId, playerId, q) {
+    const ch = channels.get(chId), p = ch && ch.players.get(playerId); if (!p || !p.build || isSafe(p.x, p.y)) return;
+    combat.ultimate(ch, p, !!q); toPlayer(p, 'field:ult', { g: Math.floor(p.ult || 0) });
 }
 function toPlayer(p, ev, data, volatile) { if (!io) return; (volatile ? io.to(p.sid).volatile : io.to(p.sid)).emit(ev, data); }
 function toChannel(ch, ev, data) { ch.players.forEach(p => toPlayer(p, ev, data)); }
@@ -328,7 +379,13 @@ function hurtPct(m, t, mult, now) {
 function dealHurt(ch, m, t, mult) {
     const now = Date.now();
     if (m.dead || !ch.players.get(t.id) || isSafe(t.x, t.y)) return;
-    const pct = hurtPct(m, t, mult, now);
+    if (t.inv > now) return;      // ダッシュ・必殺技・パリィ直後の無敵
+    if (t.parryUntil > now) {      // ジャスト防御（Bを押した直後の一瞬）：ダメージ無し、ゲージとエネルギーがたまる
+        t.parryUntil = 0; t.inv = now + 400; t.ult = Math.min(100, (t.ult || 0) + 15);
+        const emax = FieldCombat.energyMaxFor((t.build && t.build.sp) || 0); t.energy = Math.min(emax, (t.energy == null ? 0 : t.energy) + 10);
+        toPlayer(t, 'field:parry', {}); toPlayer(t, 'field:energy', { e: Math.round(t.energy * 10) / 10, max: emax, why: '' }); return;
+    }
+    const pct = hurtPct(m, t, mult, now) * (t.guardOn ? 0.25 : 1);      // ガード中は受けるダメージが1/4
     if (pct > 0.0005) toPlayer(t, 'field:hurt', { pct: Math.round(pct * 1000) / 1000, by: m.id });
 }
 function inShape(f, x, y, a, r, w, arc, px, py) {
@@ -491,6 +548,13 @@ function tick(ch) {
     maybeSpawnFieldBoss(ch, now);
     maybeSpawnEmergency(ch, now);
     updateShots(ch, dt);
+    ch.players.forEach(p => {      // ガードのエネルギー消費／必殺技ゲージの送信
+        if (p.guardOn) {
+            p.energy = Math.max(0, (p.energy == null ? 0 : p.energy) - 6 * dt);
+            if (p.energy <= 0 || now - p.guardAt > 3000) { p.guardOn = false; p.guardCd = now + 800; toPlayer(p, 'field:guard', { on: false }); toPlayer(p, 'field:energy', { e: Math.round(p.energy * 10) / 10, max: FieldCombat.energyMaxFor((p.build && p.build.sp) || 0), why: '' }); }
+        }
+        const g = Math.floor(p.ult || 0); if (g !== p.ultSent) { p.ultSent = g; toPlayer(p, 'field:ult', { g: g }); }
+    });
     // 2) 配信：プレイヤーの周り(±VIEW チャンク)のモンスターを、変化したぶんだけ
     ch.stamp++;
     ch.players.forEach(p => {
@@ -530,7 +594,7 @@ function initInfo(chId) {
 
 module.exports = {
     init: (ioServer) => { io = ioServer; },
-    assign, addPlayer, removePlayer, onMove, respawn, quizAnswer, attackAim, castSkillAt, setBuild, initInfo,
+    assign, addPlayer, removePlayer, onMove, respawn, onHome, onStall, sendStalls, quizAnswer, onDash, onGuard, onUlt, attackAim, castSkillAt, setBuild, initInfo,
     isField: (key) => typeof key === 'string' && key.indexOf('overworld#') === 0,
     _spawnEmergency: (id) => { const ch = channels.get(id); if (ch) { ch.emgKey = ''; maybeSpawnEmergency(ch, Date.now()); } },
     _tick: (id) => { const ch = channels.get(id); if (ch) tick(ch); },

@@ -103,7 +103,7 @@ function migratePlayer(player) {
         id: needsNewId ? generatePlayerId() : player.id, // Validate or regenerate ID
         name: player.name || "無名",
         xp: player.xp || 0,
-        level: player.level || calcLevel(player.xp || 0), // Recalculate level based on XP if missing
+        level: Math.min(LEVEL_CAP, player.level || calcLevel(player.xp || 0)), // Recalculate level based on XP if missing（上限Lv100）
         coins: player.coins == null ? 0 : player.coins,
         weapons: player.weapons || [],
         equippedWeapon: player.equippedWeapon || null,
@@ -214,7 +214,14 @@ function calcStatsFromSubjects(s) {
     };
 }
 
+// レベルの上限は100。それ以降は、経験値が PLUS_STEP_XP たまるごとに「+1」（Lv.100 +N）。ステータスポイントは stat-points.js
+const LEVEL_CAP = 100, PLUS_STEP_XP = 5000;
 function xpToNextLevel(l) { return Math.max(40, l * 50); }
+function calcPlus(xp) { return Math.max(0, Math.floor(((xp || 0) - 25 * LEVEL_CAP * (LEVEL_CAP - 1)) / PLUS_STEP_XP)); }
+function levelLabel(p) {
+    const lv = Math.min(LEVEL_CAP, (p && (p.level || calcLevel(p.xp || 0))) || 1), plus = calcPlus(p && p.xp);
+    return 'Lv.' + lv + (lv >= LEVEL_CAP && plus > 0 ? ' +' + plus : '');
+}
 function calcLevel(xp) {
     // 元の反復計算は、非常に大きなXP値に対して遅くなる可能性があり、UIがフリーズする原因となっていました。
     // レベルアップの公式から導出した閉形式解に置き換えます。
@@ -226,7 +233,7 @@ function calcLevel(xp) {
 
     // xpが0の場合、levelは1になります。xpが49の場合、levelは1です。xpが50の場合、levelは2になります。
     // 浮動小数点数の問題で負の値にならないように、最低でも1を返すようにします。
-    return Math.max(1, level);
+    return Math.min(LEVEL_CAP, Math.max(1, level));      // 上限Lv100（それ以降は calcPlus の「+N」）
 }
 // 転生ボーナス％を「基礎値への一律加算量」に変換する。
 // 基準は初期振り分け（250点を5ステータスで割った50）を単位とし、

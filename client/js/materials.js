@@ -17,6 +17,12 @@ const MATERIAL_DATA = {
     mushroom_cap: { id: 'mushroom_cap', name: 'キノコの傘', description: '毒キノコの傘。薬の素材になる。', rarity: 1 },
     herb_leaf: { id: 'herb_leaf', name: '薬草の葉', description: '回復薬の原料になる薬草。', rarity: 1 },
     rock_fragment: { id: 'rock_fragment', name: '岩石の欠片', description: '砕けた岩石。建築素材になる。', rarity: 1 },
+    // 採取ポイントで手に入る素材（craft.js）：木材（斧）・月光草（鎌）
+    wood_branch: { id: 'wood_branch', name: '木の枝', description: '樹木から採れる枝。武器の柄や杖の素材になる。', rarity: 1 },
+    hardwood: { id: 'hardwood', name: '硬い木材', description: '密度の高い良質な木材。弓や杖の素材になる。', rarity: 2 },
+    spirit_timber: { id: 'spirit_timber', name: '霊樹の幹', description: '魔力を宿した霊樹の幹。魔法の杖の素材になる。', rarity: 3 },
+    worldtree_branch: { id: 'worldtree_branch', name: '世界樹の枝', description: '世界樹の枝。極上の杖や弓の素材になる。', rarity: 4 },
+    moon_herb: { id: 'moon_herb', name: '月光草', description: '月明かりの下で光る薬草。高級な薬の原料になる。', rarity: 3 },
 
     // レア度2 - 中級素材
     slime_core: { id: 'slime_core', name: 'スライムコア', description: 'スライムの核。オーブの素材になる。', rarity: 2 },

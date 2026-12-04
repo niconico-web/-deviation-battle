@@ -192,6 +192,7 @@
             npcs: TOWN_NPCS.map(n => Object.assign({}, n, { x: n.x + off.x, y: n.y + off.y }))
         };
     }
+    { const hs = window.SBField && SBField.homeSpawn ? SBField.homeSpawn() : null; if (hs && REGIONS.overworld) REGIONS.overworld.spawn = { x: hs.x, y: hs.y }; }      // ホームポイント：ログインの場所
     // 現在いる地域（ワールド）。移動時にtravelToRegion()で切り替える
     let currentRegionId = OVR ? "overworld" : "town_main";
     let BUILDINGS = REGIONS[currentRegionId].buildings;
@@ -313,7 +314,7 @@
         // マウス（lesson.html と同じ）：左ボタンを押している間、カーソルの方向へ攻撃。建物・NPCの上は攻撃しない
         const isoMouse = () => currentRegionId === "overworld" && window.SBField && window.SBIso && SBIso.ready && !(SBField.isTouch && SBField.isTouch());
         const mpos = (e) => { const r = canvas.getBoundingClientRect(); const sx = (e.clientX - r.left) / zoom, sy = (e.clientY - r.top) / zoom; const w = SBIso.unproj(sx, sy); return { sx: sx, sy: sy, x: w.x, y: w.y }; };
-        canvas.addEventListener("mousedown", (e) => { if (e.button !== 0 || !isoMouse()) return; const m = mpos(e); if (isoHitInteract(m.sx, m.sy)) return; SBField.mouse("down", m.x, m.y); });
+        canvas.addEventListener("mousedown", (e) => { if (e.button === 2 && isoMouse()) { SBField.mouse("dash"); return; } if (e.button !== 0 || !isoMouse()) return; const m = mpos(e); if (isoHitInteract(m.sx, m.sy)) return; SBField.mouse("down", m.x, m.y); });
         canvas.addEventListener("mousemove", (e) => { if (!isoMouse()) return; const m = mpos(e); SBField.mouse("move", m.x, m.y); });
         window.addEventListener("mouseup", () => { if (window.SBField && SBField.mouse) SBField.mouse("up"); });
         canvas.addEventListener("contextmenu", (e) => { if (isoMouse()) e.preventDefault(); });
@@ -345,7 +346,7 @@
         const tag = (e.target && e.target.tagName) || "";
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return; // チャット入力中などは移動しない
         // つながった世界は lesson.html と同じキー：Z X C V=スキル、1〜4=回答、Tab=問題の表示、G=エイム切替
-        if (currentRegionId === "overworld" && window.SBField && SBField.key && SBField.key(e.code)) { e.preventDefault(); return; }
+        if (currentRegionId === "overworld" && window.SBField && SBField.key && SBField.key(e.code, e.repeat)) { e.preventDefault(); return; }
         switch (e.key) {
             case "w": case "W": case "ArrowUp": keys.up = true; break;
             case "s": case "S": case "ArrowDown": keys.down = true; break;
@@ -369,6 +370,7 @@
     }
 
     function onKeyUp(e) {
+        if (e.code === "KeyB" && window.SBField && SBField.guard) SBField.guard(false);      // ガードは、Bを押している間だけ
         switch (e.key) {
             case "w": case "W": case "ArrowUp": keys.up = false; break;
             case "s": case "S": case "ArrowDown": keys.down = false; break;

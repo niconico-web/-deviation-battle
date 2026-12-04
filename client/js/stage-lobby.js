@@ -594,7 +594,13 @@
         }
         let ok = false;
         if (kind === 'slot') ok = isWeapon && HW.addSocket(target);
-        else if (kind === 'rarity') ok = isWeapon && HW.upgradeRarity(target);
+        else if (kind === 'rarity') {
+            if (isWeapon && window.SBCraft) {      // 強化は失敗することがある（技量が高いほど・鍛冶の熟練が高いほど、失敗しにくい）。失敗すると結晶は砕ける
+                const rf = SBCraft.rollFail(null, Math.max(0, HW.RARITY_ORDER.indexOf(target.rarity)));
+                if (rf.fail) { HW.takeItem(hack, kind); alert('💥 強化に失敗…結晶が砕けた（失敗率 ' + Math.round(rf.chance * 100) + '%）\n技量を上げる・鍛冶の熟練を上げると、失敗しにくくなります'); return true; }
+            }
+            ok = isWeapon && HW.upgradeRarity(target);
+        }
         else if (kind === 'reroll') ok = isWeapon ? HW.rerollWeaponEffects(target, idxs) : (window.SBArmor && SBArmor.rerollEffects(target, idxs));
         if (ok) HW.takeItem(hack, kind);
         return !!ok;
@@ -774,6 +780,10 @@
                     if (coins() < cost) { msg.textContent = 'コインが足りません。'; return; }
                     if (hack.weapons.length >= HW.STORAGE_LIMIT) { msg.textContent = '武器庫がいっぱいです。不要な武器を売却してください。'; return; }
                     if (!confirm((clean || 'オリジナル' + HW.TYPES[type].label) + '（' + HW.RARITIES[rarity].label + (els.length && window.SBElem ? '・' + SBElem.labels(els) : '') + '）を ' + cost.toLocaleString() + ' コインで作ります。よろしいですか？')) return;
+                    if (window.SBCraft) {      // 武器づくりは失敗することがある。失敗するとコインの半分を失う
+                        const rf = SBCraft.rollFail(null, Math.max(0, HW.RARITY_ORDER.indexOf(rarity)));
+                        if (rf.fail) { addCoins(-Math.round(cost * 0.5)); msg.textContent = '💥 失敗…コインの半分（' + Math.round(cost * 0.5).toLocaleString() + '）を失った（失敗率 ' + Math.round(rf.chance * 100) + '%）。技量を上げると失敗しにくくなります'; return; }
+                    }
                     const w = HW.forgeOriginal(hack, { type: type, rarity: rarity, name: clean, elems: els.slice() });
                     if (!w) { msg.textContent = 'この武器種は、まだ作れません。'; return; }
                     addCoins(-cost);

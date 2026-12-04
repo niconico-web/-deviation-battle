@@ -596,7 +596,7 @@ function updateStatus(player) {
         "<h2>" + I18N.status + "</h2>" +
         "<p><strong>" + I18N.playerNameLabel + "</strong><span id='playerNameText'></span> <button type='button' id='renameBtn' class='btn btn-secondary' style='padding:2px 8px;font-size:.8rem'>✏️ 名前を変更</button></p>" +
         "<p><strong>プレイヤーID" + I18N.colon + "</strong>" + player.id + "</p>" +
-        "<p><strong>" + I18N.level + I18N.colon + "</strong>" + (player.level || 1) + " <strong>" + I18N.xp + I18N.colon + "</strong>" + (player.xp || 0) + "</p>" +
+        "<p><strong>" + I18N.level + I18N.colon + "</strong>" + (typeof levelLabel === "function" ? levelLabel(player).replace("Lv.", "") : (player.level || 1)) + " <strong>" + I18N.xp + I18N.colon + "</strong>" + (player.xp || 0) + "</p>" +
         "<p><strong>コイン" + I18N.colon + "</strong>" + (player.coins || 0) + "</p>" +
         "<p><strong>装備武器" + I18N.colon + "</strong></p><div class='weapon-display'>" + weaponDetailsHtml + "</div><hr>" +
         "<p>HP" + I18N.colon + battleStats.maxHp + "</p>" +
@@ -639,7 +639,7 @@ function renamePlayer() {
 function updateXpDisplay(player) {
     const el = document.getElementById("xpDisplay"); if (!el) return;
     const lv = player.level || 1, xp = player.xp || 0;
-    el.textContent = I18N.xp + I18N.colon + xp + " (Lv." + lv + " -> " + I18N.xpNext + " " + xpToNextLevel(lv) + " XP)";
+    el.textContent = I18N.xp + I18N.colon + xp + " (" + (typeof levelLabel === "function" ? levelLabel(player) : "Lv." + lv) + " -> " + I18N.xpNext + " " + xpToNextLevel(lv) + " XP)";
 }
 
 function startStudy() {
@@ -808,17 +808,9 @@ function applyStudyRewards(seconds) {
     const [stat1, stat2, stat3] = SUBJECT_STATS[subject];
     // 勉強した教科の属性ポイントも、ステータス上昇と同じだけ増える（国語→炎／数学→水／理科→風／社会→土／英語→雷）
     try { if (window.SBElem) SBElem.addStudy(subject, statGain); } catch (e) {}
-    stats[stat1] += statGain;
-    if (stat2) {
-        stats[stat2] += statGain;
-    }
-    if (stat3) {
-        stats[stat3] += statGain;
-    }
-
-    const hp = (stat1 === "maxHp" || stat2 === "maxHp" || stat3 === "maxHp")
-        ? (player.hp || player.maxHp) + statGain
-        : (player.hp || player.maxHp);
+    // ステータスは、勉強では直接上がらない。レベルが上がるたびにもらえる「ステータスポイント」を自由に振る（stat-points.js）。
+    // 勉強では経験値が増え、属性ポイントが上がる
+    const hp = (player.hp || player.maxHp);
 
     let gainedCoins = 0;
     if (seconds >= STUDY_COIN_THRESHOLD) {
@@ -917,7 +909,7 @@ function applyStudyRewards(seconds) {
     let msg = (I18N.studyDone || "勉強を終了しました。") + "\n" +
               (I18N.time || "時間") + (I18N.colon || ": ") + formatTime(seconds) + "\n" +
               (I18N.xp || "XP") + " +" + gainedXp + "\n" +
-              subjectLabel + (I18N.statUp || "の能力") + " +" + statGain;
+              subjectLabel + "の属性 +" + statGain;      // ステータスは、レベルアップのポイントで振る
 
     if (hasApexWisdom) msg += "（叡智の頂発動中！）";
     else if (hasOverwhelmingGrowth) msg += "（圧倒的成長性発動中！）";

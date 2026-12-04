@@ -131,6 +131,11 @@ module.exports = function (io) {
             if (!key || !pid) return;
             FieldManager.castSkillAt(key, pid, Number(data.slot), Number(data.a), Number(data.tx), Number(data.ty), !!data.q);
         });
+        socket.on("field:dash", (data) => { const key = socket.data.worldKey, pid = data && data.pid; if (key && pid) FieldManager.onDash(key, pid); });
+        socket.on("field:guard", (data) => { const key = socket.data.worldKey, pid = data && data.pid; if (key && pid) FieldManager.onGuard(key, pid, !!data.on); });
+        socket.on("field:ult", (data) => { const key = socket.data.worldKey, pid = data && data.pid; if (key && pid) FieldManager.onUlt(key, pid, !!data.q); });
+        socket.on("field:home", (data) => { const key = socket.data.worldKey, pid = data && data.pid; if (key && pid) FieldManager.onHome(key, pid, Number(data.x), Number(data.y)); });
+        socket.on("field:stall", (data) => { const key = socket.data.worldKey, pid = data && data.pid; if (key && pid) FieldManager.onStall(key, pid, !!data.open, data.title); });
         socket.on("field:quiz", (data) => {      // 問題に答えた（正解でエネルギー）
             const key = socket.data.worldKey, pid = data && data.pid;
             if (!key || !pid) return;

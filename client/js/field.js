@@ -22,8 +22,12 @@
     // 町の安全地帯（町の建物の周り）。町のあるマスの残りは、やさしい敵のいる原っぱ
     const SAFE = { x: L.TOWN_OFF.x - 200, y: L.TOWN_OFF.y - 200, w: 2000, h: 1500 };
     L.SAFE = SAFE;
-    const isSafe = (x, y) => x >= SAFE.x && x <= SAFE.x + SAFE.w && y >= SAFE.y && y <= SAFE.y + SAFE.h;
-    if (window.SBIso) SBIso.init(L, null, SAFE);
+    const TOWN_RECTS = [];      // 各地域の町（下で作る）。町の中は安全地帯
+    const isSafe = (x, y) => {
+        if (x >= SAFE.x && x <= SAFE.x + SAFE.w && y >= SAFE.y && y <= SAFE.y + SAFE.h) return true;
+        for (let i = 0; i < TOWN_RECTS.length; i++) { const r = TOWN_RECTS[i]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true; }
+        return false;
+    };
     const ZONES = [
         ['town_main', 'はじまりの町', '#2f5233'], ['grassland', '草原', '#6b9b3a'], ['forest', '知識の森', '#1f4d3a'], ['wasteland', '荒野の戦場', '#8a7355'],
         ['mountain', '岩山', '#6e6e6e'], ['swamp', '呪われた沼地', '#3d4a3a'], ['desert', '数学砂漠', '#c9a15a'], ['ice_lab', '氷の研究所', '#a7d8e8'],
@@ -60,6 +64,55 @@
     }
     const dunBossPos = (z) => { const o = cellOrigin(z); return { x: o.x + L.DUN.x + L.DUN.w - 140, y: o.y + L.DUN.y + L.DUN.h / 2 }; };
     const lairPos = (z) => { const o = cellOrigin(z); return { x: o.x + L.LAIR.x, y: o.y + L.LAIR.y }; };
+    // ---------- 町（はじまりの町＋各地域の町）。町の中は安全地帯。ホームポイントの水晶・道具屋・露店広場がある（server/managers/FieldManager.js と同じ配置）----------
+    const TOWN_ZONES = [2, 4, 6, 9, 10], TOWN_REL = { x: 700, y: 3300, w: 1800, h: 1200 };
+    const TOWNS = [{ z: 0, name: 'はじまりの町', rect: SAFE, objs: [{ k: 'home', x: L.SPAWN.x + 130, y: L.SPAWN.y + 100 }, { k: 'tools', x: L.SPAWN.x - 110, y: L.SPAWN.y + 100 }, { k: 'stall', x: L.SPAWN.x + 10, y: L.SPAWN.y + 190 }] }];
+    TOWN_ZONES.forEach((z) => { const o = cellOrigin(z), r = { x: o.x + TOWN_REL.x, y: o.y + TOWN_REL.y, w: TOWN_REL.w, h: TOWN_REL.h }; TOWN_RECTS.push(r); TOWNS.push({ z: z, name: ZONES[z].name + 'の町', rect: r, objs: [{ k: 'home', x: r.x + 900, y: r.y + 560 }, { k: 'tools', x: r.x + 330, y: r.y + 660 }, { k: 'stall', x: r.x + 1480, y: r.y + 660 }] }); });
+    if (window.SBIso) SBIso.init(L, null, [SAFE].concat(TOWN_RECTS));
+    if (window.SBCraft) SBCraft.init({ L: L, zoneAt: zoneAt, isSafe: isSafe, cellOrigin: cellOrigin });
+    const OBJ_LABEL = { home: '🔷 ホームポイント', tools: '🛠 道具屋（熟練・採取の道具）', stall: '🏪 露店広場' };
+    function townObjNear(local, r) {
+        if (!local) return null; let best = null, bd = r || 150;
+        for (let t = 0; t < TOWNS.length; t++) { const tw = TOWNS[t]; if (Math.abs(local.x - tw.rect.x - tw.rect.w / 2) > tw.rect.w || Math.abs(local.y - tw.rect.y - tw.rect.h / 2) > tw.rect.h) continue; for (let i = 0; i < tw.objs.length; i++) { const o = tw.objs[i], d = Math.hypot(o.x - local.x, o.y - local.y); if (d < bd) { bd = d; best = { k: o.k, x: o.x, y: o.y, town: tw }; } } }
+        return best;
+    }
+    const homeKey = () => { const p = S.getPlayer && S.getPlayer(); return 'sbHome:' + ((p && p.id) || 'anon'); };
+    function homeSpawn() { try { const h = JSON.parse(localStorage.getItem(homeKey()) || 'null'); return h && Number.isFinite(h.x) ? h : null; } catch (e) { return null; } }
+    function setHome(o) {
+        if (!confirm('ここ（' + o.town.name + '）を、ホームポイントにします。\n・倒れたとき、ここで復活します\n・ログインしたときも、ここから始まります\n\nよろしいですか？')) return true;
+        const h = { x: o.x, y: o.y + 70, town: o.town.name }; try { localStorage.setItem(homeKey(), JSON.stringify(h)); } catch (e) { /* 保存できなくても、この回は有効 */ }
+        if (S.socket && S.socket.connected) S.socket.emit('field:home', { pid: myId(), x: o.x, y: o.y });
+        toast('🔷 ホームポイントを「' + o.town.name + '」にしました', 2600); return true;
+    }
+    // 露店：町の中で開ける（動くと閉まる）。品物は「市場」に出品したものが並ぶ
+    const stalls = new Map();
+    function stallNear(local, r) { let best = null, bd = r || 110; stalls.forEach((s) => { if (s.id === myId()) return; const d = Math.hypot(s.x - local.x, s.y - local.y); if (d < bd) { bd = d; best = s; } }); return best; }
+    function townInteract(local) {
+        const st = stallNear(local, 120);
+        if (st) { toast('🏪 「' + st.t + '」（' + st.n + '）の品物は、市場に並んでいます', 2600); if (typeof window.activateSection === 'function') window.activateSection('market', true); return true; }
+        const o = townObjNear(local, 150); if (!o) return false;
+        if (o.k === 'home') return setHome(o);
+        if (o.k === 'tools') { if (window.SBMastery) SBMastery.openPanel('gather'); return true; }
+        if (o.k === 'stall') {
+            if (stalls.has(myId())) { if (S.socket) S.socket.emit('field:stall', { pid: myId(), open: false }); toast('露店を閉じました', 1600); return true; }
+            const p = S.getPlayer && S.getPlayer(); let t = prompt('露店の看板の名前（先に「市場」で品物を出品しておこう。ここで立ち止まっている間だけ開きます）', ((p && p.name) || '') + 'の露店');
+            if (t == null) return true; if (S.socket && S.socket.connected) S.socket.emit('field:stall', { pid: myId(), open: true, title: t }); toast('🏪 露店を開きました（動くと閉まります）', 2600); return true;
+        }
+        return false;
+    }
+    function drawTownObj(ctx, o) {
+        const I = SBIso, T = performance.now() / 1000; I.proj(o.x, o.y, null); const x = I.sx, y = I.sy;
+        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(x, y, 26, 9, 0, 0, 6.2832); ctx.fill(); ctx.textAlign = 'center';
+        if (o.k === 'home') { const gl = 0.55 + 0.25 * Math.sin(T * 2.2); ctx.fillStyle = 'rgba(80,170,255,' + gl + ')'; ctx.beginPath(); ctx.moveTo(x, y - 74); ctx.lineTo(x + 18, y - 38); ctx.lineTo(x, y - 6); ctx.lineTo(x - 18, y - 38); ctx.closePath(); ctx.fill(); ctx.fillStyle = 'rgba(210,240,255,0.8)'; ctx.beginPath(); ctx.moveTo(x, y - 74); ctx.lineTo(x + 18, y - 38); ctx.lineTo(x + 3, y - 40); ctx.closePath(); ctx.fill(); }
+        else if (o.k === 'tools') { ctx.fillStyle = '#5a4630'; ctx.fillRect(x - 24, y - 30, 48, 30); ctx.fillStyle = '#c9812f'; ctx.fillRect(x - 28, y - 40, 56, 12); ctx.font = '22px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText('🛠', x, y - 12); }
+        else { ctx.fillStyle = '#7a3a2a'; ctx.fillRect(x - 3, y - 54, 6, 54); ctx.fillStyle = '#e8c56a'; ctx.fillRect(x - 28, y - 70, 56, 20); ctx.font = '14px sans-serif'; ctx.fillStyle = '#4a2a10'; ctx.fillText('露店広場', x, y - 55); }
+        ctx.font = 'bold 12px sans-serif'; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 3; const lb = OBJ_LABEL[o.k]; ctx.strokeText(lb, x, y - (o.k === 'home' ? 82 : 80)); ctx.fillStyle = '#ffe9a8'; ctx.fillText(lb, x, y - (o.k === 'home' ? 82 : 80));
+    }
+    function drawStall(ctx, s) {
+        const I = SBIso; I.proj(s.x, s.y, null); const x = I.sx, y = I.sy - 20; ctx.textAlign = 'center';
+        ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(x - 34, y - 26); ctx.lineTo(x, y - 52); ctx.lineTo(x + 34, y - 26); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#f1d7a0'; ctx.fillRect(x - 28, y - 26, 56, 8); ctx.fillStyle = '#7a4a2a'; ctx.fillRect(x - 28, y - 18, 56, 18);
+        ctx.font = 'bold 12px sans-serif'; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 3; ctx.strokeText('🏪 ' + s.t, x, y - 58); ctx.fillStyle = '#fff'; ctx.fillText('🏪 ' + s.t, x, y - 58); ctx.font = '11px sans-serif'; ctx.fillStyle = '#ffe9a8'; ctx.fillText(s.n, x, y + 14);
+    }
 
     // ---------- 状態 ----------
     const S = {
@@ -69,7 +122,7 @@
         texts: [], fx: [], feed: [], zone: -1, toast: null, shake: 0, hint: null,
         quest: null, mmAt: 0, hudKey: '',
         W: {}, req: [], skOK: false, build: null, buildHash: '', buildAt: 0, sk: [null, null, null, null], skComp: [null, null, null, null], cd: [0, 0, 0, 0], cdTotal: [1, 1, 1, 1],
-        energy: 40, emax: 100, buf: {}, skKey: '', fxs: [], tel: [], shots: new Map(), weakAt: 0
+        energy: 40, emax: 100, ult: 0, guard: false, dashT: 0, dashA: 0, dashAt: 0, buf: {}, skKey: '', fxs: [], tel: [], shots: new Map(), weakAt: 0
     };
     const $ = (id) => document.getElementById(id);
     const myId = () => { const p = S.getPlayer && S.getPlayer(); return p && p.id; };
@@ -79,7 +132,7 @@
         S.getPlayer = getPlayer;
         if (!socket || socket.__fieldBound) return;
         socket.__fieldBound = true; S.socket = socket;
-        socket.on('field:init', (d) => { S.tpl = d.tpl || []; S.chId = d.ch || ''; S.mobs.clear(); S.fb = null; S.W = d.w || {}; S.req = d.req || []; S.skOK = !!d.sk; S.buildHash = ''; S.buildAt = 0; });
+        socket.on('field:init', (d) => { S.tpl = d.tpl || []; S.chId = d.ch || ''; { const hh = homeSpawn(); if (hh) setTimeout(() => { if (S.socket && S.socket.connected) S.socket.emit('field:home', { pid: myId(), x: hh.x, y: hh.y - 70 }); }, 600); } S.mobs.clear(); S.fb = null; S.W = d.w || {}; S.req = d.req || []; S.skOK = !!d.sk; S.buildHash = ''; S.buildAt = 0; });
         socket.on('field:fx', onFx);
         socket.on('field:cast', onCast);
         socket.on('field:heal', (d) => { if (S.dead) return; S.hp = Math.min(1, S.hp + d.pct); addText(S.px || 0, (S.py || 0) - 36, '+' + Math.round(d.pct * 100) + '%', '#6dffa8', 0.9); });
@@ -87,6 +140,10 @@
         socket.on('field:mobs', onMobs);
         socket.on('field:mfx', onMfx);
         socket.on('field:energy', onEnergy);
+        socket.on('field:stalls', (d) => { stalls.clear(); (d.s || []).forEach(s => stalls.set(s.id, s)); });
+        socket.on('field:ult', (d) => { S.ult = d.g | 0; });
+        socket.on('field:guard', (d) => { if (!d.on) S.guard = false; });
+        socket.on('field:parry', () => { toast('✨ ジャスト防御！', 1200); addText(S.px || 0, (S.py || 0) - 50, 'JUST!', '#9fe8ff', 1.4); });
         socket.on('field:hit', onHit);
         socket.on('field:hurt', onHurt);
         socket.on('field:loot', onLoot);
@@ -120,6 +177,7 @@
         const m = S.mobs.get(d.id); if (!m) return;
         m.hit = 0.14;
         const mine = d.by === myId();
+        if (mine) { try { if (window.SBMastery) { SBMastery.add(SBMastery.trackOfWeapon(weaponType()), 1); if (Math.random() < 0.05) SBMastery.flush(); } } catch (e) { /* 熟練の記録に失敗しても戦闘は続ける */ } }
         if (mine && m.kind === 5) { const pl = S.getPlayer && S.getPlayer(), now = Date.now(); if (pl && (pl.level | 0) <= 50 && now - S.weakAt > 6000) { S.weakAt = now; toast('🚨 緊急ニグスには、Lv50以下だとほとんどダメージが通らない…！', 3500); } }
         addText(m.x + (Math.random() * 16 - 8), m.y - m.sz, (d.c ? '💥' : '') + Math.round(d.d) + '%', d.c ? '#ffd84a' : (mine ? '#ffffff' : '#9fb0c8'), mine ? (d.c ? 1.5 : 1.15) : 0.8);
     }
@@ -241,6 +299,9 @@
     // 奥から手前の順に描くための「描くもの」の一覧に、敵・弾・ダンジョンの壁を加える
     function collect(list, ctx, local) {
         CTX = ctx; const I = SBIso;
+        for (let t = 0; t < TOWNS.length; t++) { const tw = TOWNS[t]; if (far(tw.rect.x + tw.rect.w / 2, tw.rect.y + tw.rect.h / 2, tw.rect.w)) continue; for (let i = 0; i < tw.objs.length; i++) { const o = tw.objs[i]; if (far(o.x, o.y, 200)) continue; list.push({ d: o.x + o.y, f: () => drawTownObj(ctx, o) }); } }
+        stalls.forEach((s) => { if (!far(s.x, s.y, 200) && s.id !== myId()) list.push({ d: s.x + s.y, f: () => drawStall(ctx, s) }); });
+        try { if (window.SBCraft) SBCraft.collect(list, ctx, I, I.camX, I.camY, I.vw, I.vh); } catch (e) { /* 採取ポイントの描画に失敗してもフィールドは動かす */ }
         S.mobs.forEach((m) => { I.proj(m.x, m.y, null); if (I.sx < -170 || I.sx > I.vw + 170 || I.sy < -130 || I.sy > I.vh + 280) return; list.push({ d: m.x + m.y, f: () => drawMob(ctx, m) }); });
         S.shots.forEach((s) => { I.proj(s.x, s.y, null); if (I.sx < -60 || I.sx > I.vw + 60 || I.sy < -100 || I.sy > I.vh + 100) return; list.push({ d: s.x + s.y + 30, f: () => drawShot(ctx, s) }); });
         for (let z = 1; z < 16; z++) {
@@ -259,6 +320,11 @@
                 I.proj(cx, o.y + d.y, null); ctx.fillStyle = '#e8dfc8'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🕳 洞窟（' + ZONES[z].name + '）', I.sx, I.sy - 112);
             }
             const lp = lairPos(z); if (!far(lp.x, lp.y, 200)) { I.groundBegin(ctx, lp.x, lp.y); ctx.strokeStyle = 'rgba(192,57,43,0.55)'; ctx.lineWidth = 4; ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.arc(0, 0, 120, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]); I.groundEnd(ctx); }
+        }
+        for (let t = 1; t < TOWNS.length; t++) {      // 各地域の町の範囲（安全地帯）
+            const r = TOWNS[t].rect; if (far(r.x + r.w / 2, r.y + r.h / 2, r.w)) continue;
+            I.groundBegin(ctx, r.x + r.w / 2, r.y + r.h / 2); ctx.fillStyle = 'rgba(255,240,190,0.08)'; ctx.fillRect(-r.w / 2, -r.h / 2, r.w, r.h); ctx.strokeStyle = 'rgba(255,216,74,0.55)'; ctx.lineWidth = 5; ctx.setLineDash([22, 14]); ctx.strokeRect(-r.w / 2, -r.h / 2, r.w, r.h); ctx.setLineDash([]); I.groundEnd(ctx);
+            I.proj(r.x + r.w / 2, r.y, null); ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 3; ctx.strokeText('🏘 ' + TOWNS[t].name + '（安全地帯）', I.sx, I.sy - 30); ctx.fillText('🏘 ' + TOWNS[t].name + '（安全地帯）', I.sx, I.sy - 30);
         }
         const tg = questTarget();
         if (tg && !far(tg.x, tg.y, 100)) { I.groundBegin(ctx, tg.x, tg.y); ctx.strokeStyle = 'rgba(255,216,74,' + (0.5 + 0.4 * Math.sin(T / 250)) + ')'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, 0, 46 + 4 * Math.sin(T / 250), 0, 6.2832); ctx.stroke(); I.groundEnd(ctx); }
@@ -304,6 +370,7 @@
             ctx.strokeText(t.txt, x, y); ctx.fillStyle = t.col; ctx.fillText(t.txt, x, y);
         }
         ctx.globalAlpha = 1;
+        if (S.guard && !S.dead) { I.proj(local.x, local.y, null); ctx.strokeStyle = 'rgba(120,200,255,0.9)'; ctx.fillStyle = 'rgba(120,200,255,0.18)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(I.sx, I.sy - 16, 28, 34, 0, 0, 6.2832); ctx.fill(); ctx.stroke(); }
         if (S.hp < 1 && !S.dead) { I.proj(local.x, local.y, null); const x = I.sx, y = I.sy - 56; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - 24, y, 48, 5); ctx.fillStyle = S.hp > 0.3 ? '#3ddc84' : '#ff5a5a'; ctx.fillRect(x - 24, y, 48 * S.hp, 5); }
         const tg = questTarget() || (S.fb ? S.fb : null) || (S.hint && S.hint.until > Date.now() ? S.hint : null);
         if (tg) arrow(ctx, tg, local, questTarget() ? '#ffd84a' : '#ff6b6b');
@@ -325,9 +392,10 @@
 
 
     // ---------- 名物ダンジョンの入口（地域ごと。ダンジョンの定義は stage-data.js の SBDungeons）----------
+    const GATES = [];      // 入口は世界が決まっているので、最初に1回だけ作る（毎フレーム探さない）
     function dgGate(z) {
-        const d = window.SBDungeons && SBDungeons.byZone(z); if (!d) return null;
-        const o = cellOrigin(z); return { d: d, z: z, x: o.x + L.DUN.x - 300, y: o.y + L.DUN.y + L.DUN.h / 2 };
+        if (GATES[z] === undefined) { const d = window.SBDungeons && SBDungeons.byZone(z); if (!d) GATES[z] = null; else { const o = cellOrigin(z); GATES[z] = { d: d, z: z, x: o.x + L.DUN.x - 300, y: o.y + L.DUN.y + L.DUN.h / 2 }; } }
+        return GATES[z];
     }
     function gateNear(local, r) {
         if (!local) return null; const z = zoneAt(local.x, local.y), g = dgGate(z);
@@ -372,6 +440,7 @@
     function pushFx(o) { if (S.fxs.length > 24) S.fxs.shift(); S.fxs.push(Object.assign({ t: 0, life: 0.18, col: '#ffffff', mine: true }, o)); }
     // 武器で攻撃。aim が無ければ「いちばん近い敵の方向」、敵がいなければ向いている方向
     function attack(local, aimTo) {
+        if (S.guard) return false;      // ガード中は攻撃できない
         if (S.dead || isSafe(local.x, local.y)) return false;      // 町は安全地帯
         const now = Date.now(), W = weaponDef();
         if (now - S.lastAtk < W.cd * 1000 * 0.9) return false;
@@ -399,6 +468,8 @@
     }
     // 敵をタップ：その敵に向かって攻撃（届かなければ、近づくよう知らせる）
     function tap(sx, sy, local) {      // sx, sy は画面の座標（斜め視点なので、敵の絵の中心との距離で当たりを見る）
+        { const o = townObjNear(local, 700); if (o) { SBIso.proj(o.x, o.y, null); if (Math.hypot(SBIso.sx - sx, SBIso.sy - 40 - sy) < 56) { if (townObjNear(local, 160)) return townInteract(local); toast('もう少し近づこう', 1200); return true; } } }
+        if (window.SBCraft) { const n = SBCraft.nearNode(local, 900); if (n) { SBIso.proj(n.x, n.y, null); if (Math.hypot(SBIso.sx - sx, SBIso.sy - 26 - sy) < 46) { if (SBCraft.nearNode(local, 140)) SBCraft.gather(n, local); else toast('もう少し近づこう', 1200); return true; } } }
         { const g = gateNear(local, 900); if (g) { SBIso.proj(g.x, g.y, null); if (Math.hypot(SBIso.sx - sx, SBIso.sy - 50 - sy) < 70) { if (gateNear(local, 170)) return enterDungeon(g); toast('入口にもう少し近づこう', 1400); return true; } } }
         let hit = null, bd = 1e9; S.mobs.forEach((m) => { SBIso.proj(m.x, m.y, null); const r = m.kind >= 2 ? Math.max(28, m.sz * 0.5) : Math.max(13, m.sz * 0.58), d = Math.hypot(SBIso.sx - sx, SBIso.sy - r * 0.9 - sy); if (d < Math.max(30, r * 1.2) && d < bd) { hit = m; bd = d; } });
         if (!hit) return false;
@@ -420,7 +491,11 @@
             if (window.ActionSkills && ActionSkills.loadLoadout) sk = ActionSkills.loadLoadout().slice(0, 4).map(x => x ? { id: x.id, name: x.name, form: x.form, effects: x.effects, augments: x.augments, layout: x.layout, element: x.element } : null);
             while (sk.length < 4) sk.push(null);
         } catch (e) { /* スキルが使えなくても武器は使える */ }
-        return { w: weaponType(), T: T, sp: sp, sk: sk };
+        const wt = weaponType(); let dx = 50, rar = 0, ml = 0, sl = 0;
+        try { if (window.SBPoints && SBPoints.dex) dx = SBPoints.dex(p); } catch (e) { /* 既定 */ }
+        try { if (p.equippedWeapon && window.HW && HW.rIdx) rar = Math.max(0, HW.rIdx(p.equippedWeapon.rarity)); } catch (e) { /* 既定 */ }
+        try { if (window.SBMastery) { ml = SBMastery.weaponLevel(wt, p); sl = SBMastery.level('study', p); } } catch (e) { /* 既定 */ }
+        return { w: wt, T: T, sp: sp, sk: sk, dx: dx, rar: rar, ml: ml, sl: sl };
     }
     function syncBuild(force) {
         const now = Date.now(); if (!force && now - S.buildAt < 2000) return; S.buildAt = now;
@@ -434,6 +509,7 @@
 
     // ---------- 更新 ----------
     function update(dt, local, remotes, vw, vh) {
+        dashStep(dt, local);
         S.px = local.x; S.py = local.y;
         if (S.posFix) {      // サーバーの補正（ワープ補正・復活）
             const f = S.posFix; S.posFix = null;
@@ -495,25 +571,62 @@
         if (!ok && ce) Array.prototype.forEach.call(ce.children, (x) => { if (x.textContent.slice(3) === Q.cur.a) x.classList.add('ok'); });
         try { if (window.SBMemory && SBMemory.record) SBMemory.record({ q: Q.cur.q, a: Q.cur.a, subj: Q.cur.subj, src: 'field', ok: ok }); } catch (e) { /* 記録できなくても続行 */ }
         try { if (window.SBSound && SBSound.sfx) SBSound.sfx(ok ? 'correct' : 'wrong'); } catch (e) { /* 音が出なくても続行 */ }
-        if (ok) { Q.streak++; S.energy = Math.min(S.emax, S.energy + 25 + (Q.streak >= 3 ? 10 : 0)); addText(S.px || 0, (S.py || 0) - 40, '+ENERGY', '#7fe3ff', 1.1); } else { Q.streak = 0; toast('❌ 正解は「' + Q.cur.a + '」', 1600); }
+        if (ok) { try { if (window.SBMastery) SBMastery.add('study', 3); } catch (e) { /* 記録に失敗しても続行 */ } Q.streak++; S.energy = Math.min(S.emax, S.energy + 25 + (Q.streak >= 3 ? 10 : 0)); addText(S.px || 0, (S.py || 0) - 40, '+ENERGY', '#7fe3ff', 1.1); } else { Q.streak = 0; toast('❌ 正解は「' + Q.cur.a + '」', 1600); }
         if (S.socket && S.socket.connected) S.socket.emit('field:quiz', { pid: myId(), ok: ok });
         setTimeout(qNext, ok ? 350 : 1100);
     }
     function qPick(i) { if (!Q.on || !Q.cur) return; const o = Q.cur.opts[i]; if (o == null) return; const ce = hudEls.fbC; qAnswer(o, ce && ce.children[i]); }
     function qToggle() { Q.on = !Q.on; const e = hudEls.fbQuiz; if (e) e.style.display = Q.on ? 'block' : 'none'; if (Q.on && !Q.cur) qNext(); }
 
+    // ---------- ダッシュ（Shift／右クリック）・ガード（B）・必殺技（R）：lesson.html と同じ操作 ----------
+    //  ダッシュ＝0.18秒で約115px進み、0.22秒は無敵（サーバーが決める）。ガード＝押した直後は「ジャスト防御」、そのあとは受けるダメージ1/4。必殺技＝ゲージ100で自分のまわりに大爆発
+    function dash(local) {
+        const now = Date.now(); if (S.dead || !local || now < S.dashAt) return false;
+        const ap = aimPoint(); S.dashAt = now + 1100;
+        S.dashA = local.moving && local.fa != null ? local.fa : (ap ? Math.atan2(ap.y - local.y, ap.x - local.x) : facingAngle(local)); S.dashT = 0.18;
+        if (S.socket && S.socket.connected) S.socket.emit('field:dash', { pid: myId() }); return true;
+    }
+    function guard(on) {
+        if (on && (S.dead || S.guard || (S.local && isSafe(S.local.x, S.local.y)))) return false;
+        if (on && S.energy < 5) { flashEn(); toast('⚡ エネルギーが足りないとガードできない', 1400); return false; }
+        if (!on && !S.guard) return false;
+        S.guard = !!on; if (S.socket && S.socket.connected) S.socket.emit('field:guard', { pid: myId(), on: !!on }); return true;
+    }
+    function ultimate(local) {
+        if (S.dead || !local) return false;
+        if (S.ult < 100) { toast('必殺技ゲージがたまっていない（' + Math.floor(S.ult) + '%）　攻撃・正解・ジャスト防御でたまる', 1800); return false; }
+        if (isSafe(local.x, local.y)) { toast('町の中では使えません', 1200); return false; }
+        if (S.socket && S.socket.connected) S.socket.emit('field:ult', { pid: myId() }); toast('💥 必殺技！', 1200); return true;
+    }
+    // ダッシュ中の移動（毎フレーム）。壁にはぶつかる
+    function dashStep(dt, local) {
+        if (S.dashT <= 0) return; S.dashT -= dt; const st = 640 * dt, nx = Math.max(0, Math.min(L.W, local.x + Math.cos(S.dashA) * st)), ny = Math.max(0, Math.min(L.H, local.y + Math.sin(S.dashA) * st));
+        if (!collides(nx, local.y)) local.x = nx; if (!collides(local.x, ny)) local.y = ny;
+        S.fxs.push({ k: 'o', x: local.x, y: local.y, r: 22, a: 0, arc: 0, w: 0, col: '#9fe8ff', t: 0, life: 0.28 });
+    }
     // ---------- キー（lesson.html と同じ）：Z X C V=スキル、1〜4=回答、Tab=問題の表示切替、G=オートエイム切替 ----------
-    function key(code) {
+    function key(code, repeat) {
+        if (code === 'ShiftLeft' || code === 'ShiftRight') { if (!repeat && S.local) dash(S.local); return true; }
+        if (code === 'KeyB') { if (!repeat) guard(true); return true; }
+        if (code === 'KeyR') { if (!repeat && S.local) ultimate(S.local); return true; }
         const sk = { KeyZ: 0, KeyX: 1, KeyC: 2, KeyV: 3 }[code];
         if (sk !== undefined) { if (S.local) cast(sk, S.local); return true; }
         if (/^Digit[1-4]$/.test(code)) { qPick(+code.slice(5) - 1); return true; }
         if (code === 'Tab') { qToggle(); return true; }
-        if (code === 'KeyE' || code === 'Enter') { const g = gateNear(S.local, 170); if (g) { enterDungeon(g); return true; } return false; }
+        if (code === 'KeyK') { if (window.SBMastery) SBMastery.openPanel(); return true; }
+        if (code === 'KeyE' || code === 'Enter') {
+            if (repeat) return false;
+            const g = gateNear(S.local, 170); if (g) { enterDungeon(g); return true; }
+            if (window.SBCraft) { const n = SBCraft.nearNode(S.local, 130); if (n) { SBCraft.gather(n, S.local); return true; } }
+            if (townInteract(S.local)) return true;
+            return false;
+        }
         if (code === 'KeyG') { S.autoAim = !autoAim(); try { localStorage.setItem('sbAutoAim', S.autoAim ? '1' : '0'); } catch (e) { /* 保存できなくても続行 */ } toast(S.autoAim ? '🎯 オートエイム ON' : '🖱 マウスで狙う（エイムOFF）', 1400); return true; }
         return false;
     }
     // マウス（斜め視点の地面の座標 wx, wy）：左ボタンを押している間、そちらへ攻撃（lesson.html と同じ）
     function mouse(type, wx, wy) {
+        if (type === 'dash') { if (S.local) dash(S.local); return; }
         if (wx != null) S.aim = { x: wx, y: wy };
         if (type === 'down' && !S.dead) { S.attackHeld = true; if (S.local) attack(S.local); } else if (type === 'up') S.attackHeld = false;
     }
@@ -523,7 +636,7 @@
     function hud(id) { return hudEls[id] || null; }
     const HUD_CSS = '.fbTop{position:absolute;top:8px;left:10px;width:min(300px,52%);pointer-events:none;z-index:30;font-family:inherit;color:#fff}.fbInfo{font-size:12px;opacity:.9;text-shadow:0 0 3px #000;margin-bottom:3px}'
         + '.fbBar{height:14px;background:rgba(0,0,0,.6);border:1px solid #444;border-radius:7px;overflow:hidden;position:relative;margin-bottom:4px}.fbBar>i{display:block;height:100%;width:100%;transition:width .12s}.fbBar>b{position:absolute;left:0;right:0;top:0;font-size:10px;font-weight:600;text-align:center;line-height:14px;text-shadow:0 0 3px #000}'
-        + '.fbHp>i{background:linear-gradient(#5fe08e,#2fae62)}.fbEn>i{background:linear-gradient(#6fd2ff,#2f8ee0)}.fbSt>i{background:linear-gradient(#ffd84a,#e0a020)}.fbBar.flash{animation:fbFl .35s}@keyframes fbFl{50%{box-shadow:0 0 10px 3px #ff5a5a}}'
+        + '.fbHp>i{background:linear-gradient(#5fe08e,#2fae62)}.fbEn>i{background:linear-gradient(#6fd2ff,#2f8ee0)}.fbSt>i{background:linear-gradient(#ffd84a,#e0a020)}.fbUl>i{background:linear-gradient(#ff9ad8,#c040a0)}.fbBar.ready{box-shadow:0 0 8px 2px #ff9ad8}.fbBar.flash{animation:fbFl .35s}@keyframes fbFl{50%{box-shadow:0 0 10px 3px #ff5a5a}}'
         + '.fbQuiz{position:absolute;left:50%;transform:translateX(-50%);bottom:8px;width:min(560px,calc(100% - 300px));min-width:280px;max-width:96%;background:rgba(20,24,36,.88);border:2px solid #2b3550;border-radius:12px;padding:8px 10px;z-index:31;pointer-events:auto;color:#fff;box-sizing:border-box}'
         + '.fbQ{font-size:1rem;font-weight:700;text-align:center;margin-bottom:6px;min-height:1.3em}.fbC{display:grid;grid-template-columns:1fr 1fr;gap:6px}.fbC button{padding:7px 4px;font-size:.88rem;border-radius:8px;border:2px solid #3a4870;background:#1c2540;color:#fff;cursor:pointer;touch-action:manipulation}.fbC button.ok{background:#1e7a45;border-color:#4be08a}.fbC button.ng{background:#8a2b2b;border-color:#ff7a7a}'
         + '.fbKeys{font-size:10px;opacity:.55;text-align:center;margin-top:4px}'
@@ -536,15 +649,19 @@
         const st = document.createElement('style'); st.textContent = HUD_CSS; document.head.appendChild(st);
         const mk = (id, css, html, cls) => { const d = document.createElement('div'); d.id = id; if (cls) d.className = cls; if (css) d.style.cssText = css; if (html) d.innerHTML = html; parent.appendChild(d); hudEls[id] = d; return d; };
         const base = 'position:absolute;pointer-events:none;z-index:30;font-family:inherit;';
-        const top = mk('fbTop', '', '<div class="fbInfo" data-info></div><div class="fbBar fbHp"><i></i><b data-hp></b></div><div class="fbBar fbEn" data-en><i></i><b data-entxt></b></div><div class="fbBar fbSt"><i style="width:0%"></i><b data-st></b></div>', 'fbTop');
+        const top = mk('fbTop', '', '<div class="fbInfo" data-info></div><div class="fbBar fbHp"><i></i><b data-hp></b></div><div class="fbBar fbEn" data-en><i></i><b data-entxt></b></div><div class="fbBar fbSt"><i style="width:0%"></i><b data-st></b></div><div class="fbBar fbUl"><i style="width:0%"></i><b data-ul></b></div>', 'fbTop');
         hudEls.fbEn = top.querySelector('[data-en]');
+        const bars = top.querySelectorAll('.fbBar');
+        S.hx = { info: top.querySelector('[data-info]'), hp: top.querySelector('[data-hp]'), hpb: bars[0].firstChild, en: top.querySelector('[data-entxt]'), enb: bars[1].firstChild, st: top.querySelector('[data-st]'), stb: bars[2].firstChild, ul: top.querySelector('[data-ul]'), ulb: bars[3].firstChild, ulr: bars[3] };
+        mk('fbPrompt', base + 'left:50%;transform:translateX(-50%);bottom:152px;max-width:70%;text-align:center;color:#fff;background:rgba(10,14,30,.8);border:1px solid #ffd84a;border-radius:8px;padding:5px 12px;font-size:13px;display:none;');
+        { const mb = document.createElement('button'); mb.type = 'button'; mb.textContent = '🌳 熟練（K）'; mb.style.cssText = 'position:absolute;right:8px;top:8px;z-index:31;pointer-events:auto;padding:6px 10px;border-radius:16px;border:2px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:12px;cursor:pointer'; mb.addEventListener('click', () => { if (window.SBMastery) SBMastery.openPanel(); }); parent.appendChild(mb); hudEls.fbMast = mb; }
         mk('fieldToast', base + 'top:8px;left:50%;transform:translateX(-50%);max-width:60%;text-align:center;color:#fff;background:rgba(10,14,30,.78);border:1px solid #7a8cff;border-radius:8px;padding:6px 12px;font-size:13px;display:none;');
-        mk('fieldFeed', base + 'top:44px;left:50%;transform:translateX(-50%);width:60%;max-width:420px;text-align:center;font-size:12px;color:#ffd84a;text-shadow:0 0 3px #000;');
-        mk('fieldQuest', base + 'left:8px;top:196px;max-width:190px;color:#fff;font-size:12px;line-height:1.45;background:rgba(10,14,30,.72);border:1px solid #556;border-radius:8px;padding:6px 9px;display:none;');
+        mk('fieldFeed', base + 'white-space:pre-line;top:44px;left:50%;transform:translateX(-50%);width:60%;max-width:420px;text-align:center;font-size:12px;color:#ffd84a;text-shadow:0 0 3px #000;');
+        mk('fieldQuest', base + 'left:8px;top:218px;max-width:190px;color:#fff;font-size:12px;line-height:1.45;background:rgba(10,14,30,.72);border:1px solid #556;border-radius:8px;padding:6px 9px;display:none;');
         mk('fieldDead', base + 'inset:0;background:rgba(80,0,0,.55);color:#fff;align-items:center;justify-content:center;font-size:22px;font-weight:bold;text-align:center;display:none;', '<div>💀 倒れた…<br><span style="font-size:13px;font-weight:normal">町で復活します</span></div>');
-        const mm = document.createElement('canvas'); mm.id = 'fieldMini'; mm.width = 132; mm.height = 92; mm.style.cssText = base + 'left:8px;top:96px;border:1px solid #556;border-radius:6px;background:#05070a;opacity:.92;'; parent.appendChild(mm); hudEls.fieldMini = mm;
+        const mm = document.createElement('canvas'); mm.id = 'fieldMini'; mm.width = 132; mm.height = 92; mm.style.cssText = base + 'left:8px;top:116px;border:1px solid #556;border-radius:6px;background:#05070a;opacity:.92;'; parent.appendChild(mm); hudEls.fieldMini = mm;
         // 問題パネル（画面の下の真ん中）
-        const qz = mk('fbQuiz', '', '<div class="fbQ" id="fbQ"></div><div class="fbC" id="fbC"></div><div class="fbKeys">WASD 移動 ／ Space・左クリック 攻撃 ／ Z X C V スキル ／ 1〜4 回答 ／ Tab 問題の表示 ／ G エイム切替</div>', 'fbQuiz');
+        const qz = mk('fbQuiz', '', '<div class="fbQ" id="fbQ"></div><div class="fbC" id="fbC"></div><div class="fbKeys">WASD 移動 ／ Space・左クリック 攻撃 ／ Shift・右クリック ダッシュ ／ B ガード ／ R 必殺技 ／ Z X C V スキル ／ 1〜4 回答 ／ Tab 問題 ／ G エイム</div>', 'fbQuiz');
         hudEls.fbQuiz = qz; hudEls.fbQ = qz.querySelector('#fbQ'); hudEls.fbC = qz.querySelector('#fbC');
         if (isTouch()) { const k = qz.querySelector('.fbKeys'); if (k) k.style.display = 'none'; }
         // 攻撃ボタン（タッチ操作のときだけ）
@@ -552,6 +669,12 @@
         const down = (e) => { e.preventDefault(); S.attackHeld = true; if (S.local) attack(S.local); }, up = () => { S.attackHeld = false; };
         btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up); btn.addEventListener('pointerleave', up); btn.addEventListener('pointercancel', up);
         parent.appendChild(btn); hudEls.fieldAtk = btn;
+        if (isTouch()) {      // タッチ操作：ダッシュ・ガード（押している間）・必殺技のボタン
+            const mkb = (txt, css, dn, upf) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = 'position:absolute;width:54px;height:54px;border-radius:50%;border:3px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:22px;z-index:31;touch-action:none;user-select:none;-webkit-user-select:none;' + css; b.addEventListener('pointerdown', (e) => { e.preventDefault(); dn(); }); if (upf) { b.addEventListener('pointerup', upf); b.addEventListener('pointerleave', upf); b.addEventListener('pointercancel', upf); } parent.appendChild(b); hudEls['fbT' + txt] = b; };
+            mkb('💨', 'right:92px;bottom:96px;', () => { if (S.local) dash(S.local); });
+            mkb('🛡', 'right:16px;bottom:160px;', () => guard(true), () => guard(false));
+            mkb('💥', 'right:92px;bottom:160px;background:rgba(160,50,120,.88);', () => { if (S.local) ultimate(S.local); });
+        }
         // スキルボタン（装備スキル最大4つ。キーは Z X C V）
         const grid = document.createElement('div'); grid.id = 'fieldSkills'; grid.className = 'fbSk'; parent.appendChild(grid); hudEls.fieldSkills = grid;
         ['Z', 'X', 'C', 'V'].forEach((kk, i) => {
@@ -565,29 +688,39 @@
     function setText(el, v, key) { if (el && el[key] !== v) el[key] = v; }
     function refreshHud(local, remotes) {
         S.local = local;
-        const p = S.getPlayer && S.getPlayer();
-        if (p && typeof getBattleStats === 'function') { try { const st = getBattleStats(p); if (st && st.maxHp) S.maxHp = st.maxHp; } catch (e) { /* 取れなければ前回の値 */ } }
-        const top = hudEls.fbTop;
-        if (top) {
-            setText(top.querySelector('[data-info]'), (isSafe(local.x, local.y) ? '🏠 ' + ZONES[0].name : '📍 ' + zoneLabel(local.x, local.y)) + (p && p.level ? '　Lv.' + p.level : '') + (autoAim() ? '' : '　🖱エイム'), 'textContent');
-            const bars = top.querySelectorAll('.fbBar'), hp = Math.round(S.hp * 100), hw = hp + '%', hb = bars[0].firstChild;
-            if (hb.style.width !== hw) { hb.style.width = hw; hb.style.background = hp > 30 ? '' : 'linear-gradient(#ff8a8a,#d63a3a)'; }
-            setText(top.querySelector('[data-hp]'), 'HP ' + Math.ceil(S.hp * S.maxHp) + ' / ' + Math.round(S.maxHp), 'textContent');
-            const ew = Math.round(S.energy / S.emax * 100) + '%', eb = bars[1].firstChild; if (eb.style.width !== ew) eb.style.width = ew;
-            setText(top.querySelector('[data-entxt]'), 'ENERGY ' + Math.floor(S.energy) + ' / ' + S.emax, 'textContent');
-            const sw = Math.min(100, Q.streak * 10) + '%', sb = bars[2].firstChild; if (sb.style.width !== sw) sb.style.width = sw;
-            setText(top.querySelector('[data-st]'), '連続正解 ' + Q.streak, 'textContent');
+        const nowH = Date.now(); let p = S.hudPlayer;
+        if (!p || nowH - (S.hudAt || 0) > 500) {      // プレイヤー情報と最大HPの計算は、毎フレームではなく0.5秒ごと
+            S.hudAt = nowH; p = S.hudPlayer = S.getPlayer && S.getPlayer();
+            if (p && typeof getBattleStats === 'function') { try { const st = getBattleStats(p); if (st && st.maxHp) S.maxHp = st.maxHp; } catch (e) { /* 取れなければ前回の値 */ } }
+        }
+        const X = S.hx;
+        if (X) {
+            setText(X.info, (isSafe(local.x, local.y) ? '🏠 ' + ZONES[0].name : '📍 ' + zoneLabel(local.x, local.y)) + (p ? '　' + (typeof levelLabel === 'function' ? levelLabel(p) : 'Lv.' + (p.level || 1)) : '') + (autoAim() ? '' : '　🖱エイム'), 'textContent');
+            const hp = Math.round(S.hp * 100), hw = hp + '%';
+            if (X.hpb.style.width !== hw) { X.hpb.style.width = hw; X.hpb.style.background = hp > 30 ? '' : 'linear-gradient(#ff8a8a,#d63a3a)'; }
+            setText(X.hp, 'HP ' + Math.ceil(S.hp * S.maxHp) + ' / ' + Math.round(S.maxHp), 'textContent');
+            const ew = Math.round(S.energy / S.emax * 100) + '%'; if (X.enb.style.width !== ew) X.enb.style.width = ew;
+            setText(X.en, 'ENERGY ' + Math.floor(S.energy) + ' / ' + S.emax, 'textContent');
+            const sw = Math.min(100, Q.streak * 10) + '%'; if (X.stb.style.width !== sw) X.stb.style.width = sw;
+            setText(X.st, '連続正解 ' + Q.streak, 'textContent');
+            const uw = Math.min(100, Math.floor(S.ult)) + '%'; if (X.ulb.style.width !== uw) X.ulb.style.width = uw;
+            setText(X.ul, S.ult >= 100 ? 'R：必殺技 OK！' : '必殺技 ' + Math.floor(S.ult) + '%', 'textContent'); const rd = S.ult >= 100; if (S.ulReady !== rd) { S.ulReady = rd; X.ulr.classList.toggle('ready', rd); }
         }
         const sg = hudEls.fieldSkills;
         if (sg) {
             const key = S.sk.map(x => x ? x.id + x.form : '-').join('|');
             if (key !== S.skKey) { S.skKey = key; for (let i = 0; i < 4; i++) { const b = sg.children[i], x = S.sk[i]; b.style.display = x ? 'block' : 'none'; if (x) { b.querySelector('[data-ic]').textContent = (window.ActionSkills && ActionSkills.FORMS[x.form] && ActionSkills.FORMS[x.form].icon) || '✨'; b.querySelector('[data-nm]').textContent = x.name || ''; const c = S.skComp[i]; b.querySelector('[data-co]').textContent = c ? '⚡' + c.cost : ''; b.title = x.name || ''; } } }
             const nowT = Date.now();
-            for (let i = 0; i < 4; i++) { if (!S.sk[i]) continue; const b = sg.children[i], rem = Math.max(0, S.cd[i] - nowT), pc = Math.round(Math.min(1, rem / (S.cdTotal[i] || 1000)) * 20) * 5, el = b.querySelector('[data-cd]'), hh = pc + '%'; if (el.style.height !== hh) el.style.height = hh; const c = S.skComp[i], sh = !!(c && S.energy < c.cost); if (b.classList.contains('short') !== sh) b.classList.toggle('short', sh); }
+            for (let i = 0; i < 4; i++) { if (!S.sk[i]) continue; const b = sg.children[i], rem = Math.max(0, S.cd[i] - nowT), pc = Math.round(Math.min(1, rem / (S.cdTotal[i] || 1000)) * 20) * 5, el = b._cd || (b._cd = b.querySelector('[data-cd]')), hh = pc + '%'; if (el.style.height !== hh) el.style.height = hh; const c = S.skComp[i], sh = !!(c && S.energy < c.cost); if (b.classList.contains('short') !== sh) b.classList.toggle('short', sh); }
+        }
+        if (nowH - (S.promptAt || 0) > 180) {      // 近くの入口・採取ポイント・町の施設の案内
+            S.promptAt = nowH; let txt = '';
+            const gt = gateNear(local, 170), nd = window.SBCraft ? SBCraft.promptFor(local) : null, ob = townObjNear(local, 150), sn = stallNear(local, 120);
+            if (gt) txt = '🚪 ' + (isTouch() ? 'タップ' : 'E') + '：「' + gt.d.name + '」に入る'; else if (sn) txt = '🏪 ' + (isTouch() ? 'タップ' : 'E') + '：「' + sn.t + '」を見る（市場）'; else if (ob) txt = (isTouch() ? 'タップ' : 'E') + '：' + OBJ_LABEL[ob.k] + (ob.k === 'stall' ? (stalls.has(myId()) ? '（露店を閉じる）' : '（露店を開く）') : (ob.k === 'home' ? '（ここを復活・ログインの場所にする）' : '')); else if (nd) txt = nd.text;
+            const pe = hudEls.fbPrompt; if (pe) { if (txt) { if (pe.textContent !== txt) pe.textContent = txt; if (pe.style.display !== 'block') pe.style.display = 'block'; } else if (pe.style.display !== 'none') pe.style.display = 'none'; }
         }
         const t = hudEls.fieldToast; if (t) { const on = S.toast && S.toast.until > Date.now(); if (on) { setText(t, S.toast.text, 'textContent'); if (t.style.display !== 'block') t.style.display = 'block'; } else if (t.style.display !== 'none') t.style.display = 'none'; }
         const fd = hudEls.fieldFeed; if (fd) setText(fd, S.feed.map(f => f.text).join('\n'), 'innerText');
-        if (hudEls.fieldFeed) hudEls.fieldFeed.style.whiteSpace = 'pre-line';
         const q = S.quest, qe = hudEls.fieldQuest;
         if (qe) {
             let html = '';
@@ -651,7 +784,7 @@
     window.SBField = {
         layout: L, zones: ZONES, zoneAt: zoneAt, zoneLabel: zoneLabel, collides: collides, recLevel: recLevel,
         bind: bind, onJoin: onJoin, setActive: setActive, ensureHud: ensureHud,
-        update: update, collect: collect, enterGate: () => { const g = gateNear(S.local, 170); return g ? enterDungeon(g) : false; }, groundFx: groundFx, drawTop: drawTop, key: key, mouse: mouse, isSafe: isSafe, isTouch: isTouch,
+        update: update, collect: collect, homeSpawn: homeSpawn, townInteract: townInteract, toast: toast, say: (x, y, t, c) => addText(x, y, t, c, 1.1), guard: guard, dash: dash, ultimate: ultimate, enterGate: () => { const g = gateNear(S.local, 170); return g ? enterDungeon(g) : false; }, groundFx: groundFx, drawTop: drawTop, key: key, mouse: mouse, isSafe: isSafe, isTouch: isTouch,
         attack: attack, cast: cast, tap: tap, speedMul: () => (S.buf.haste > Date.now() ? 1.3 : 1), setHeld: (v) => { S.attackHeld = !!v; }, talkVillageHead: talkVillageHead,
         shakeAmount: () => S.shake > 0 ? 3 : 0,
         _state: S

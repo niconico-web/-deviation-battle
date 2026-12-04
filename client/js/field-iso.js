@@ -11,7 +11,7 @@
     'use strict';
     const C = Math.SQRT1_2, ZS = 0.55, TILE = 48, CH = 16;      // 斜めの係数／高さの見た目の倍率／格子の大きさ／チャンク（格子16×16）
     const ISO = { C: C, ZS: ZS, TILE: TILE, sx: 0, sy: 0, camX: 0, camY: 0, camZ: 0, vw: 800, vh: 500, ready: false };
-    let L = null, Z = [], SAFE = null;
+    let L = null, Z = [], SAFE = null, SAFES = [];
 
     // 地域ごとの地形：amp=起伏の大きさ(px)、base=低いところの色、hi=高いところの色、dune=砂丘、vall=谷の深さ、props=飾りの種類と多さ
     const ZP = [
@@ -73,7 +73,7 @@
         if (vall > 0) h -= vall * 0.75 * (1 - sstep(vn / 0.12)) * (0.6 + 0.4 * sstep(n * 1.6));
         // 平らにする：町の安全地帯・ダンジョン・ボスの巣のまわり（建物や壁が斜めにならないように）
         let flat = 0;
-        if (SAFE) { const dx = Math.max(SAFE.x - x, 0, x - (SAFE.x + SAFE.w)), dy = Math.max(SAFE.y - y, 0, y - (SAFE.y + SAFE.h)); flat = Math.max(flat, 1 - sstep(Math.hypot(dx, dy) / 700)); }
+        for (let k = 0; k < SAFES.length; k++) { const S2 = SAFES[k], dx = Math.max(S2.x - x, 0, x - (S2.x + S2.w)), dy = Math.max(S2.y - y, 0, y - (S2.y + S2.h)); flat = Math.max(flat, 1 - sstep(Math.hypot(dx, dy) / 700)); }      // 町のまわりは平ら
         { const cx0 = Math.floor(x / L.CELL_W) * L.CELL_W, cy0 = Math.floor(y / L.CELL_H) * L.CELL_H, d = L.DUN, lx = x - cx0, ly = y - cy0;
           const ddx = Math.max(d.x - lx, 0, lx - (d.x + d.w)), ddy = Math.max(d.y - ly, 0, ly - (d.y + d.h)); flat = Math.max(flat, 1 - sstep(Math.hypot(ddx, ddy) / 520));
           flat = Math.max(flat, 1 - sstep(Math.hypot(lx - L.LAIR.x, ly - L.LAIR.y) / 560)); flat = Math.max(flat, 1 - sstep(Math.hypot(lx - (d.x - 300), ly - (d.y + d.h / 2)) / 260)); }      // ダンジョン入口のまわりも平ら
@@ -147,54 +147,81 @@
     }
 
     // ---------- 地面を描く ----------
-    const MAXV = 120 * 120; let vsx = new Float32Array(MAXV), vsy = new Float32Array(MAXV);
-    function drawGround(ctx, props) {
-        if (!L) return;
-        // 見えている範囲（画面の四隅の世界座標）を、高さの余白つきで囲む
-        const m = 420, pts = [[-60, -m * 0.4], [ISO.vw + 60, -m * 0.4], [-60, ISO.vh + m], [ISO.vw + 60, ISO.vh + m]];
-        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-        for (let k = 0; k < 4; k++) { const w = unprojFlat(pts[k][0], pts[k][1]); if (w.x < x0) x0 = w.x; if (w.x > x1) x1 = w.x; if (w.y < y0) y0 = w.y; if (w.y > y1) y1 = w.y; }
-        const i0 = Math.max(0, Math.floor(x0 / TILE) - 1), i1 = Math.min(Math.floor(L.W / TILE) - 1, Math.ceil(x1 / TILE) + 1), j0 = Math.max(0, Math.floor(y0 / TILE) - 1), j1 = Math.min(Math.floor(L.H / TILE) - 1, Math.ceil(y1 / TILE) + 1);
-        const nI = i1 - i0 + 2, nJ = j1 - j0 + 2; if (nI * nJ > MAXV) return;
-        // 頂点を画面に変換（1回だけ）
-        const k0 = ISO.vw / 2, k1 = ISO.vh / 2;
-        for (let j = 0; j < nJ; j++) for (let i = 0; i < nI; i++) {
-            const wx = (i0 + i) * TILE - ISO.camX, wy = (j0 + j) * TILE - ISO.camY, z = vh(i0 + i, j0 + j), idx = j * nI + i;
-            vsx[idx] = k0 + (wx - wy) * C; vsy[idx] = k1 + (wx + wy) * C * 0.5 - (z - ISO.camZ) * ZS;
+    //  地形は動かないので、8×8格子ごとに「画面に斜めに出したときの絵」を一度だけ作って（オフスクリーンのcanvas）、毎フレームはそれを貼るだけにする。
+    //  斜め投影は平行移動しても形が変わらないので、カメラが動いても作り直しは要らない。見えなくなった塊は古い順に捨てる。
+    const RC = 8, RPX = RC * TILE;
+    const rchunks = new Map(); let rtick = 0;
+    function buildRChunk(rx, ry) {
+        const n = RC + 1, gx0 = rx * RC, gy0 = ry * RC, xs = new Float32Array(n * n), ys = new Float32Array(n * n);
+        let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+            const wx = i * TILE, wy = j * TILE, z = vh(gx0 + i, gy0 + j), k = j * n + i;
+            xs[k] = (wx - wy) * C; ys[k] = (wx + wy) * C * 0.5 - z * ZS;
+            if (xs[k] < minx) minx = xs[k]; if (xs[k] > maxx) maxx = xs[k]; if (ys[k] < miny) miny = ys[k]; if (ys[k] > maxy) maxy = ys[k];
         }
-        ctx.save(); ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, ISO.vw, ISO.vh);
-        const W = ISO.vw, H = ISO.vh, pad = 70;
-        // 奥(i+j が小さい)から手前へ。斜めの列ごとに塗る
-        for (let d = 0; d <= (i1 - i0) + (j1 - j0); d++) {
-            const iA = Math.max(0, d - (j1 - j0)), iB = Math.min(i1 - i0, d);
-            for (let i = iA; i <= iB; i++) {
-                const j = d - i, a = j * nI + i, b = a + 1, c = a + nI, e = c + 1;
-                const ya = vsy[a], yb = vsy[b], yc = vsy[c], ye = vsy[e], xa = vsx[a], xb = vsx[b], xc = vsx[c], xe = vsx[e];
-                const top = Math.min(ya, yb, yc, ye), bot = Math.max(ya, yb, yc, ye); if (bot < -pad || top > H + pad) continue;
-                const left = Math.min(xa, xb, xc, xe), right = Math.max(xa, xb, xc, xe); if (right < -pad || left > W + pad) continue;
-                const gi = i0 + i, gj = j0 + j;
+        const ox = Math.floor(minx) - 2, oy = Math.floor(miny) - 2, w = Math.ceil(maxx) - ox + 3, h = Math.ceil(maxy) - oy + 3;
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.lineWidth = 1.5; g.lineJoin = 'round';
+        for (let d = 0; d <= (RC - 1) * 2; d++) {
+            for (let i = Math.max(0, d - (RC - 1)); i <= Math.min(RC - 1, d); i++) {
+                const j = d - i, a = j * n + i, b = a + 1, c = a + n, e = c + 1, gi = gx0 + i, gj = gy0 + j;
                 const hA = vh(gi, gj), hB = vh(gi + 1, gj), hC = vh(gi, gj + 1), hE = vh(gi + 1, gj + 1);
                 const dzdx = ((hB + hE) - (hA + hC)) / (2 * TILE), dzdy = ((hC + hE) - (hA + hB)) / (2 * TILE);
                 let sh = 1 + 0.62 * dzdx - 0.16 * Math.abs(dzdy); sh = sh < 0.55 ? 0.55 : (sh > 1.38 ? 1.38 : sh);      // 左上から光が当たる：-x向きの面が明るい
                 const r = (vcol(gi, gj, 0) + vcol(gi + 1, gj, 0) + vcol(gi, gj + 1, 0) + vcol(gi + 1, gj + 1, 0)) * 0.25 * sh,
-                      g = (vcol(gi, gj, 1) + vcol(gi + 1, gj, 1) + vcol(gi, gj + 1, 1) + vcol(gi + 1, gj + 1, 1)) * 0.25 * sh,
+                      gg = (vcol(gi, gj, 1) + vcol(gi + 1, gj, 1) + vcol(gi, gj + 1, 1) + vcol(gi + 1, gj + 1, 1)) * 0.25 * sh,
                       bl = (vcol(gi, gj, 2) + vcol(gi + 1, gj, 2) + vcol(gi, gj + 1, 2) + vcol(gi + 1, gj + 1, 2)) * 0.25 * sh;
-                const col = 'rgb(' + (r > 255 ? 255 : r | 0) + ',' + (g > 255 ? 255 : g | 0) + ',' + (bl > 255 ? 255 : bl | 0) + ')';
-                ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 1;
-                ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, yb); ctx.lineTo(xe, ye); ctx.lineTo(xc, yc); ctx.closePath(); ctx.fill(); ctx.stroke();
-                if (props) addProps(props, gi, gj, hA, hE);
+                const col = 'rgb(' + (r > 255 ? 255 : r | 0) + ',' + (gg > 255 ? 255 : gg | 0) + ',' + (bl > 255 ? 255 : bl | 0) + ')';
+                g.fillStyle = col; g.strokeStyle = col;      // 隣の塊との継ぎ目が出ないよう、縁を少し太らせる
+                g.beginPath(); g.moveTo(xs[a] - ox, ys[a] - oy); g.lineTo(xs[b] - ox, ys[b] - oy); g.lineTo(xs[e] - ox, ys[e] - oy); g.lineTo(xs[c] - ox, ys[c] - oy); g.closePath(); g.fill(); g.stroke();
+            }
+        }
+        // 飾り：この塊の中だけ（一度だけ決める）
+        const props = []; for (let j = 0; j < RC; j++) for (let i = 0; i < RC; i++) addProps(props, gx0 + i, gy0 + j);
+        return { cv: cv, ox: ox, oy: oy, w: w, h: h, props: props, used: 0 };
+    }
+    function getRChunk(rx, ry) {
+        const key = ry * 8192 + rx; let c = rchunks.get(key);
+        if (!c) {
+            if (rchunks.size >= 48) { let oldK = null, oldU = 1e18; rchunks.forEach((v, k) => { if (v.used < oldU) { oldU = v.used; oldK = k; } }); if (oldK != null) rchunks.delete(oldK); }
+            c = buildRChunk(rx, ry); rchunks.set(key, c);
+        }
+        c.used = ++rtick; return c;
+    }
+    function drawGround(ctx, props) {
+        if (!L) return;
+        const m = 420, pts = [[-60, -m * 0.4], [ISO.vw + 60, -m * 0.4], [-60, ISO.vh + m], [ISO.vw + 60, ISO.vh + m]];
+        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+        for (let k = 0; k < 4; k++) { const w = unprojFlat(pts[k][0], pts[k][1]); if (w.x < x0) x0 = w.x; if (w.x > x1) x1 = w.x; if (w.y < y0) y0 = w.y; if (w.y > y1) y1 = w.y; }
+        const maxR = Math.ceil(L.W / RPX) - 1, maxRy = Math.ceil(L.H / RPX) - 1;
+        const r0x = Math.max(0, Math.floor(x0 / RPX)), r1x = Math.min(maxR, Math.floor(x1 / RPX)), r0y = Math.max(0, Math.floor(y0 / RPX)), r1y = Math.min(maxRy, Math.floor(y1 / RPX));
+        ctx.save(); ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, ISO.vw, ISO.vh);
+        const W = ISO.vw, H = ISO.vh, hw = ISO.vw / 2, hh = ISO.vh / 2;
+        let built = 0;
+        for (let d = r0x + r0y; d <= r1x + r1y; d++) {      // 奥の塊から手前へ
+            for (let rx = Math.max(r0x, d - r1y); rx <= Math.min(r1x, d - r0y); rx++) {
+                const ry = d - rx, key = ry * 8192 + rx;
+                if (!rchunks.has(key)) {      // 作る前に、画面に入りそうかを大まかに調べる（高さの余白つき）。入らない塊は作らない
+                    const cox = rx * RPX - ISO.camX, coy = ry * RPX - ISO.camY, csx = hw + (cox - coy) * C, csy = hh + (cox + coy) * C * 0.5 + ISO.camZ * ZS;
+                    if (csx - RPX * C > W + 30 || csx + RPX * C < -30 || csy - 460 > H || csy + RPX * C + 460 < 0) continue;
+                }
+                if (!rchunks.has(key)) { if (built >= 2 && rchunks.size > 24) { continue; } built++; }      // 新しい塊は1フレームに2つまで作る（画面がカクッと止まらないように。足りない分は次のフレームで）
+                const ch = getRChunk(rx, ry), ox = rx * RPX - ISO.camX, oy = ry * RPX - ISO.camY;
+                const sx = Math.round(hw + (ox - oy) * C + ch.ox), sy = Math.round(hh + (ox + oy) * C * 0.5 + ISO.camZ * ZS + ch.oy);
+                if (sx > W || sx + ch.w < 0 || sy > H || sy + ch.h < 0) continue;
+                ctx.drawImage(ch.cv, sx, sy);
+                if (props) for (let i = 0; i < ch.props.length; i++) props.push(ch.props[i]);
             }
         }
         ctx.restore();
     }
-    function unprojFlat(sx, sy) { const a = (sx - ISO.vw / 2) / C, b = (sy - ISO.vh / 2 + 0 * ZS) / (C * 0.5); return { x: ISO.camX + (a + b) / 2, y: ISO.camY + (b - a) / 2 }; }
+    function unprojFlat(sx, sy) { const a = (sx - ISO.vw / 2) / C, b = (sy - ISO.vh / 2) / (C * 0.5); return { x: ISO.camX + (a + b) / 2, y: ISO.camY + (b - a) / 2 }; }
 
     // ---------- 飾り（木・岩・サボテン…）：格子ごとの乱数で決まる。キャラと同じく、奥から手前の順に描く ----------
     const BLOCK = 130;
     function addProps(list, gi, gj) {
         const hsh = hash2(gi * 7 + 3, gj * 13 + 5); if (hsh > 0.3) return;
         const x = (gi + hash2(gi, gj + 77)) * TILE, y = (gj + hash2(gi + 91, gj)) * TILE;
-        if (SAFE && x > SAFE.x - 60 && x < SAFE.x + SAFE.w + 60 && y > SAFE.y - 60 && y < SAFE.y + SAFE.h + 60) return;
+        for (let k = 0; k < SAFES.length; k++) { const S2 = SAFES[k]; if (x > S2.x - 60 && x < S2.x + S2.w + 60 && y > S2.y - 60 && y < S2.y + S2.h + 60) return; }
         const cx0 = Math.floor(x / L.CELL_W) * L.CELL_W, cy0 = Math.floor(y / L.CELL_H) * L.CELL_H, lx = x - cx0, ly = y - cy0, d = L.DUN;
         if (lx > d.x - 140 && lx < d.x + d.w + 140 && ly > d.y - 140 && ly < d.y + d.h + 140) return;
         if (Math.hypot(lx - L.LAIR.x, ly - L.LAIR.y) < 240) return;
@@ -233,7 +260,7 @@
         void a0;
     }
 
-    function init(layout, zones, safe) { L = layout; Z = zones; SAFE = safe || null; ISO.ready = true; cache.clear(); }
+    function init(layout, zones, safe) { L = layout; Z = zones; SAFES = Array.isArray(safe) ? safe : (safe ? [safe] : []); SAFE = SAFES[0] || null; ISO.ready = true; cache.clear(); rchunks.clear(); }
 
     window.SBIso = Object.assign(ISO, { init: init, begin: begin, proj: proj, unproj: unproj, zAt: zAt, screenDirToWorld: screenDirToWorld, worldAngleToScreen: worldAngleToScreen, groundBegin: groundBegin, groundEnd: groundEnd, slopeSpeed: slopeSpeed, drawGround: drawGround, drawProp: drawProp, box: box, sample: sample });
 })();

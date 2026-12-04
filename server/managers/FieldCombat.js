@@ -32,6 +32,7 @@ const DEFAULT_ATTACK = { label: '攻撃', kind: 'cone', range: 56, arc: 1.4, mul
     } catch (e) { console.warn('[FieldCombat] スキルの定義を読めませんでした（スキルは無効）:', e.message); }
 })();
 
+const DEX_WEAPONS = ['katana', 'dual_swords', 'pistol', 'bow'];      // 「技量」を参照する武器
 const SKILL_DMG_RATIO = 0.45;       // action-skills.js と同じ（スキルは火力ではなく効果が持ち味）
 const ENERGY_REGEN = 0;             // 1秒あたりの自然回復。lesson.html と同じで、エネルギーは「問題に正解する」ことでたまる（FieldManager.quizAnswer）
 const ATK_ENERGY_PER_SEC = 4, START_ENERGY = 40;      // 通常攻撃は、クールタイム×4 のエネルギーを使う（lesson.html と同じ）
@@ -62,6 +63,8 @@ function sanitizeBuild(b, defaultT) {
     if (typeof b.w === 'string' && WEAPONS[b.w]) out.w = b.w;
     const T = Number(b.T); if (isFinite(T) && T > 0) out.T = Math.min(5e6, Math.round(T));
     const sp = Number(b.sp); if (isFinite(sp) && sp > 0) out.sp = Math.min(out.T, Math.round(sp));
+    const cl = (v, lo, hi, d) => { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d; };
+    out.dx = cl(b.dx, 0, 1e6, 50); out.rar = cl(b.rar, 0, 5, 0); out.ml = cl(b.ml, 0, 20, 0); out.sl = cl(b.sl, 0, 20, 0);      // 技量・武器のレア度・武器系統の熟練・勉強の熟練
     if (AS && Array.isArray(b.sk)) {
         for (let i = 0; i < 4; i++) {
             const s = b.sk[i]; if (!s || typeof s !== 'object') continue;
@@ -88,8 +91,15 @@ function create(api) {
     const weaponOf = (p) => WEAPONS[p.build && p.build.w] || DEFAULT_ATTACK;
 
     // 基準の1発ぶん（％）。敵の HITS_TO_KILL から決まる。強さ係数 × 向き・バフなど
-    function dmgOf(m, p, mult, crit) {
-        const unit = 100 / m.hk, pf = api.pf(p, m.zone), emp = (p.buf && p.buf.emp > api.now()) ? 1.15 : 1;
+    // 武器の補正：「技量」を参照する武器（刀・双剣・銃・弓）は技量が威力に効く（1ポイントで他の2.5倍）。熟練は+1.5%/Lv。熟練が足りない武器（レア度が高すぎる）は半分
+    function weaponMul(p) {
+        const b = p.build || {}, dexW = DEX_WEAPONS.indexOf(b.w) >= 0; let k = 1 + 0.015 * (b.ml | 0);
+        if (dexW && b.T > 0) k *= Math.max(0.6, Math.min(8, (b.T + ((b.dx == null ? 50 : b.dx) - 50) * 2.5) / b.T));
+        const need = b.rar >= 5 ? 19 : [0, 3, 7, 11, 15][b.rar | 0] || 0; if ((b.ml | 0) < need) k *= 0.5;
+        return k;
+    }
+    function dmgOf(m, p, mult, crit, isSkill) {
+        const unit = 100 / m.hk, pf = api.pf(p, m.zone) * (isSkill ? 1 : weaponMul(p)), emp = (p.buf && p.buf.emp > api.now()) ? 1.15 : 1;
         return Math.max(0.15, Math.min(100, unit * mult * pf * emp * (0.9 + Math.random() * 0.2) * (crit ? 1.8 : 1) * (m.shatter > api.now() ? 1.15 : 1)));
     }
     function pushBack(m, p, px) {      // 押し返す／引き寄せる（巣から離れすぎない範囲で）
@@ -168,7 +178,7 @@ function create(api) {
         const crit = Math.random() < 0.1;
         const fx = params.effects || ['damage'];
         let mm = mult * (fx.indexOf('explosion') >= 0 ? 1.2 : 1);
-        const d = api.hit(ch, m, p, dmgOf(m, p, mm * SKILL_DMG_RATIO * skillPower(p.build.sp), crit), crit, q);
+        const d = api.hit(ch, m, p, dmgOf(m, p, mm * SKILL_DMG_RATIO * skillPower(p.build.sp), crit, true), crit, q);
         if (d > 0) {
             applyEffects(ch, m, p, fx, d);
             const dr = fx.indexOf('voidrend') >= 0 ? 2.5 : (fx.indexOf('drain') >= 0 ? 1 : 0);
@@ -241,7 +251,17 @@ function create(api) {
         return { ok: true, e: Math.round(p.energy), max: emax, cd: Math.round(c.cooldown * 1000 * 0.9) };
     }
 
-    return { weaponAttack, castSkill };
+    // 必殺技（R）：ゲージ100で、自分のまわりに大爆発（武器の威力×8）＋HP30%回復＋1.2秒の無敵
+    function ultimate(ch, p, q) {
+        const now = api.now(); if ((p.ult || 0) < 100 || !p.build) return { ok: false };
+        p.ult = 0; p.inv = Math.max(p.inv || 0, now + 1200);
+        const W = WEAPONS[p.build.w] || {}, R = 400;
+        api.fx(ch, p, { k: 'r', a: 0, r: R, w: R * 2, arc: 0, t: 0, ult: 1 });
+        api.nearMobs(ch, p.x, p.y, R).forEach(m => { if (Math.hypot(m.x - p.x, m.y - p.y) <= R + m.sz * 0.5) api.hit(ch, m, p, dmgOf(m, p, (W.mult || 1) * 8, true), true, q); });
+        api.heal(p, 0.3);
+        return { ok: true };
+    }
+    return { weaponAttack, castSkill, ultimate };
 }
 
 module.exports = { create, sanitizeBuild, publicWeapons, energyMaxFor, WEAPONS: () => WEAPONS, hasSkills: () => !!AS };

@@ -1,0 +1,127 @@
+// stat-points.js ― レベルアップで手に入る「ステータスポイント」を、自由にステータスへ振るしくみ
+//
+//  ・勉強では、ステータスは直接上がらない（経験値だけ増える）。レベルが上がるたびにポイントを手に入れて、好きなステータスに振る
+//  ・Lv L → L+1 のポイント ＝ そのレベルに上がるのにかかった経験値（xpToNextLevel(L)）× STAT_POINT_RATE（0.2）
+//        例：Lv1→2 は 10pt、Lv50→51 は 500pt、Lv99→100 は 990pt（Lv100までの合計 49,500pt）
+//  ・Lv100が上限。それ以降は経験値が PLUS_STEP_XP（5000）たまるごとに「+1」（Lv100 +N）。+1ごとに 1,000pt
+//  ・すでに育っているキャラには、あとから遡ってポイントはあげない（今までの勉強で、ステータスはもう上がっているため）。
+//    これから上がるレベルぶんから、ポイントがもらえる
+//  ・ポイントの記録は、プレイヤーごとに別のキー（sbStatPts:<id>）に保存する（buildPlayerが知らない項目を捨ててしまうため）
+(function () {
+    'use strict';
+    const RATE = 0.2, PLUS_POINTS = 1000;
+    const KEYS = ['maxHp', 'atk', 'def', 'speed', 'special'];
+    const LABEL = { maxHp: 'HP', atk: '攻撃', def: '防御', speed: '素早さ', special: '特殊', dex: '技量' };
+    const cache = {};
+
+    const cap = () => (typeof LEVEL_CAP === 'number' ? LEVEL_CAP : 100);
+    const lvCost = (L) => (typeof xpToNextLevel === 'function' ? xpToNextLevel(L) : Math.max(40, L * 50));
+    const pointsForLevel = (L) => Math.max(1, Math.round(lvCost(L) * RATE));
+    const keyOf = (p) => 'sbStatPts:' + (p && p.id ? p.id : 'anon');
+    function load(p) {
+        const k = keyOf(p); if (cache[k]) return cache[k];
+        let r = null; try { r = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { r = null; }
+        return (cache[k] = r);
+    }
+    function save(p, r) { cache[keyOf(p)] = r; try { localStorage.setItem(keyOf(p), JSON.stringify(r)); } catch (e) { /* 保存できなくても、今回の画面では使える */ } }
+    function levelOf(p) { return typeof calcLevel === 'function' ? calcLevel(p.xp || 0) : (p.level || 1); }
+    function plusOf(p) { return typeof calcPlus === 'function' ? calcPlus(p.xp || 0) : 0; }
+
+    // 今のレベル・「+」に対して、まだもらっていないポイントを足す。返り値＝今回もらったポイント
+    function sync(p) {
+        if (!p) return 0;
+        const lv = levelOf(p), plus = plusOf(p); let r = load(p);
+        if (!r) { save(p, { lv: lv, plus: plus, pt: 0, spent: 0 }); return 0; }      // 初めて見たキャラ：今のレベルを起点にする（遡ってはあげない）
+        let gain = 0;
+        for (let L = r.lv; L < lv; L++) gain += pointsForLevel(L);
+        if (plus > r.plus) gain += (plus - r.plus) * PLUS_POINTS;
+        if (lv > r.lv || plus > r.plus || gain) { r.lv = Math.max(r.lv, lv); r.plus = Math.max(r.plus, plus); r.pt += gain; save(p, r); }
+        if (gain > 0) { notify(gain, r.pt); refreshBtn(p); }
+        return gain;
+    }
+    const points = (p) => { const r = p && load(p); return r ? r.pt : 0; };
+    // 技量：武器作成・強化の失敗率、採取で手に入る素材のレア度、「技量」を参照する武器（刀・双剣・銃・弓）の威力に効く。基礎値50。ポイントを振って上げる
+    const dex = (p) => { const r = p && load(p); return 50 + (r && r.dex ? r.dex : 0); };
+
+    // ---------- 振り分け ----------
+    function persist(p) {
+        try { localStorage.setItem('player', JSON.stringify(p)); } catch (e) { /* 保存できなかった */ }
+        try { if (typeof syncPlayerToServer === 'function') syncPlayerToServer(true); } catch (e) { /* サーバー保存に失敗しても続行 */ }
+    }
+    function allocate(p, key, n) {
+        const r = load(p); if (!r || (KEYS.indexOf(key) < 0 && key !== 'dex')) return 0;
+        n = Math.max(0, Math.min(n | 0, r.pt)); if (!n) return 0;
+        if (key === 'dex') { r.dex = (r.dex || 0) + n; r.pt -= n; r.spent = (r.spent || 0) + n; save(p, r); return n; }
+        const cur = typeof getStatsFromPlayer === 'function' ? getStatsFromPlayer(p) : { maxHp: p.maxHp, atk: p.atk, def: p.def, speed: p.speed, special: p.special };
+        KEYS.forEach(k => { if (p[k] == null) p[k] = cur[k] != null ? cur[k] : 0; });
+        p[key] = (Number(p[key]) || 0) + n; if (key === 'maxHp') p.hp = (p.hp != null ? p.hp : p.maxHp - n) + n;
+        r.pt -= n; r.spent = (r.spent || 0) + n; save(p, r); persist(p);
+        return n;
+    }
+
+    // ---------- 画面 ----------
+    function notify(gain, total) {
+        try {
+            const d = document.createElement('div');
+            d.textContent = '🎯 ステータスポイント +' + gain.toLocaleString() + '（残り ' + total.toLocaleString() + '）';
+            d.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);background:rgba(20,26,50,.95);border:2px solid #ffd84a;color:#fff;border-radius:10px;padding:8px 14px;font-size:14px;z-index:99999;pointer-events:none';
+            document.body.appendChild(d); setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 3800);
+        } catch (e) { /* 画面が無い（lesson など）ときは何もしない */ }
+    }
+    function refreshBtn(p) {
+        try {
+            if (!document || !document.body) return;
+            let b = document.getElementById('sbPtBtn'); const n = points(p || (typeof getPlayerData === 'function' ? getPlayerData() : null));
+            if (!n) { if (b) b.style.display = 'none'; return; }
+            if (!b) {
+                b = document.createElement('button'); b.id = 'sbPtBtn'; b.type = 'button';
+                b.style.cssText = 'position:fixed;left:10px;bottom:74px;z-index:9000;background:#ffd84a;color:#222;border:2px solid #fff;border-radius:22px;padding:8px 14px;font-weight:700;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:pointer';
+                b.addEventListener('click', openPanel); document.body.appendChild(b);
+            }
+            b.textContent = '🎯 ステータスポイント ' + n.toLocaleString(); b.style.display = 'block';
+        } catch (e) { /* 画面が無いときは何もしない */ }
+    }
+    function openPanel() {
+        const p = typeof getPlayerData === 'function' ? getPlayerData() : null; if (!p) return;
+        sync(p);
+        let ov = document.getElementById('sbPtPanel'); if (ov) ov.parentNode.removeChild(ov);
+        ov = document.createElement('div'); ov.id = 'sbPtPanel';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99998;display:flex;align-items:center;justify-content:center;font-family:inherit';
+        const box = document.createElement('div');
+        box.style.cssText = 'background:#141a30;border:2px solid #4a5a90;border-radius:14px;padding:16px;width:min(440px,94vw);max-height:90vh;overflow:auto;color:#fff';
+        ov.appendChild(box); document.body.appendChild(ov);
+        const draw = () => {
+            const q = typeof getPlayerData === 'function' ? getPlayerData() : p, r = load(q) || { pt: 0 }, st = typeof getStatsFromPlayer === 'function' ? getStatsFromPlayer(q) : q;
+            box.innerHTML = '<div style="font-size:1.1rem;font-weight:700;margin-bottom:4px">🎯 ステータス振り分け</div>'
+                + '<div style="font-size:.85rem;opacity:.85;margin-bottom:10px">' + (typeof levelLabel === 'function' ? levelLabel(q) : 'Lv.' + levelOf(q)) + '　残りポイント：<b style="color:#ffd84a;font-size:1.1rem">' + r.pt.toLocaleString() + '</b><br>レベルが上がるたびにポイントが手に入ります。振ったあとは元に戻せません。</div><div data-rows></div>'
+                + '<div style="text-align:right;margin-top:10px"><button data-close style="padding:8px 16px;border-radius:8px;border:2px solid #4a5a90;background:#1c2540;color:#fff;cursor:pointer">閉じる</button></div>';
+            const rows = box.querySelector('[data-rows]');
+            KEYS.concat(['dex']).forEach(k => {
+                const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:6px;margin:6px 0';
+                row.innerHTML = '<div style="width:64px;font-weight:700">' + LABEL[k] + '</div><div style="width:70px;text-align:right">' + Math.floor(k === 'dex' ? dex(q) : (st[k] || 0)).toLocaleString() + '</div>';
+                [1, 10, 100, 1000, 'all'].forEach(n => {
+                    const b = document.createElement('button'); b.type = 'button'; b.textContent = n === 'all' ? '全部' : '+' + n;
+                    b.disabled = r.pt <= 0 || (n !== 'all' && r.pt < n);
+                    b.style.cssText = 'padding:6px 8px;border-radius:6px;border:2px solid #3a4870;background:#1c2540;color:#fff;cursor:pointer;font-size:.8rem;' + (b.disabled ? 'opacity:.4' : '');
+                    b.addEventListener('click', () => { const pl = getPlayerData(); allocate(pl, k, n === 'all' ? points(pl) : n); draw(); refreshBtn(); try { if (typeof renderStatus === 'function') renderStatus(); else if (typeof updatePlayerInfo === 'function') updatePlayerInfo(); } catch (e) { /* 表示の更新に失敗しても、振り分けは済んでいる */ } });
+                    row.appendChild(b);
+                });
+                rows.appendChild(row);
+            });
+            box.querySelector('[data-close]').addEventListener('click', () => { if (ov.parentNode) ov.parentNode.removeChild(ov); try { if (typeof location !== 'undefined' && /index|\/$/.test(location.pathname)) location.reload(); } catch (e) { /* 再読み込みできなくても続行 */ } });
+        };
+        draw();
+    }
+
+    // getPlayerData を読むたびに、ポイントを確認する（変化があるときだけ保存する）
+    function hook() {
+        if (typeof window.getPlayerData !== 'function' || window.getPlayerData._sbpt) return;
+        const orig = window.getPlayerData;
+        const w = function () { const p = orig.apply(this, arguments); try { if (p) sync(p); } catch (e) { /* ポイントの確認に失敗しても、プレイヤー情報は返す */ } return p; };
+        w._sbpt = true; window.getPlayerData = w;
+    }
+    hook();
+    if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { hook(); try { const p = typeof getPlayerData === 'function' ? getPlayerData() : null; if (p) { sync(p); refreshBtn(p); } } catch (e) { /* 初期表示に失敗しても続行 */ } });
+
+    window.SBPoints = { sync: sync, points: points, dex: dex, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
+})();

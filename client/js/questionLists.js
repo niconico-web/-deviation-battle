@@ -607,7 +607,7 @@ function exitMockBattle() {
         let msg = "模擬戦闘を終了しました。\n";
         msg += "時間：" + (typeof formatTime === "function" ? formatTime(summary.seconds) : summary.seconds + "秒") + "\n";
         msg += "経験値 +" + summary.gainedXp + "\n";
-        msg += getMockBattleStatLabel(summary.statKey) + " +" + summary.statGain;
+        msg += "（ステータスは、レベルアップでもらえるポイントで振り分けます）";
         if (summary.hasApexWisdom) msg += "（叡智の頂発動中！）";
         else if (summary.hasOverwhelmingGrowth) msg += "（圧倒的成長性発動中！）";
         if (summary.gainedCoins > 0) msg += "\n30分以上の勉強ボーナス +" + summary.gainedCoins + "コイン";
@@ -649,9 +649,8 @@ function applyMockBattleRewards(seconds, statKey) {
     else if (hasOverwhelmingGrowth) statGain *= 2;
 
     const validKey = MOCK_BATTLE_STAT_OPTIONS.some(o => o.key === statKey) ? statKey : "atk";
-    stats[validKey] = (stats[validKey] || 0) + statGain;
-
-    const hp = validKey === "maxHp" ? (player.hp || player.maxHp) + statGain : (player.hp || player.maxHp);
+    // ステータスは、勉強では直接上がらない（レベルアップのポイントを自由に振る：stat-points.js）
+    const hp = (player.hp || player.maxHp);
 
     let gainedCoins = 0;
     if (seconds >= STUDY_COIN_THRESHOLD) gainedCoins = COIN_STUDY_30MIN;
