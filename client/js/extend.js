@@ -1,6 +1,6 @@
-// extend.js ― 「Extend」：レベルが1つ上がるごとに5ポイント手に入り、38種類のボーナス値に自由に振れる（stat-points.js のステータスポイントとは別の枠）
+// extend.js ― 「Extend」：Lv100になってから、経験値が PLUS_STEP_XP（5,000）たまるごとに5ポイント手に入り、39種類のボーナス値に自由に振れる（stat-points.js のステータスポイントとは別の枠）
 //
-//  ・ポイントは stat-points.js の記録に持つ（ept＝残り、ext＝{種類: 振ったポイント}）。Lv100が上限なので、最大 495 ポイント
+//  ・ポイントは stat-points.js の記録に持つ（ept＝残り、ext＝{種類: 振ったポイント}）。Lv100になるまでは、ポイントも効果もなし
 //  ・1ポイントあたりの効果と上限は、下の DEFS で決める（上限に達したら、それ以上振っても効果は増えない）
 //  ・効く場所：  field＝つながった世界（サーバーが判定）／ stage＝ステージ・無限回廊・ダンジョン（lesson.html）
 //        召喚物系は、召喚物のあるステージ戦闘で効く（フィールドには召喚物が無い）
@@ -47,8 +47,9 @@
     const rec = (p) => (window.SBPoints && SBPoints.record ? SBPoints.record(p) : null);
     const spentOf = (p) => { const r = rec(p); return (r && r.ext) || {}; };
     // 実際の効果の合計 { id: 値 }（上限つき）
+    const unlocked = (p) => !!(window.SBPoints && SBPoints.extUnlocked && SBPoints.extUnlocked(p));      // Lv100になるまでは、Extendの効果は無効
     function totals(p) {
-        const sp = spentOf(p), out = {};
+        const sp = spentOf(p), out = {}; if (!unlocked(p)) return out;
         DEFS.forEach(d => { const n = sp[d.id] | 0; if (n > 0) out[d.id] = Math.min(d.cap, n * d.per); });
         return out;
     }
@@ -82,14 +83,16 @@
         ov.appendChild(box); document.body.appendChild(ov);
         const draw = () => {
             const p = getPlayerData(), r = rec(p) || { ept: 0, ext: {} }, sp = r.ext || {};
+            const lock = !unlocked(p), lvNow = typeof calcLevel === 'function' ? calcLevel(p.xp || 0) : (p.level || 1), need = (window.SBPoints && SBPoints.EXT_UNLOCK_LV) || 100;
             let h = '<div style="display:flex;align-items:center;margin-bottom:6px"><div style="font-size:1.1rem;font-weight:700;flex:1">🧩 Extend</div><button data-x style="padding:6px 12px;border-radius:8px;border:2px solid #4a5a90;background:#1c2540;color:#fff;cursor:pointer">閉じる</button></div>'
-                + '<div style="font-size:.82rem;opacity:.85;margin-bottom:8px">レベルが1つ上がるごとに5ポイント。好きなボーナスに振れます（元に戻せません）。残り：<b style="color:#ffd84a;font-size:1.1rem">' + (r.ept | 0).toLocaleString() + '</b>　<span style="opacity:.8">振った合計：' + Object.keys(sp).reduce((a, k) => a + (sp[k] | 0), 0).toLocaleString() + '</span></div>';
+                + (lock ? '<div style="background:#3a2a4a;border:1px solid #ff9ad8;border-radius:8px;padding:8px;margin-bottom:8px;font-size:.85rem">🔒 <b>Lv' + need + ' になると使えます</b>（いまは Lv' + lvNow + '）。Lv100になってから、経験値がたまるごとにポイントがもらえます。</div>' : '')
+                + '<div style="font-size:.82rem;opacity:.85;margin-bottom:8px">Lv100になってから、経験値が5,000たまるごとに5ポイント（Extendレベルが1上がる）。好きなボーナスに振れます（元に戻せません）。残り：<b style="color:#ffd84a;font-size:1.1rem">' + (r.ept | 0).toLocaleString() + '</b>　<span style="opacity:.8">振った合計：' + Object.keys(sp).reduce((a, k) => a + (sp[k] | 0), 0).toLocaleString() + '</span></div>';
             let grp = '';
             DEFS.forEach(d => {
                 if (d.group !== grp) { grp = d.group; h += '<div style="font-weight:700;margin:10px 0 4px;color:#9fd0ff;font-size:.9rem">' + grp + '</div>'; }
                 const n = sp[d.id] | 0, cur = Math.min(d.cap, n * d.per), full = cur >= d.cap - 1e-9;
                 h += '<div style="display:flex;align-items:center;gap:6px;margin:3px 0;background:#1a2240;border-radius:8px;padding:5px 8px"><div style="flex:1;min-width:0"><div style="font-size:.85rem;font-weight:700">' + d.name + '　<span style="color:#ffd84a">+' + pc(cur) + '</span><span style="opacity:.6;font-size:.72rem">（' + n + 'pt／上限 +' + pc(d.cap) + '）</span></div><div style="font-size:.7rem;opacity:.65">' + (d.note ? d.note + '　' : '') + '効く場所：' + WHERE[d.where] + '　1pt＝+' + pc(d.per) + '</div></div>';
-                [1, 5, 25].forEach(q => { h += '<button data-ext="' + d.id + '" data-n="' + q + '" style="padding:5px 7px;border-radius:6px;border:2px solid #3a4870;background:#1c2540;color:#fff;cursor:pointer;font-size:.74rem;' + ((r.ept | 0) < q || full ? 'opacity:.4' : '') + '"' + ((r.ept | 0) < q || full ? ' disabled' : '') + '>+' + q + '</button>'; });
+                [1, 5, 25].forEach(q => { h += '<button data-ext="' + d.id + '" data-n="' + q + '" style="padding:5px 7px;border-radius:6px;border:2px solid #3a4870;background:#1c2540;color:#fff;cursor:pointer;font-size:.74rem;' + ((lock || (r.ept | 0) < q || full) ? 'opacity:.4' : '') + '"' + ((lock || (r.ept | 0) < q || full) ? ' disabled' : '') + '>+' + q + '</button>'; });
                 h += '</div>';
             });
             box.innerHTML = h;

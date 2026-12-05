@@ -9,7 +9,8 @@
 //  ・ポイントの記録は、プレイヤーごとに別のキー（sbStatPts:<id>）に保存する（buildPlayerが知らない項目を捨ててしまうため）
 (function () {
     'use strict';
-    const RATE = 0.2, PLUS_POINTS = 1000, EXT_PER_LEVEL = 5;      // Extend：1レベルごとに5ポイント
+    const RATE = 0.2, PLUS_POINTS = 0, EXT_PER_STEP = 5;      // Lv100以降の1ステップ（経験値 PLUS_STEP_XP）につき、ステータスポイントは増えず、Extendポイントが5
+    const EXT_UNLOCK_LV = 100;      // Extendは、Lv100になってから使える。ポイントも、Lv100になってから「改めて」もらい始める
     const KEYS = ['maxHp', 'atk', 'def', 'speed', 'special'];
     const LABEL = { maxHp: 'HP', atk: '攻撃', def: '防御', speed: '素早さ', special: '特殊', dex: '技量' };
     const cache = {};
@@ -31,19 +32,23 @@
     function sync(p) {
         if (!p) return 0;
         const lv = levelOf(p), plus = plusOf(p); let r = load(p);
-        if (!r) { save(p, { lv: lv, plus: plus, pt: 0, spent: 0, ept: EXT_PER_LEVEL * (lv - 1), ext: {}, extInit: 1 }); return 0; }      // 初めて見たキャラ：ステータスポイントは今のレベルを起点にする（遡ってはあげない）。Extendは新しい機能なので、これまでのレベル分もあげる
-        if (!r.extInit) { r.ept = (r.ept || 0) + EXT_PER_LEVEL * (r.lv - 1); r.ext = r.ext || {}; r.extInit = 1; save(p, r); }      // すでにいるキャラ：Extendの、これまでのレベル分
+        if (!r) { save(p, { lv: lv, plus: plus, pt: 0, spent: 0, ept: EXT_PER_STEP * plus, ext: {}, extInit: 1, extV2: 1 }); return 0; }      // 初めて見たキャラ：ステータスポイントは今のレベルを起点にする（遡ってはあげない）。Extendは新しい機能なので、これまでのレベル分もあげる
+        if (!r.extV2) { const spent = Object.keys(r.ext || {}).reduce((a, k) => a + (r.ext[k] | 0), 0); r.ept = Math.max(0, EXT_PER_STEP * plus - spent); r.ext = r.ext || {}; r.extInit = 1; r.extV2 = 1; r.plus = plus; save(p, r); }      // 以前の方式（レベルごと）から切り替え：Lv100からの分だけにそろえる
         let gain = 0, eg = 0;
-        for (let L = r.lv; L < lv; L++) { gain += pointsForLevel(L); eg += EXT_PER_LEVEL; }
+        for (let L = r.lv; L < lv; L++) gain += pointsForLevel(L);
+        if (plus > r.plus) eg = (plus - r.plus) * EXT_PER_STEP;      // Lv100になってからの経験値の分だけ、Extendポイント
         if (plus > r.plus) gain += (plus - r.plus) * PLUS_POINTS;
         if (lv > r.lv || plus > r.plus || gain) { r.lv = Math.max(r.lv, lv); r.plus = Math.max(r.plus, plus); r.pt += gain; r.ept = (r.ept || 0) + eg; save(p, r); }
-        if (gain > 0) { notify(gain, r.pt, eg); refreshBtn(p); }
+        if (gain > 0) { notify(gain, r.pt, extUnlocked(p) ? eg : 0); refreshBtn(p); }
+        if (extUnlocked(p) && !r.extOpen) { r.extOpen = 1; save(p, r); try { notifyText('🧩 Extend が解放された！ これから、経験値がたまるごとにExtendポイントがもらえます'); } catch (e) { /* 通知できなくても続行 */ } refreshBtn(p); }
         return gain;
     }
     const points = (p) => { const r = p && load(p); return r ? r.pt : 0; };
-    const epoints = (p) => { const r = p && load(p); return r ? (r.ept | 0) : 0; };
+    const extUnlocked = (p) => !!p && levelOf(p) >= EXT_UNLOCK_LV;
+    const epoints = (p) => { const r = p && load(p); return r ? (r.ept | 0) : 0; };      // たまっているポイント（Lv100になるまでは振れない）
     // Extendにポイントを振る
     function spendExt(p, id, n) {
+        if (!extUnlocked(p)) return 0;
         const r = load(p); n = Math.max(0, Math.min(n | 0, r ? (r.ept | 0) : 0)); if (!r || !n) return 0;
         r.ext = r.ext || {}; r.ext[id] = (r.ext[id] | 0) + n; r.ept -= n; save(p, r); persist(p); return n;
     }
@@ -67,6 +72,11 @@
     }
 
     // ---------- 画面 ----------
+    function notifyText(t) {
+        const d = document.createElement('div'); d.textContent = t;
+        d.style.cssText = 'position:fixed;left:50%;top:56px;transform:translateX(-50%);background:rgba(20,26,50,.95);border:2px solid #ff9ad8;color:#fff;border-radius:10px;padding:8px 14px;font-size:14px;z-index:99999;pointer-events:none';
+        document.body.appendChild(d); setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 4500);
+    }
     function notify(gain, total, eg) {
         try {
             const d = document.createElement('div');
@@ -78,7 +88,7 @@
     function refreshBtn(p) {
         try {
             if (!document || !document.body) return;
-            const pp = p || (typeof getPlayerData === 'function' ? getPlayerData() : null); let b = document.getElementById('sbPtBtn'); const n = points(pp), en = epoints(pp);
+            const pp = p || (typeof getPlayerData === 'function' ? getPlayerData() : null); let b = document.getElementById('sbPtBtn'); const n = points(pp), en = extUnlocked(pp) ? epoints(pp) : 0;
             if (!n && !en) { if (b) b.style.display = 'none'; return; }
             if (!b) {
                 b = document.createElement('button'); b.id = 'sbPtBtn'; b.type = 'button';
@@ -130,5 +140,5 @@
     hook();
     if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { hook(); try { const p = typeof getPlayerData === 'function' ? getPlayerData() : null; if (p) { sync(p); refreshBtn(p); } } catch (e) { /* 初期表示に失敗しても続行 */ } });
 
-    window.SBPoints = { sync: sync, points: points, epoints: epoints, spendExt: spendExt, record: (p) => load(p), dex: dex, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
+    window.SBPoints = { sync: sync, points: points, epoints: epoints, extUnlocked: extUnlocked, EXT_UNLOCK_LV: EXT_UNLOCK_LV, spendExt: spendExt, record: (p) => load(p), dex: dex, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
 })();
