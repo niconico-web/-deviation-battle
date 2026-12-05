@@ -123,7 +123,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return m;
     }
     // 特殊ステータスが高いほど、エネルギーの上限が増える（特殊50で100、倍になるごとに+30）。上限が大きいぶん溜まる量も少し増やす
-    ENERGY_MAX = Math.round(100 + 30 * Math.log2(Math.max(1, base.special / 50)));
+    ENERGY_MAX = Math.round((100 + 30 * Math.log2(Math.max(1, base.special / 50))) * (1 + A('energyMax')));      // Extend：エネルギー上限
     P.energyMul *= Math.sqrt(ENERGY_MAX / 100);
 
     // ---------- 属性（elements.js）----------
@@ -1354,10 +1354,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         e.kx += d.kx; e.ky += d.ky;
         const s = d.st;
         if (s) {
-            if (s.burn) { e.st.burn = Math.max(e.st.burn, s.burn); e.st.burnT = 3; }
-            if (s.poison) { e.st.poison = Math.max(e.st.poison, s.poison); e.st.poisonT = 5; }
-            if (s.bleed) { e.st.bleed = Math.max(e.st.bleed, s.bleed); e.st.bleedT = 4; }
-            if (s.slow) e.st.slowT = 2.5;
+            { const dd = 1 + A('debuffDur'), dp = 1 + A('debuffPow');      // Extend：デバフ効果時間・効果上昇
+            if (s.burn) { e.st.burn = Math.max(e.st.burn, s.burn * dp); e.st.burnT = 3 * dd; }
+            if (s.poison) { e.st.poison = Math.max(e.st.poison, s.poison * dp); e.st.poisonT = 5 * dd; }
+            if (s.bleed) { e.st.bleed = Math.max(e.st.bleed, s.bleed * dp); e.st.bleedT = 4 * dd; }
+            if (s.slow) e.st.slowT = 2.5 * dd; }
             if (s.stun && !e.boss) e.st.stunT = Math.max(e.st.stunT, typeof s.stun === 'number' ? s.stun : 1);
             if (s.weaken) e.st.weakenT = 3;
             if (s.blind) e.st.blindT = 2.5;
@@ -1853,9 +1854,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         run.hitTaken = true;      // 被弾した（無限回廊の「一度も被弾せず脱出」の判定に使う）
         if (me.stunT > 0) raw *= 0.6;   // スタン中は被ダメージを少し軽減（スタンロックで一方的に倒されないように）
         // raw は「基準HPに対する割合」。防御は最大55%まで軽減
-        const defNow = P.def * (me.fortifyT > 0 ? 1.4 : 1);
+        const defNow = P.def * (me.fortifyT > 0 ? 1 + 0.4 * (1 + A('buffPow')) : 1);      // バフ効果上昇
         const red = Math.min(0.55, defNow / (defNow + 250));
-        let dmg = raw * REF_HP * (1 - red) * (1 - Math.min(0.75, Math.max(-0.5, A('dr') + (me.hp / me.maxHp <= 0.3 ? A('lowHpDr') : 0)))) * (1 + A('dmgTaken'));
+        let dmg = raw * REF_HP * (1 - red) * (1 - Math.min(0.75, Math.max(-0.5, A('dr') + (me.hp / me.maxHp <= 0.3 ? A('lowHpDr') : 0)))) * (1 + A('dmgTaken')) * (1 - Math.min(0.6, A('xDef'))) * (Date.now() < (me.ultDefAt || 0) ? 1 - Math.min(0.5, A('ultDef')) : 1);      // Extend：各種防御力／必殺技のあとの防御
         if (AB('re_miserable')) dmg *= 0.8;                                    // リ・ミゼラブル：敵の攻撃0.8倍
         if (window.ClassFx) dmg *= ClassFx.incomingMul();                       // 職業：不動の城
         if (me.cutT > 0) dmg *= (me.cutMul || 0.5);                             // 職業：ジャガーノートの突進中は、受けるダメージを50%カット
@@ -2080,7 +2081,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function ultLater(ms, fn) { setTimeout(() => { if (run.phase !== 'run' || me.dead) return; fn(); }, ms); }
     function ultFx(d) { spawnAtkFx(d); netSend('atk', d); mySwing(d); }
     function mySwing(d) { me.swingAt = performance.now(); me.swingDir = d.dir || 1; me.swingFin = d.fin; me.swingKind = d.k === 'line' ? 'line' : (d.k === 'proj' ? 'proj' : ((d.k === 'smash' || d.k === 'ring') ? 'smash' : 'cone')); }      // 見た目は仲間にも送る
-    function ultHit(e, mult, kb, fin) { if (curUlt && curUlt.exec && !e.boss && e.maxHp && e.hp / e.maxHp < 0.3) mult *= 3; const h = strike(e, mult, kb || 0); hitFeel(e, { fin: !!fin, i: 1, ult: true }, h); return h; }
+    function ultHit(e, mult, kb, fin) { mult *= 1 + A('ultAtk'); if (curUlt && curUlt.exec && !e.boss && e.maxHp && e.hp / e.maxHp < 0.3) mult *= 3; const h = strike(e, mult, kb || 0); hitFeel(e, { fin: !!fin, i: 1, ult: true }, h); return h; }
     function ultDur(U) {
         if (U.st === 'seq') return U.phases.reduce((a, Q) => a + ultDur(Q), 0) - 0.15 * (U.phases.length - 1);
         return U.st === 'bladedance' ? (U.dur || 3.2) + 0.5 : U.st === 'duality' ? 0.9 + U.n * U.gap / 1000 + 1.4 : U.st === 'unbreak' ? 7.0 : U.st === 'keeper' ? 5.0 : U.st === 'meteor' ? (U.wind + U.n * U.gap) / 1000 + 1.0 : U.st === 'cross' ? U.n * U.gap / 1000 + 0.5 : U.st === 'slash' ? U.n * U.gap / 1000 + 0.3 : U.st === 'quake' ? U.waves * U.gap / 1000 + 0.4 : U.st === 'lance' ? U.rep * U.gap / 1000 + 0.4 : U.st === 'volley' ? U.n * U.gap / 1000 + 0.3 : (U.wind || 400) / 1000 + (U.n ? U.n * U.gap / 1000 : U.waves * 0.25) + 0.3;
@@ -2232,7 +2233,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function castUlt() {
         if (PVP || me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || run.phase !== 'run') return;
         if ((me.ult || 0) < ULT_MAX) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '必殺ゲージ ' + Math.floor(me.ult || 0) + '%', c: '#ffe08a' }); return; }
-        const U = ultDef(), col = FXCOL || HW.rarityOf(weapon).color; me.ult = 0; curUlt = U;
+        const U = ultDef(), col = FXCOL || HW.rarityOf(weapon).color; me.ult = 0; curUlt = U; me.ultDefAt = Date.now() + 6000;      // 必殺技のあと6秒は、必殺技防御力（Extend）が効く
         const dur = ultDur(U);
         const lockT = (U.st === 'keeper' || U.st === 'unbreak' || U.st === 'duality' || U.st === 'bladedance') ? 1.0 : dur, godT = U.st === 'keeper' ? 2.2 : (U.st === 'unbreak' ? 2.6 : (U.st === 'duality' ? dur : dur));      // ゲートキーパーの大技は、門が働いている間も動ける（動けないのは最初の1秒だけ）
         me.ultT = lockT; me.invHard = Math.max(me.invHard || 0, godT); me.inv = Math.max(me.inv, godT); me.dashT = 0; me.ang = aimAngle();
@@ -2701,7 +2702,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (window.ClassPerks && !ClassPerks.castOk(s)) return;                      // 職業パーク：使えない条件
             const pCost = s.cost * (window.ClassPerks ? ClassPerks.costMul(s) : 1), pCd = window.ClassPerks ? ClassPerks.cdMul(s) : 1;
             if (me.energy < pCost) { flashEnergy(); return; }
-            me.energy -= pCost; s.cdLeft = s.cooldown * (1 + A('skillCdUp')) * pCd; updateEnergyUI();
+            me.energy -= pCost; s.cdLeft = s.cooldown * (1 + A('skillCdUp')) * pCd * (1 - A('skillCd'));      // Extend：スキル再使用時間短縮 updateEnergyUI();
             if (window.SBSound) SBSound.sfx('skill');
             const isCode = s.skill.kind === 'code', ip = isCode ? s.params.innate : null;
             if (ip && ip.hpCost > 0) { me.hp = Math.max(1, me.hp - Math.round(me.maxHp * ip.hpCost)); popups.push({ x: me.x, y: me.y - 24, t: 0.8, text: '血の代償', c: '#ff7b7b' }); }      // 固有能力の制約：発動のたびにHPを失う（HP1は残る）
@@ -2867,8 +2868,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             minions = minions.filter(m => m.sid !== skillId);
             pieces.forEach((q, i) => {
                 if (minions.length >= 12) return;
-                minions.push({ id: myId + '_m' + Date.now().toString(36) + i, sid: skillId, idx: i, x: q.x, y: q.y, r: 13 + 6 * q.s, t: p.duration, max: p.duration, atkT: 0.4 + i * 0.12, cc: 0, spd: p.speed, atkCd: p.atkCd,
-                    base: base * q.k, hasDmg: hasDmg, eff: eff, fx: selfFx, c: col, face: 0, lunge: 0 });
+                const sLife = p.duration * (1 + 0.5 * (A('sumHp') + 0.5 * A('sumDef')));      // Extend：召喚物HP・防御＝長持ち、スピード＝速く動き速く攻撃、範囲＝大きく、攻撃力＝威力
+                minions.push({ id: myId + '_m' + Date.now().toString(36) + i, sid: skillId, idx: i, x: q.x, y: q.y, r: (13 + 6 * q.s) * (1 + A('sumArea')), t: sLife, max: sLife, atkT: 0.4 + i * 0.12, cc: 0, spd: p.speed * (1 + A('sumSpd')), atkCd: p.atkCd / (1 + A('sumSpd')),
+                    base: base * q.k * (1 + A('sumAtk')), hasDmg: hasDmg, eff: eff, fx: selfFx, c: col, face: 0, lunge: 0 });
                 fx.push({ k: 'ring', x: q.x, y: q.y, r: 0, max: 46, t: 0.4, life: 0.4, c: col, fill: true });
             });
         } else if (p.form === 'domain') {
@@ -2950,11 +2952,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 if (d.bt <= 0) {
                     d.bt = 0.4;
                     d.fx.forEach(k => {
-                        if (k === 'fortify') me.fortifyT = Math.max(me.fortifyT || 0, 1.0);
-                        else if (k === 'haste') me.haste = Math.max(me.haste || 0, 1.0);
-                        else if (k === 'empower') me.empowerT = Math.max(me.empowerT || 0, 1.0);
+                        if (k === 'fortify') me.fortifyT = Math.max(me.fortifyT || 0, 1.0 * (1 + A('buffDur')));
+                        else if (k === 'haste') me.haste = Math.max(me.haste || 0, 1.0 * (1 + A('buffDur')));
+                        else if (k === 'empower') me.empowerT = Math.max(me.empowerT || 0, 1.0 * (1 + A('buffDur')));
                         else if (k === 'regenerate') me.regenT = Math.max(me.regenT || 0, 1.0);
-                        else if (k === 'barrier' && (me.barrierHp || 0) < me.maxHp * 0.12) me.barrierHp = Math.max(10, Math.round(me.maxHp * 0.2));
+                        else if (k === 'barrier' && (me.barrierHp || 0) < me.maxHp * 0.12) me.barrierHp = Math.max(10, Math.round(me.maxHp * 0.2 * (1 + A('buffPow'))));
                     });
                 }
             }
@@ -2978,11 +2980,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     //  召喚者には、生きている間バフ・回復（自己強化系の効果）が効き続ける。他のプレイヤーには、位置だけを送って表示する
     function applyAuraFx(list) {
         list.forEach(k => {
-            if (k === 'fortify') me.fortifyT = Math.max(me.fortifyT || 0, 1.0);
-            else if (k === 'haste') me.haste = Math.max(me.haste || 0, 1.0);
-            else if (k === 'empower') me.empowerT = Math.max(me.empowerT || 0, 1.0);
+            if (k === 'fortify') me.fortifyT = Math.max(me.fortifyT || 0, 1.0 * (1 + A('buffDur')));
+            else if (k === 'haste') me.haste = Math.max(me.haste || 0, 1.0 * (1 + A('buffDur')));
+            else if (k === 'empower') me.empowerT = Math.max(me.empowerT || 0, 1.0 * (1 + A('buffDur')));
             else if (k === 'regenerate') me.regenT = Math.max(me.regenT || 0, 1.0);
-            else if (k === 'barrier' && (me.barrierHp || 0) < me.maxHp * 0.12) me.barrierHp = Math.max(10, Math.round(me.maxHp * 0.2));
+            else if (k === 'barrier' && (me.barrierHp || 0) < me.maxHp * 0.12) me.barrierHp = Math.max(10, Math.round(me.maxHp * 0.2 * (1 + A('buffPow'))));
         });
     }
     // 治療師の同行（ロビーで「治療師を連れていく」をオンにして出発したとき）：加護の杖を持った治療師が後ろをついてきて、3秒ごとに自分のHPを回復する

@@ -254,8 +254,10 @@ function create(api) {
             let best = null, bd = Infinity; near.forEach(m => { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < (pr.range || 760) && d < bd) { best = m; bd = d; } });
             if (best) { show({ k: 'o', a: aim, r: pr.ringR || 170 }); for (let w = 0; w < (pr.waves || 3); w++) api.schedule(ch, w * (pr.waveGap || 0.13) * 1000 + 300, () => { if (!best.dead) skillHit(ch, best, p, pr, base * (pr.bullets || 20) * count, q, healBox); }); }
         } else if (form === 'summon') {
-            const ticks = Math.floor((pr.duration || 10) / (pr.atkCd || 1.1)); show({ k: 'o', a: aim, r: 80, d: pr.duration || 10 });
-            for (let i = 1; i <= ticks; i++) api.schedule(ch, i * (pr.atkCd || 1.1) * 1000, () => { let best = null, bd = Infinity; api.nearMobs(ch, p.x, p.y, 420).forEach(m => { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < bd) { best = m; bd = d; } }); if (best) skillHit(ch, best, p, pr, base * count, q, healBox); });
+            // 召喚物のExtend：HP・防御＝長持ち（時間+）／スピード＝攻撃間隔が短い／範囲＝敵を見つける範囲／攻撃力＝威力
+            const sd = (pr.duration || 10) * (1 + 0.5 * (ex(p, 'sumHp') + 0.5 * ex(p, 'sumDef'))), sc = (pr.atkCd || 1.1) / (1 + ex(p, 'sumSpd')), sr = 420 * (1 + ex(p, 'sumArea')), sa = 1 + ex(p, 'sumAtk');
+            const ticks = Math.floor(sd / sc); show({ k: 'o', a: aim, r: 80 * (1 + ex(p, 'sumArea')), d: sd });
+            for (let i = 1; i <= ticks; i++) api.schedule(ch, i * sc * 1000, () => { let best = null, bd = Infinity; api.nearMobs(ch, p.x, p.y, sr).forEach(m => { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < bd) { best = m; bd = d; } }); if (best) skillHit(ch, best, p, pr, base * count * sa, q, healBox); });
         } else {      // 職業専用の形など：衝撃波として扱う
             hitSet(near.filter(m => inCircle(m, p.x, p.y, 150)), base); show({ k: 'r', a: aim, r: 150 });
         }

@@ -182,7 +182,7 @@
     function getRChunk(rx, ry) {
         const key = ry * 8192 + rx; let c = rchunks.get(key);
         if (!c) {
-            if (rchunks.size >= 48) { let oldK = null, oldU = 1e18; rchunks.forEach((v, k) => { if (v.used < oldU) { oldU = v.used; oldK = k; } }); if (oldK != null) rchunks.delete(oldK); }
+            if (rchunks.size >= 80) { let oldK = null, oldU = 1e18; rchunks.forEach((v, k) => { if (v.used < oldU) { oldU = v.used; oldK = k; } }); if (oldK != null) rchunks.delete(oldK); }
             c = buildRChunk(rx, ry); rchunks.set(key, c);
         }
         c.used = ++rtick; return c;
@@ -200,11 +200,10 @@
         for (let d = r0x + r0y; d <= r1x + r1y; d++) {      // 奥の塊から手前へ
             for (let rx = Math.max(r0x, d - r1y); rx <= Math.min(r1x, d - r0y); rx++) {
                 const ry = d - rx, key = ry * 8192 + rx;
-                if (!rchunks.has(key)) {      // 作る前に、画面に入りそうかを大まかに調べる（高さの余白つき）。入らない塊は作らない
-                    const cox = rx * RPX - ISO.camX, coy = ry * RPX - ISO.camY, csx = hw + (cox - coy) * C, csy = hh + (cox + coy) * C * 0.5 + ISO.camZ * ZS;
-                    if (csx - RPX * C > W + 30 || csx + RPX * C < -30 || csy - 460 > H || csy + RPX * C + 460 < 0) continue;
-                }
-                if (!rchunks.has(key)) { if (built >= 2 && rchunks.size > 24) { continue; } built++; }      // 新しい塊は1フレームに2つまで作る（画面がカクッと止まらないように。足りない分は次のフレームで）
+                // まず、画面に入りそうかを大まかに調べる（作る前・取り出す前に。見えない塊はキャッシュに触れない＝追い出しの入れ替わり（ちかちか）を防ぐ）
+                { const cox = rx * RPX - ISO.camX, coy = ry * RPX - ISO.camY, csx = hw + (cox - coy) * C, csy = hh + (cox + coy) * C * 0.5 + ISO.camZ * ZS;
+                  if (csx - RPX * C > W + 30 || csx + RPX * C < -30 || csy - 460 > H || csy + RPX * C + 460 < 0) continue; }
+                if (!rchunks.has(key)) { if (built >= 10) continue; built++; }      // 新しい塊は1フレームに10個まで（時間がかかりすぎないように。残りは次のフレーム）
                 const ch = getRChunk(rx, ry), ox = rx * RPX - ISO.camX, oy = ry * RPX - ISO.camY;
                 const sx = Math.round(hw + (ox - oy) * C + ch.ox), sy = Math.round(hh + (ox + oy) * C * 0.5 + ISO.camZ * ZS + ch.oy);
                 if (sx > W || sx + ch.w < 0 || sy > H || sy + ch.h < 0) continue;

@@ -577,7 +577,7 @@
         setTimeout(qNext, ok ? 350 : 1100);
     }
     function qPick(i) { if (!Q.on || !Q.cur) return; const o = Q.cur.opts[i]; if (o == null) return; const ce = hudEls.fbC; qAnswer(o, ce && ce.children[i]); }
-    function qToggle() { Q.on = !Q.on; const e = hudEls.fbQuiz; if (e) e.style.display = Q.on ? 'block' : 'none'; if (Q.on && !Q.cur) qNext(); }
+    function qToggle() { Q.on = !Q.on; const e = hudEls.fbQuiz; if (e) e.style.display = Q.on ? 'block' : 'none'; if (hudEls.fbQOpen) hudEls.fbQOpen.style.display = Q.on ? 'none' : 'block'; if (Q.on && !Q.cur) qNext(); }
 
     // ---------- ダッシュ（Shift／右クリック）・ガード（B）・必殺技（R）：lesson.html と同じ操作 ----------
     //  ダッシュ＝0.18秒で約115px進み、0.22秒は無敵（サーバーが決める）。ガード＝押した直後は「ジャスト防御」、そのあとは受けるダメージ1/4。必殺技＝ゲージ100で自分のまわりに大爆発
@@ -642,11 +642,24 @@
         + '.fbQ{font-size:1rem;font-weight:700;text-align:center;margin-bottom:6px;min-height:1.3em}.fbC{display:grid;grid-template-columns:1fr 1fr;gap:6px}.fbC button{padding:7px 4px;font-size:.88rem;border-radius:8px;border:2px solid #3a4870;background:#1c2540;color:#fff;cursor:pointer;touch-action:manipulation}.fbC button.ok{background:#1e7a45;border-color:#4be08a}.fbC button.ng{background:#8a2b2b;border-color:#ff7a7a}'
         + '.fbKeys{font-size:10px;opacity:.55;text-align:center;margin-top:4px}'
         + '.fbSk{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;z-index:31;pointer-events:auto}.fbSk button{position:relative;width:58px;height:66px;border-radius:10px;border:2px solid #4a5a90;background:rgba(20,26,50,.85);color:#fff;padding:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;display:none}'
-        + '.fbSk button.short{opacity:.5}.fbSk .k{position:absolute;left:4px;top:2px;font-size:10px;opacity:.8}.fbSk .ic{display:block;font-size:22px;margin-top:10px}.fbSk .nm{display:block;font-size:9px;line-height:1.1;margin-top:1px;overflow:hidden;white-space:nowrap}.fbSk .co{display:block;font-size:9px;color:#7fd1ff}.fbSk .cd{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(0,0,0,.62)}';
+        + '.fbSk button.short{opacity:.5}.fbSk .k{position:absolute;left:4px;top:2px;font-size:10px;opacity:.8}.fbSk .ic{display:block;font-size:22px;margin-top:10px}.fbSk .nm{display:block;font-size:9px;line-height:1.1;margin-top:1px;overflow:hidden;white-space:nowrap}.fbSk .co{display:block;font-size:9px;color:#7fd1ff}.fbSk .cd{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(0,0,0,.62)}'
+        + '.fbAtk{position:absolute;right:16px;bottom:84px;width:68px;height:68px;border-radius:50%;border:3px solid #fff;background:rgba(200,50,50,.8);color:#fff;font-size:30px;z-index:31;touch-action:none;user-select:none;-webkit-user-select:none}'
+        + '.fbT{position:absolute;width:54px;height:54px;border-radius:50%;border:3px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:22px;z-index:31;touch-action:none;user-select:none;-webkit-user-select:none}.fbT1{right:92px;bottom:96px}.fbT2{right:16px;bottom:160px}.fbT3{right:92px;bottom:160px;background:rgba(160,50,120,.88)}'
+        + '.fbQX{position:absolute;right:6px;top:2px;background:none;border:none;color:#9aa;font-size:14px;cursor:pointer;padding:2px 6px}.fbQOpen{position:absolute;left:50%;transform:translateX(-50%);bottom:8px;z-index:31;pointer-events:auto;padding:7px 14px;border-radius:18px;border:2px solid #ffd84a;background:rgba(20,24,36,.9);color:#fff;font-size:13px;cursor:pointer;display:none}'
+        /* スマホ（タッチ・画面が小さい）：全体を小さく、問題パネルは小さく折りたため、ボタンは右下にまとめる */
+        + '.fbS .fbTop{width:min(176px,32%);top:4px;left:6px}.fbS .fbInfo{font-size:9px;margin-bottom:1px}.fbS .fbBar{height:9px;margin-bottom:2px;border-radius:5px}.fbS .fbBar>b{font-size:7px;line-height:9px}.fbS .fbSt{display:none}'
+        + '.fbS #fieldMini{width:84px!important;height:58px!important;top:62px!important;left:6px!important}.fbS #fieldQuest{top:126px!important;left:6px!important;max-width:140px!important;font-size:9px!important;padding:4px 6px!important}'
+        + '.fbS .fbMast{right:6px!important;top:4px!important;font-size:10px!important;padding:3px 7px!important}.fbS #fieldToast{font-size:11px!important;max-width:46%!important;top:4px!important;padding:3px 8px!important}.fbS #fieldFeed{font-size:10px!important;top:30px!important}'
+        + '.fbS .fbQuiz{width:min(400px,calc(100% - 300px));min-width:200px;bottom:4px;padding:4px 6px;border-width:1px}.fbS .fbQ{font-size:.78rem;margin-bottom:3px;min-height:1.1em}.fbS .fbC{gap:3px}.fbS .fbC button{padding:4px 2px;font-size:.74rem;border-width:1px}.fbS .fbKeys{display:none}'
+        + '.fbS .fbSk{right:4px;bottom:4px;gap:3px}.fbS .fbSk button{width:44px;height:50px;border-width:1px}.fbS .fbSk .ic{font-size:17px;margin-top:8px}.fbS .fbSk .nm{font-size:7px}.fbS .fbSk .co{font-size:7px}.fbS .fbSk .k{font-size:8px}'
+        + '.fbS .fbAtk{right:8px;bottom:62px;width:52px;height:52px;font-size:22px;border-width:2px}.fbS .fbT{width:42px;height:42px;font-size:17px;border-width:2px}.fbS .fbT1{right:66px;bottom:64px}.fbS .fbT2{right:8px;bottom:120px}.fbS .fbT3{right:60px;bottom:116px}'
+        + '.fbS #fbPrompt{bottom:84px!important;font-size:11px!important;padding:3px 8px!important}';
     function ensureHud(parent) {
         if (S.hudReady || !parent) return;
         S.hudReady = true;
         if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+        const applySmall = () => { const small = isTouch() || Math.min(window.innerWidth || 1000, window.innerHeight || 1000) < 520; parent.classList.toggle('fbS', small); };      // スマホ・小さい画面では、画面UIをコンパクトにする
+        applySmall(); window.addEventListener('resize', applySmall); window.addEventListener('orientationchange', applySmall);
         const st = document.createElement('style'); st.textContent = HUD_CSS; document.head.appendChild(st);
         const mk = (id, css, html, cls) => { const d = document.createElement('div'); d.id = id; if (cls) d.className = cls; if (css) d.style.cssText = css; if (html) d.innerHTML = html; parent.appendChild(d); hudEls[id] = d; return d; };
         const base = 'position:absolute;pointer-events:none;z-index:30;font-family:inherit;';
@@ -655,7 +668,7 @@
         const bars = top.querySelectorAll('.fbBar');
         S.hx = { info: top.querySelector('[data-info]'), hp: top.querySelector('[data-hp]'), hpb: bars[0].firstChild, en: top.querySelector('[data-entxt]'), enb: bars[1].firstChild, st: top.querySelector('[data-st]'), stb: bars[2].firstChild, ul: top.querySelector('[data-ul]'), ulb: bars[3].firstChild, ulr: bars[3] };
         mk('fbPrompt', base + 'left:50%;transform:translateX(-50%);bottom:152px;max-width:70%;text-align:center;color:#fff;background:rgba(10,14,30,.8);border:1px solid #ffd84a;border-radius:8px;padding:5px 12px;font-size:13px;display:none;');
-        { const mb = document.createElement('button'); mb.type = 'button'; mb.textContent = '🌳 熟練（K）'; mb.style.cssText = 'position:absolute;right:8px;top:8px;z-index:31;pointer-events:auto;padding:6px 10px;border-radius:16px;border:2px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:12px;cursor:pointer'; mb.addEventListener('click', () => { if (window.SBMastery) SBMastery.openPanel(); }); parent.appendChild(mb); hudEls.fbMast = mb; }
+        { const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'fbMast'; mb.textContent = isTouch() ? '🌳熟練' : '🌳 熟練（K）'; mb.style.cssText = 'position:absolute;right:8px;top:8px;z-index:31;pointer-events:auto;padding:6px 10px;border-radius:16px;border:2px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:12px;cursor:pointer'; mb.addEventListener('click', () => { if (window.SBMastery) SBMastery.openPanel(); }); parent.appendChild(mb); hudEls.fbMast = mb; }
         mk('fieldToast', base + 'top:8px;left:50%;transform:translateX(-50%);max-width:60%;text-align:center;color:#fff;background:rgba(10,14,30,.78);border:1px solid #7a8cff;border-radius:8px;padding:6px 12px;font-size:13px;display:none;');
         mk('fieldFeed', base + 'white-space:pre-line;top:44px;left:50%;transform:translateX(-50%);width:60%;max-width:420px;text-align:center;font-size:12px;color:#ffd84a;text-shadow:0 0 3px #000;');
         mk('fieldQuest', base + 'left:8px;top:218px;max-width:190px;color:#fff;font-size:12px;line-height:1.45;background:rgba(10,14,30,.72);border:1px solid #556;border-radius:8px;padding:6px 9px;display:none;');
@@ -664,17 +677,19 @@
         // 問題パネル（画面の下の真ん中）
         const qz = mk('fbQuiz', '', '<div class="fbQ" id="fbQ"></div><div class="fbC" id="fbC"></div><div class="fbKeys">WASD 移動 ／ Space・左クリック 攻撃 ／ Shift・右クリック ダッシュ ／ B ガード ／ R 必殺技 ／ Z X C V スキル ／ 1〜4 回答 ／ Tab 問題 ／ G エイム</div>', 'fbQuiz');
         hudEls.fbQuiz = qz; hudEls.fbQ = qz.querySelector('#fbQ'); hudEls.fbC = qz.querySelector('#fbC');
+        { const x = document.createElement('button'); x.type = 'button'; x.className = 'fbQX'; x.textContent = '▼'; x.title = '問題をしまう（Tab）'; x.addEventListener('click', () => qToggle()); qz.appendChild(x);
+          const o = document.createElement('button'); o.type = 'button'; o.className = 'fbQOpen'; o.textContent = '📖 問題を出す（Tab）'; o.addEventListener('click', () => qToggle()); parent.appendChild(o); hudEls.fbQOpen = o; }
         if (isTouch()) { const k = qz.querySelector('.fbKeys'); if (k) k.style.display = 'none'; }
         // 攻撃ボタン（タッチ操作のときだけ）
-        const btn = document.createElement('button'); btn.id = 'fieldAtkBtn'; btn.type = 'button'; btn.textContent = '⚔'; btn.style.cssText = 'position:absolute;right:16px;bottom:84px;width:68px;height:68px;border-radius:50%;border:3px solid #fff;background:rgba(200,50,50,.8);color:#fff;font-size:30px;z-index:31;touch-action:none;user-select:none;-webkit-user-select:none;' + (isTouch() ? '' : 'display:none;');
+        const btn = document.createElement('button'); btn.id = 'fieldAtkBtn'; btn.type = 'button'; btn.textContent = '⚔'; btn.className = 'fbAtk'; if (!isTouch()) btn.style.display = 'none';
         const down = (e) => { e.preventDefault(); S.attackHeld = true; if (S.local) attack(S.local); }, up = () => { S.attackHeld = false; };
         btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up); btn.addEventListener('pointerleave', up); btn.addEventListener('pointercancel', up);
         parent.appendChild(btn); hudEls.fieldAtk = btn;
         if (isTouch()) {      // タッチ操作：ダッシュ・ガード（押している間）・必殺技のボタン
-            const mkb = (txt, css, dn, upf) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = 'position:absolute;width:54px;height:54px;border-radius:50%;border:3px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:22px;z-index:31;touch-action:none;user-select:none;-webkit-user-select:none;' + css; b.addEventListener('pointerdown', (e) => { e.preventDefault(); dn(); }); if (upf) { b.addEventListener('pointerup', upf); b.addEventListener('pointerleave', upf); b.addEventListener('pointercancel', upf); } parent.appendChild(b); hudEls['fbT' + txt] = b; };
-            mkb('💨', 'right:92px;bottom:96px;', () => { if (S.local) dash(S.local); });
-            mkb('🛡', 'right:16px;bottom:160px;', () => guard(true), () => guard(false));
-            mkb('💥', 'right:92px;bottom:160px;background:rgba(160,50,120,.88);', () => { if (S.local) ultimate(S.local); });
+            const mkb = (txt, css, dn, upf) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.className = 'fbT ' + css; b.addEventListener('pointerdown', (e) => { e.preventDefault(); dn(); }); if (upf) { b.addEventListener('pointerup', upf); b.addEventListener('pointerleave', upf); b.addEventListener('pointercancel', upf); } parent.appendChild(b); hudEls['fbT' + txt] = b; };
+            mkb('💨', 'fbT1', () => { if (S.local) dash(S.local); });
+            mkb('🛡', 'fbT2', () => guard(true), () => guard(false));
+            mkb('💥', 'fbT3', () => { if (S.local) ultimate(S.local); });
         }
         // スキルボタン（装備スキル最大4つ。キーは Z X C V）
         const grid = document.createElement('div'); grid.id = 'fieldSkills'; grid.className = 'fbSk'; parent.appendChild(grid); hudEls.fieldSkills = grid;

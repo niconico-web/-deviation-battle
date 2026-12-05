@@ -10,36 +10,36 @@
     const DEFS = [];
     const add = (id, name, group, per, cap, where, note) => DEFS.push({ id: id, name: name, group: group, per: per, cap: cap, where: where, note: note || '' });
     EL.forEach(e => add('elAtk:' + e[0], e[1] + '属性攻撃力', '属性攻撃', 0.006, 0.8, 'stage+field', e[1] + '属性のスキル・武器のダメージ'));
-    EL.forEach(e => add('elDef:' + e[0], e[1] + '属性防御力', '属性防御', 0.004, 0.5, 'field', e[1] + '属性の敵から受けるダメージ軽減'));
+    EL.forEach(e => add('elDef:' + e[0], e[1] + '属性防御力', '属性防御', 0.004, 0.5, 'stage+field', e[1] + '属性の敵から受けるダメージ軽減（ステージでは、5属性の平均の半分が全ダメージ軽減として効く）'));
     add('meleeAtk', '近距離攻撃力', '近距離・遠距離', 0.005, 0.8, 'stage+field', '近距離武器のダメージ');
     add('meleeDef', '近距離防御力', '近距離・遠距離', 0.004, 0.5, 'stage+field', '近距離の攻撃から受けるダメージ軽減');
     add('rangedAtk', '遠距離攻撃力', '近距離・遠距離', 0.005, 0.8, 'stage+field', '遠距離武器のダメージ');
     add('rangedDef', '遠距離防御力', '近距離・遠距離', 0.004, 0.5, 'stage+field', '弾など遠距離の攻撃から受けるダメージ軽減');
     add('areaPct', '範囲影響力', '範囲', 0.004, 0.6, 'stage+field', '攻撃・スキルの範囲');
-    add('gatherPct', '採集力', '生活', 0.005, 0.8, 'field', '採取でもらえる数・レア素材が出る確率');
+    add('gatherPct', '採集力', '生活', 0.005, 0.8, 'stage+field', 'フィールドの採取でもらえる数・レア素材の確率／ステージでは素材のドロップ率');
     add('critRate', 'クリティカル率', '戦闘', 0.002, 0.4, 'stage+field');
     add('moveSpd', '移動速度', '戦闘', 0.003, 0.5, 'stage+field');
     add('dodge', '回避率', '戦闘', 0.002, 0.35, 'stage+field', '攻撃を完全に避ける確率');
     add('luck', '運', '生活', 0.004, 0.6, 'stage+field', 'ドロップ率・採取のレア度');
     add('energyUp', 'エネルギーのたまりやすさ', 'エネルギー', 0.005, 0.8, 'stage+field');
-    add('energyMax', 'エネルギー上限', 'エネルギー', 0.01, 1.5, 'field', 'エネルギーの最大値');
+    add('energyMax', 'エネルギー上限', 'エネルギー', 0.01, 1.5, 'stage+field', 'エネルギーの最大値');
     add('lifesteal', 'ライフスティール', '回復', 0.0008, 0.15, 'stage+field');
     add('regen', '自然治癒', '回復', 0.0004, 0.06, 'stage+field', '毎秒、最大HPのこの割合を回復');
-    add('sumAtk', '召喚物攻撃力', '召喚物', 0.006, 1.0, 'stage');
-    add('sumDef', '召喚物防御力', '召喚物', 0.006, 0.8, 'stage');
-    add('sumHp', '召喚物HP', '召喚物', 0.008, 1.5, 'stage');
-    add('sumSpd', '召喚物スピード', '召喚物', 0.004, 0.6, 'stage');
-    add('sumArea', '召喚物範囲影響力', '召喚物', 0.004, 0.6, 'stage');
+    add('sumAtk', '召喚物攻撃力', '召喚物', 0.006, 1.0, 'stage+field');
+    add('sumDef', '召喚物防御力', '召喚物', 0.006, 0.8, 'stage+field');
+    add('sumHp', '召喚物HP', '召喚物', 0.008, 1.5, 'stage+field');
+    add('sumSpd', '召喚物スピード', '召喚物', 0.004, 0.6, 'stage+field');
+    add('sumArea', '召喚物範囲影響力', '召喚物', 0.004, 0.6, 'stage+field');
     add('skillPct', 'スキル攻撃力', 'スキル', 0.006, 1.0, 'stage+field');
-    add('skillDef', 'スキル防御力', 'スキル', 0.004, 0.5, 'field', '敵の大技（衝撃波・ビーム・隕石・弾幕）から受けるダメージ軽減');
+    add('skillDef', 'スキル防御力', 'スキル', 0.004, 0.5, 'stage+field', '敵の大技（衝撃波・ビーム・隕石・弾幕）から受けるダメージ軽減');
     add('skillArea', 'スキル範囲影響力', 'スキル', 0.004, 0.6, 'stage+field');
-    add('skillCd', 'スキル再使用時間短縮', 'スキル', 0.003, 0.5, 'field');
-    add('buffPow', 'バフ効果上昇', 'バフ・デバフ', 0.005, 0.8, 'field');
-    add('buffDur', 'バフ効果時間', 'バフ・デバフ', 0.006, 1.0, 'field');
-    add('debuffPow', 'デバフ効果上昇', 'バフ・デバフ', 0.005, 0.8, 'field');
-    add('debuffDur', 'デバフ効果時間', 'バフ・デバフ', 0.006, 1.0, 'field');
-    add('ultAtk', '必殺技攻撃力', '必殺技', 0.006, 1.0, 'field');
-    add('ultDef', '必殺技防御力', '必殺技', 0.004, 0.5, 'field', '必殺技を使ったあとの6秒間、受けるダメージ軽減');
+    add('skillCd', 'スキル再使用時間短縮', 'スキル', 0.003, 0.5, 'stage+field');
+    add('buffPow', 'バフ効果上昇', 'バフ・デバフ', 0.005, 0.8, 'stage+field');
+    add('buffDur', 'バフ効果時間', 'バフ・デバフ', 0.006, 1.0, 'stage+field');
+    add('debuffPow', 'デバフ効果上昇', 'バフ・デバフ', 0.005, 0.8, 'stage+field');
+    add('debuffDur', 'デバフ効果時間', 'バフ・デバフ', 0.006, 1.0, 'stage+field');
+    add('ultAtk', '必殺技攻撃力', '必殺技', 0.006, 1.0, 'stage+field');
+    add('ultDef', '必殺技防御力', '必殺技', 0.004, 0.5, 'stage+field', '必殺技を使ったあとの6秒間、受けるダメージ軽減');
     const BY = {}; DEFS.forEach(d => { BY[d.id] = d; });
     const WHERE = { 'stage+field': 'ステージ・フィールド', field: 'フィールド', stage: 'ステージ' };
     const pc = (v) => (Math.round(v * 1000) / 10) + '%';
@@ -62,10 +62,12 @@
             Object.keys(t).forEach(k => {
                 const v = t[k];
                 if (k.indexOf('elAtk:') === 0 || k === 'critRate' || k === 'moveSpd' || k === 'dodge' || k === 'regen' || k === 'lifesteal' || k === 'energyUp' || k === 'skillPct') add(k, v);
-                else if (k === 'luck') add('dropPct', v);
+                else if (k === 'luck') add('dropPct', v); else if (k === 'gatherPct') add('dropPct', v * 0.5);
                 else if (k === 'areaPct') add('aoePct', v); else if (k === 'skillArea') add('aoePct', v * 0.5);
                 else if (k === 'meleeAtk') { if (!ranged) add('atkPct', v); } else if (k === 'rangedAtk') { if (ranged) add('atkPct', v); }
-                else if (k === 'meleeDef') { if (!ranged) add('dr', v * 0.3); } else if (k === 'rangedDef') { if (ranged) add('dr', v * 0.3); }
+                // 防御系：ステージの敵は攻撃の種類・属性を区別しないので、まとめて「全ダメージ軽減（xDef）」として効かせる（近距離・遠距離は半分ずつ、スキル防御は半分、属性防御は5つの平均の半分）
+                else if (k === 'meleeDef' || k === 'rangedDef') add('xDef', v * 0.25); else if (k === 'skillDef') add('xDef', v * 0.5); else if (k.indexOf('elDef:') === 0) add('xDef', v * 0.1);
+                else if (k === 'energyMax' || k === 'skillCd' || k === 'buffPow' || k === 'buffDur' || k === 'debuffPow' || k === 'debuffDur' || k === 'ultAtk' || k === 'ultDef' || k.indexOf('sum') === 0) add(k, v);
             });
         } catch (e) { /* Extendが読めなくても戦える */ }
         return agg;
