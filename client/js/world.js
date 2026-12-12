@@ -491,6 +491,20 @@
         tryJoinWorld();
     }
 
+    // 別の層（世界）へ移る：いまの部屋から抜けて、その層の部屋へ入り直す。町の入口から始まる
+    function switchLayer(n) {
+        if (currentRegionId !== "overworld" || !window.SBField) return;
+        const player = getMyPlayer();
+        if (window.socket && window.socket.connected && player && player.id) window.socket.emit("world:leave", { worldId: "overworld", playerId: player.id });
+        SBField.setLayer(n);
+        const sp = SBField.layout && SBField.layout.SPAWN; if (sp) { local.x = sp.x; local.y = sp.y; }
+        for (const key in remotePlayers) delete remotePlayers[key];
+        lastSentX = lastSentY = lastSentDir = null;
+        joined = false; joinInFlight = false;
+        tryJoinWorld();
+    }
+    window.SBWorldLayer = { switchTo: switchLayer };
+
     function setDungeonWorld(dungeon) {
         if (!dungeon) return;
         
@@ -1135,7 +1149,8 @@
                 level: player.level,
                 avatar: player.avatar || null
             },
-            spawn: { x: local.x, y: local.y }
+            spawn: { x: local.x, y: local.y },
+            layer: (currentRegionId === "overworld" && window.SBField && SBField.layer) ? SBField.layer() : 1      // いる層（世界）。層ごとに別の部屋
         });
         joined = true;
         joinInFlight = false;

@@ -110,7 +110,7 @@ function create(api) {
         return k;
     }
     function dmgOf(m, p, mult, crit, isSkill) {
-        const unit = 100 / m.hk, pf = api.pf(p, m.zone) * (isSkill ? 1 : weaponMul(p)), emp = (p.buf && p.buf.emp > api.now()) ? 1.15 : 1;
+        const unit = 100 / m.hk, pf = api.pf(p, m.zq != null ? m.zq : m.zone) * (isSkill ? 1 : weaponMul(p)), emp = (p.buf && p.buf.emp > api.now()) ? 1.15 : 1;
         return Math.max(0.15, Math.min(100, unit * mult * pf * emp * (0.9 + Math.random() * 0.2) * (crit ? 1.8 : 1) * (m.shatter > api.now() ? 1.15 : 1)));
     }
     function pushBack(m, p, px) {      // 押し返す／引き寄せる（巣から離れすぎない範囲で）

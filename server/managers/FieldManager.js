@@ -24,6 +24,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const FieldCombat = require('./FieldCombat');
+const Ecology = require('./FieldEcology');      // 魔物の生態系（狩る・逃げる・眠る・仲間を呼ぶ…）。中身は FieldEcology.js
+const FL = require('../../client/js/field-layers.js');      // 層（世界）の表。クライアントと同じファイルを読む
 
 // ---------- 世界のレイアウト（client/js/field.js と同じ値） ----------
 const CELL_W = 8200, CELL_H = 5700, COLS = 4, ROWS = 4;      // 1マス＝以前(2600×1800)の約3.2倍の幅と高さ。世界全体の面積は約10倍
@@ -57,11 +59,12 @@ function cellOrigin(zone) { const c = cellOfZone(zone); return { x: c.col * CELL
 const recLevel = (zone) => Math.round(3 + zone * 6.5);      // その地域の推奨レベル（1:約10 … 15:約100）
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // その地域の「推奨ステータス合計」。ステージの推奨合計（stage-data.js の reqTotal：250 … 最終ボス 300000）と同じ指数カーブ
-const reqOf = (zone) => 250 * Math.pow(300000 / 250, (clamp(zone, 1, 15) - 1) / 14);
+const reqOf = (zq) => zq <= 15 ? 250 * Math.pow(300000 / 250, (clamp(zq, 1, 15) - 1) / 14) : FL.reqOf(zq - 15 * (Math.ceil(zq / 15) - 1), Math.ceil(zq / 15));      // zq：層1は地域の番号そのもの。層2以降は 15×(層-1)＋地域
 const fallbackT = (level) => reqOf(clamp((level - 3) / 6.5, 1, 15));      // ビルドが届く前は、レベルから推定
 const powerT = (p) => (p.build && p.build.T) || fallbackT(p.level);
 // 強さ係数：自分の合計 ÷ その地域の推奨合計。弱すぎ・強すぎは頭打ち（申告をごまかしても最大 ×4）
-const powerFactor = (p, zone) => clamp(powerT(p) / reqOf(zone), 0.12, 4);
+const powerFactor = (p, zq) => clamp(powerT(p) / reqOf(zq), 0.12, 4);
+const zqOf = (layer, zone) => layer > 1 ? 15 * (layer - 1) + Math.max(1, zone) : zone;      // 層と地域から、強さの目盛り（zq）を出す
 
 // ---------- 調整用の定数 ----------
 const CHANNEL_CAP = 16;             // 1つの部屋の最大人数
@@ -69,6 +72,7 @@ const TICK_MS = 200;                // モンスターの更新間隔（5回/秒
 const CHUNK = 600;                  // 空間分割の大きさ
 const AWAKE = 2;                    // プレイヤーの周り何チャンクのモンスターを動かすか
 const VIEW = 1;                     // プレイヤーの周り何チャンクのモンスターを配信するか
+const HERD_SIZE = 8, HERD_R = 260;      // 魔物は、8体ずつ、半径260pxほどの範囲にかたまって暮らす
 const MOBS_PER_ZONE = 64;           // 地域が広くなったぶん、敵も増やす
 const PLAYER_SPEED = 210;           // クライアントの歩く速さ（world.js の MOVE_SPEED と同じ）
 const ATK_RANGE = 150;              // プレイヤーの攻撃が届く距離
@@ -113,10 +117,11 @@ function bossInfo(zone) {
 let io = null, nextChannelNo = 1;
 const channels = new Map();      // id -> channel
 const chunkKey = (cx, cy) => cy * 64 + cx;
+Ecology.init({ CHUNK: CHUNK, chunkKey: chunkKey, cellOrigin: cellOrigin, step: (m, x, y, sp, dt) => step(m, x, y, sp, dt), nearestPlayer: (ch, x, y, r, box) => nearestPlayer(ch, x, y, r, box) });
 
 function newMob(ch, o) {
     const m = {
-        id: ch.nextMobId++, kind: o.kind, tpl: o.tpl | 0, zone: o.zone, nm: o.nm || '', ic: o.ic || '', sz: o.sz || 24, col: o.col || '#888', lv: o.lv || 1,
+        id: ch.nextMobId++, kind: o.kind, tpl: o.tpl | 0, zone: o.zone, zq: o.zq != null ? o.zq : o.zone, nm: o.nm || '', ic: o.ic || '', sz: o.sz || 24, col: o.col || '#888', lv: o.lv || 1,
         x: o.x, y: o.y, hx: o.x, hy: o.y, wr: o.wr || 160, lr: o.lr || 520, spd: o.spd || 50, sealed: !!o.sealed,
         hp: 100, hk: o.hk || HITS_TO_KILL[o.kind], st: 0, tx: o.x, ty: o.y, wt: Math.random() * 3, cd: 1 + Math.random(), tgt: null,
         dead: false, rt: 0, contrib: new Map(), cx: Math.floor(o.x / CHUNK), cy: Math.floor(o.y / CHUNK), expire: o.expire || 0, box: o.box || null
@@ -133,35 +138,42 @@ function removeMob(ch, m) {
 }
 
 function populate(ch) {
+    const LY = FL.get(ch.layer || 1), LP = LY.prefix, LA = LY.lvAdd, lay = LY.id, hkMul = LY.hpMul;      // 層：魔物の名前の頭・推奨レベルの上乗せ・体力の倍率
     for (let z = 0; z < ZONE_IDS.length; z++) {
-        const org = cellOrigin(z), tpls = zoneTemplates(z);
+        const org = cellOrigin(z), tpls = zoneTemplates(z), zq = zqOf(lay, z);
         // 通常モンスター：ダンジョン区域・ボスの巣・町の安全地帯を避けて、マス全体にまんべんなく
+        // 魔物は、8体ずつの「群れの居場所」にかたまって暮らす（草食・襲撃者・捕食者が同じ場所にいるので、狩り・逃走・仲間呼びが起きる）
+        const bad = (x, y) => isSafe(x, y) || inRect(x - org.x, y - org.y, DUN.x - 100, DUN.y - 100, DUN.w + 200, DUN.h + 200) || Math.hypot(x - org.x - LAIR.x, y - org.y - LAIR.y) < 220;
+        let ccx = 0, ccy = 0;
         for (let i = 0; i < MOBS_PER_ZONE; i++) {
             let x, y, tries = 0;
+            if (i % HERD_SIZE === 0) { tries = 0; do { ccx = org.x + 400 + Math.random() * (CELL_W - 800); ccy = org.y + 400 + Math.random() * (CELL_H - 800); tries++; } while (tries < 30 && bad(ccx, ccy)); tries = 0; }
             do {
-                x = org.x + 140 + Math.random() * (CELL_W - 280); y = org.y + 140 + Math.random() * (CELL_H - 280); tries++;
-            } while (tries < 20 && (isSafe(x, y) || inRect(x - org.x, y - org.y, DUN.x - 100, DUN.y - 100, DUN.w + 200, DUN.h + 200) || Math.hypot(x - org.x - LAIR.x, y - org.y - LAIR.y) < 220));
+                const a = Math.random() * 6.2832, rr = Math.sqrt(Math.random()) * HERD_R; x = ccx + Math.cos(a) * rr; y = ccy + Math.sin(a) * rr; tries++;
+            } while (tries < 20 && bad(x, y));
+            if (tries >= 20) { x = ccx; y = ccy; }
             const t = TPL[tpls[i % tpls.length]];
-            newMob(ch, { kind: 0, tpl: TPL.indexOf(t), zone: z, nm: t.name, ic: t.icon, col: t.color, sz: t.size, lv: recLevel(z) + ((i % 3) - 1) * 2, x: x, y: y, spd: Math.max(40, Math.min(110, t.speed * 1.4)), wr: 170, lr: 480 });
+            const mob = newMob(ch, { kind: 0, tpl: TPL.indexOf(t), zone: z, zq: zq, nm: LP + t.name, ic: t.icon, col: t.color, sz: t.size, lv: recLevel(z) + LA + ((i % 3) - 1) * 2, x: x, y: y, spd: Math.max(40, Math.min(110, t.speed * 1.4)), wr: 170, lr: 480, hk: Math.round(HITS_TO_KILL[0] * hkMul) });
+            Ecology.adopt(mob, t.name);      // 食性・性格のグループに入れる
         }
         if (z === 0) continue;      // はじまりの町のマスには、ダンジョンも地域ボスもない
         // ダンジョン区域：精鋭 ×5 ＋ 主 ×1
         const dx = org.x + DUN.x, dy = org.y + DUN.y;
         for (let i = 0; i < 5; i++) {
             const t = TPL[tpls[tpls.length - 1]];
-            newMob(ch, { kind: 1, tpl: TPL.indexOf(t), zone: z, nm: '精鋭の' + t.name, ic: t.icon, col: '#d4a017', sz: t.size + 6, lv: recLevel(z) + 4, x: dx + 110 + Math.random() * (DUN.w - 340), y: dy + 70 + Math.random() * (DUN.h - 140), spd: Math.max(50, t.speed * 1.5), wr: 90, lr: 170, box: { x: dx + 30, y: dy + 30, w: DUN.w - 60, h: DUN.h - 60 } });
+            newMob(ch, { kind: 1, tpl: TPL.indexOf(t), zone: z, zq: zq, hk: Math.round(HITS_TO_KILL[1] * hkMul), nm: '精鋭の' + LP + t.name, ic: t.icon, col: '#d4a017', sz: t.size + 6, lv: recLevel(z) + LA + 4, x: dx + 110 + Math.random() * (DUN.w - 340), y: dy + 70 + Math.random() * (DUN.h - 140), spd: Math.max(50, t.speed * 1.5), wr: 90, lr: 170, box: { x: dx + 30, y: dy + 30, w: DUN.w - 60, h: DUN.h - 60 } });
         }
         const bi = bossInfo(z);
-        newMob(ch, { kind: 2, zone: z, nm: '洞窟の主', ic: '🦇', col: '#7b3fa0', sz: 54, lv: recLevel(z) + 6, x: dx + DUN.w - 140, y: dy + DUN.h / 2, spd: 70, wr: 50, lr: 190, box: { x: dx + 30, y: dy + 30, w: DUN.w - 60, h: DUN.h - 60 } });
+        newMob(ch, { kind: 2, zone: z, zq: zq, hk: Math.round(HITS_TO_KILL[2] * hkMul), nm: LP + '洞窟の主', ic: '🦇', col: '#7b3fa0', sz: 54, lv: recLevel(z) + LA + 6, x: dx + DUN.w - 140, y: dy + DUN.h / 2, spd: 70, wr: 50, lr: 190, box: { x: dx + 30, y: dy + 30, w: DUN.w - 60, h: DUN.h - 60 } });
         // 地域ボス：封印されていて、ダンジョンの主を倒して手に入る「封印の欠片」がないと傷つけられない
-        newMob(ch, { kind: 3, zone: z, nm: bi.name, ic: bi.icon, col: '#c0392b', sz: 78, lv: recLevel(z) + 10, x: org.x + LAIR.x, y: org.y + LAIR.y, spd: 80, wr: 60, lr: 360, sealed: true });
+        newMob(ch, { kind: 3, zone: z, zq: zq, hk: Math.round(HITS_TO_KILL[3] * hkMul), nm: lay > 1 ? LP + (LY.zones[z] || '') + 'の主' : bi.name, ic: bi.icon, col: '#c0392b', sz: 78, lv: recLevel(z) + LA + 10, x: org.x + LAIR.x, y: org.y + LAIR.y, spd: 80, wr: 60, lr: 360, sealed: lay === 1 });      // 層2以降は、封印なし（封印の欠片の仕組みは、第一世界だけ）
     }
 }
 function inRect(x, y, rx, ry, rw, rh) { return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh; }
 
-function createChannel() {
+function createChannel(layer) {
     if (!TOWN_RECTS.length) initTowns();
-    const ch = { id: 'overworld#' + (nextChannelNo++), players: new Map(), mobs: new Map(), chunks: new Map(), nextMobId: 1, timer: null, nextBossAt: Date.now() + 90000 + Math.random() * 120000, fieldBoss: null, emgBoss: null, emgKey: '', stalls: new Map(), shots: [], shotNo: 1, stamp: 0, pend: [] };
+    const ch = { id: 'overworld#' + (nextChannelNo++), layer: FL.get(layer).id, corpses: [], players: new Map(), mobs: new Map(), chunks: new Map(), nextMobId: 1, timer: null, nextBossAt: Date.now() + 90000 + Math.random() * 120000, fieldBoss: null, emgBoss: null, emgKey: '', stalls: new Map(), shots: [], shotNo: 1, stamp: 0, pend: [] };
     populate(ch);
     channels.set(ch.id, ch);
     return ch;
@@ -169,10 +181,11 @@ function createChannel() {
 function destroyChannel(ch) { if (ch.timer) clearInterval(ch.timer); channels.delete(ch.id); }
 
 // 入る部屋を決める：定員に空きがある部屋のうち、いちばん人が多い部屋へ（人を集める）。なければ新しい部屋
-function assign() {
+function assign(layer) {
+    const L = FL.get(layer).id;      // 層ごとに、別の部屋（層1の人と層2の人は、同じ部屋にならない）
     let best = null;
-    channels.forEach(ch => { if (ch.players.size < CHANNEL_CAP && (!best || ch.players.size > best.players.size)) best = ch; });
-    return (best || createChannel()).id;
+    channels.forEach(ch => { if ((ch.layer || 1) === L && ch.players.size < CHANNEL_CAP && (!best || ch.players.size > best.players.size)) best = ch; });
+    return (best || createChannel(L)).id;
 }
 
 function addPlayer(chId, p, sid) {
@@ -253,7 +266,7 @@ const combat = FieldCombat.create({
         p.ult = Math.min(100, (p.ult || 0) + Math.min(2.5, pct * 0.5));      // 与えたダメージで必殺技ゲージがたまる
         m.hp -= pct;
         m.contrib.set(p.id, (m.contrib.get(p.id) || 0) + pct);
-        if (m.st !== 1 || !m.tgt) { m.st = 1; m.tgt = p.id; }      // 攻撃してきた相手を狙う
+        if (m.st !== 1 || !m.tgt) { m.st = 1; m.tgt = p.id; Ecology.onAggro(ch, m, p, Date.now(), true); }      // 攻撃してきた相手を狙う
         const msg = { id: m.id, d: Math.round(pct * 10) / 10, c: crit ? 1 : 0, by: p.id };
         ch.players.forEach(q2 => { if (Math.abs(q2.x - m.x) < CHUNK * 2 && Math.abs(q2.y - m.y) < CHUNK * 2) toPlayer(q2, 'field:hit', msg); });      // 確実に届ける（volatile は同時に2通目を送ると捨てられる）
         if (m.hp <= 0.0001) kill(ch, m, p);
@@ -324,9 +337,10 @@ function toPlayer(p, ev, data, volatile) { if (!io) return; (volatile ? io.to(p.
 function toChannel(ch, ev, data) { ch.players.forEach(p => toPlayer(p, ev, data)); }
 
 function kill(ch, m, killer) {
+    Ecology.onDeath(ch, m, Date.now());      // 死体に、ほかの魔物が集まる
     m.dead = true; m.st = 0; m.tgt = null; m.dots = null; m.stun = m.slow = m.weak = m.blind = m.shatter = 0;
     let total = 0; m.contrib.forEach(v => { total += v; });
-    const rar = Math.max(1, Math.min(4, Math.ceil(m.zone / 4)));      // 地域が進むほど、レアな素材が出る
+    const LYK = FL.get(ch.layer || 1), rar = LYK.id > 1 ? 4 : Math.max(1, Math.min(4, Math.ceil(m.zone / 4)));      // 層2以降は、最高レアの素材。量は層ごとに増える      // 地域が進むほど、レアな素材が出る
     m.contrib.forEach((dmg, pid) => {
         const q = ch.players.get(pid); if (!q) return;
         const share = total > 0 ? dmg / total : 1;
@@ -337,6 +351,7 @@ function kill(ch, m, killer) {
         else if (m.kind === 3) { if (share >= 0.03) { loot.mats.push({ r: Math.min(4, rar + 1), n: 3 }); loot.qboss = m.zone; } }
         else if (m.kind === 5) { if (share >= 0.02) { loot.mats.push({ r: 4, n: 6 + (share >= 0.3 ? 4 : 0) }); loot.emg = 1; } }
         else if (m.kind === 4) { if (share >= 0.03) loot.mats.push({ r: Math.min(4, rar + 1), n: 3 + (killer && killer.id === pid ? 1 : 0) + (share >= 0.3 ? 2 : 0) }); }
+        if (LYK.loot !== 1) loot.mats.forEach(mm => { mm.n = Math.max(1, Math.round(mm.n * LYK.loot)); });      // 層が進むほど、素材が増える
         if (loot.mats.length || loot.frag != null || loot.qboss != null || loot.emg) toPlayer(q, 'field:loot', loot);
         toPlayer(q, 'field:kill', { k: m.kind, z: m.zone });      // 倒すのに加わった人へ、「倒した」と知らせる（NPCのサイドミッションの数え上げに使う）
     });
@@ -372,7 +387,7 @@ function step(m, tx, ty, speed, dt) {
 //  ダメージの解決はここ（サーバー）。予告時間のあいだに範囲の外へ出れば当たらない。
 function hurtPct(m, t, mult, now) {
     // 自分のステータス合計が、その地域の推奨より高いほど、受けるダメージは軽い。鉄壁・弱体・障壁も効く
-    const g = Math.pow(clamp(reqOf(m.zone) / powerT(t), 0.35, 2.5), 0.8);
+    const g = Math.pow(clamp(reqOf(m.zq != null ? m.zq : m.zone) / powerT(t), 0.35, 2.5), 0.8);
     let pct = HURT_PCT[m.kind] * (mult || 1) * g * (0.85 + Math.random() * 0.3) * (m.weak > now ? 0.7 : 1) * (t.buf.fort > now ? 0.6 : 1);
     if (t.barrier > 0 && now < t.barrierUntil) { const ab = Math.min(pct, t.barrier); t.barrier -= ab; pct -= ab; }
     return pct;
@@ -467,7 +482,7 @@ function doAttack(ch, m, t) {
 
 function updateMob(ch, m, now, dt) {
     if (m.dead) {
-        if (m.rt && now >= m.rt) { m.dead = false; m.hp = 100; m.x = m.hx; m.y = m.hy; m.st = 0; m.contrib.clear(); }
+        if (m.rt && now >= m.rt) { m.dead = false; m.hp = 100; m.x = m.hx; m.y = m.hy; m.st = 0; m.contrib.clear(); m.eb = null; if (m.eco) m.hun = Math.random() * 0.4; }
         return;
     }
     if (m.expire && now >= m.expire) { toChannel(ch, 'field:announce', { text: '💨 ' + m.nm + ' は去っていった…', k: 'info' }); if (ch.fieldBoss === m) ch.fieldBoss = null; if (ch.emgBoss === m) ch.emgBoss = null; removeMob(ch, m); return; }
@@ -497,11 +512,13 @@ function updateMob(ch, m, now, dt) {
         m.hp = Math.min(100, m.hp + 25 * dt);
         if (r < 4) { m.st = 0; m.hp = 100; m.contrib.clear(); }
     } else {
-        m.wt -= dt;
-        if (m.wt <= 0) { const a = Math.random() * 6.2832, r = Math.random() * m.wr; m.tx = m.hx + Math.cos(a) * r; m.ty = m.hy + Math.sin(a) * r; m.wt = 2 + Math.random() * 3; }
-        step(m, m.tx, m.ty, m.spd * 0.45 * slow, dt);
-        const p = nearestPlayer(ch, m.x, m.y, aggro, m.box);
-        if (p) { m.st = 1; m.tgt = p.id; m.cd = 0.6; }
+        if (!Ecology.update(ch, m, now, dt)) {      // 生態系の行動（狩る・逃げる・眠る…）をしていないときは、ふだんのうろうろ
+            m.wt -= dt;
+            if (m.wt <= 0) { const a = Math.random() * 6.2832, r = Math.random() * m.wr; m.tx = m.hx + Math.cos(a) * r; m.ty = m.hy + Math.sin(a) * r; m.wt = 2 + Math.random() * 3; }
+            step(m, m.tx, m.ty, m.spd * 0.45 * slow, dt);
+        }
+        const p = nearestPlayer(ch, m.x, m.y, aggro * Ecology.aggroMul(m), m.box);      // 気づく距離は、眠い・夜・縄張りで変わる
+        if (p) { m.st = 1; m.tgt = p.id; m.cd = 0.6; Ecology.onAggro(ch, m, p, now, false); }
     }
 }
 
@@ -512,7 +529,7 @@ function maybeSpawnFieldBoss(ch, now) {
     let x, y, tries = 0;
     do { x = o.x + 300 + Math.random() * (CELL_W - 600); y = o.y + 300 + Math.random() * (CELL_H - 600); tries++; } while (tries < 20 && inRect(x - o.x, y - o.y, DUN.x - 150, DUN.y - 150, DUN.w + 300, DUN.h + 300));
     const bi = bossInfo(z), n = ch.players.size;
-    const m = newMob(ch, { kind: 4, zone: z, nm: '暴走した' + bi.name, ic: bi.icon, col: '#e03c3c', sz: 90, lv: recLevel(z) + 8, x: x, y: y, spd: 90, wr: 140, lr: 700, hk: HITS_TO_KILL[4] + 40 * (n - 1), expire: now + FIELD_BOSS_LIFE_MS });
+    const m = newMob(ch, { kind: 4, zone: z, zq: zqOf(ch.layer || 1, z), nm: '暴走した' + FL.get(ch.layer).prefix + bi.name, ic: bi.icon, col: '#e03c3c', sz: 90, lv: recLevel(z) + FL.get(ch.layer).lvAdd + 8, x: x, y: y, spd: 90, wr: 140, lr: 700, hk: HITS_TO_KILL[4] + 40 * (n - 1), expire: now + FIELD_BOSS_LIFE_MS });
     ch.fieldBoss = m;
     ch.nextBossAt = now + BOSS_GAP_MS[0] + Math.random() * (BOSS_GAP_MS[1] - BOSS_GAP_MS[0]);
     toChannel(ch, 'field:announce', { text: '⚠️ ' + ZONE_NAMES[z] + ' に「' + m.nm + '」が出現した！（約' + Math.round(FIELD_BOSS_LIFE_MS / 60000) + '分間）', k: 'boss', x: Math.round(x), y: Math.round(y) });
@@ -531,7 +548,7 @@ function maybeSpawnEmergency(ch, now) {
     let x, y, tries = 0;
     do { x = o.x + 400 + Math.random() * (CELL_W - 800); y = o.y + 400 + Math.random() * (CELL_H - 800); tries++; } while (tries < 20 && inRect(x - o.x, y - o.y, DUN.x - 200, DUN.y - 200, DUN.w + 400, DUN.h + 400));
     const bi = bossInfo(z), n = ch.players.size;
-    const m = newMob(ch, { kind: 5, zone: z, nm: bi.name + 'ニグス', ic: bi.icon, col: '#b00020', sz: 130, lv: 120, x: x, y: y, spd: 100, wr: 160, lr: 1100, hk: HITS_TO_KILL[5] + 250 * (n - 1), expire: now + EMG_LIFE_MS });
+    const m = newMob(ch, { kind: 5, zone: z, zq: zqOf(ch.layer || 1, z), nm: FL.get(ch.layer).prefix + bi.name + 'ニグス', ic: bi.icon, col: '#b00020', sz: 130, lv: 120, x: x, y: y, spd: 100, wr: 160, lr: 1100, hk: HITS_TO_KILL[5] + 250 * (n - 1), expire: now + EMG_LIFE_MS });
     ch.emgBoss = m;
     toChannel(ch, 'field:announce', { text: '🚨 緊急！ ' + ZONE_NAMES[z] + ' に「' + m.nm + '」が出現！（Lv' + EMG_WEAK_LV + '以下はほとんどダメージを与えられない）', k: 'boss', x: Math.round(x), y: Math.round(y) });
 }
@@ -539,6 +556,7 @@ function maybeSpawnEmergency(ch, now) {
 // ---------- 1チック ----------
 function tick(ch) {
     const now = Date.now(), dt = TICK_MS / 1000;
+    Ecology.prune(ch, now);
     if (ch.pend.length) {      // 時間差のヒット（流星・旋回・領域・召喚・再生など）
         const due = []; ch.pend = ch.pend.filter(e => { if (e.t <= now) { due.push(e); return false; } return true; });
         due.forEach(e => { try { e.fn(); } catch (err) { console.error('[Field] 予約ヒットのエラー:', err); } });
@@ -575,7 +593,7 @@ function tick(ch) {
             const arr = ch.chunks.get(chunkKey(cx + ax, cy + ay)); if (!arr) continue;
             for (let i = 0; i < arr.length; i++) {
                 const m = arr[i]; if (m.dead) continue;
-                const x = m.x | 0, y = m.y | 0, hp = Math.ceil(m.hp), fl = (m.st === 1 ? 1 : 0) | (m.sealed ? 2 : 0);
+                const x = m.x | 0, y = m.y | 0, hp = Math.ceil(m.hp), fl = (m.st === 1 ? 1 : 0) | (m.sealed ? 2 : 0) | Ecology.flagOf(m);      // 4＝眠っている
                 const k = p.known.get(m.id);
                 if (!k) {
                     p.known.set(m.id, { x: x, y: y, hp: hp, fl: fl, s: stamp });
@@ -597,7 +615,8 @@ function tick(ch) {
 
 // 参加時にクライアントへ送る初期情報（モンスターの種類の表）
 function initInfo(chId) {
-    return { ch: chId, tpl: TPL.map(t => ({ i: t.id, n: t.name, ic: t.icon, c: t.color, s: t.size })), spawn: SPAWN, w: FieldCombat.publicWeapons(), sk: FieldCombat.hasSkills(), req: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(z => z ? Math.round(reqOf(z)) : 0) };
+    const ch0 = channels.get(chId), lay = FL.get(ch0 && ch0.layer).id;
+    return { ch: chId, layer: lay, tpl: TPL.map(t => ({ i: t.id, n: t.name, ic: t.icon, c: t.color, s: t.size })), spawn: SPAWN, w: FieldCombat.publicWeapons(), sk: FieldCombat.hasSkills(), req: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(z => z ? Math.round(reqOf(zqOf(lay, z))) : 0) };
 }
 
 module.exports = {

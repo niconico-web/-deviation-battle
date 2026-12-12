@@ -70,7 +70,7 @@ module.exports = function (io) {
             let key = worldId;
             if (worldId === "overworld") {
                 if (socket.data.worldKey) leaveField(socket, player.id);      // 入り直し：前の部屋から抜ける
-                key = FieldManager.assign();
+                key = FieldManager.assign(data && data.layer);      // 入る層（世界）。層ごとに別の部屋
                 socket.data.worldKey = key;
             }
             const room = roomName(key);

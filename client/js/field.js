@@ -35,7 +35,9 @@
         ['graveyard', '夜霧の墓地', '#2e2e3a'], ['sky_castle', '天空城', '#4a3b6b'], ['fallen_church', '堕天の廃教会', '#3a1a2e'], ['abyssal_rift', '深淵の裂け目', '#1a0a2e']
     ].map(z => ({ id: z[0], name: z[1], bg: z[2] }));
     const BOSS_NAMES = ['', 'ゴブリンキング', '森の魔女', 'オークの戦将', '岩石トロール', 'ヨルムンガンド', 'サンドワーム', 'アイスゴーレム', '雷神ガルーダ', 'フレイムドラゴン', '深海クラーケン', 'アビサルナイト', '血の伯爵', 'セレスティアルガーディアン', '堕天使ルシフェル', '深淵ヲ廻ルモノ'];
-    const recLevel = (z) => Math.round(3 + z * 6.5);
+    let LAYER = 1;      // いまいる層（世界）。1＝はじまりの大陸。field-layers.js の表を参照
+    const FLY = window.FIELD_LAYERS || null;
+    const recLevel = (z) => Math.round(3 + z * 6.5) + (FLY ? FLY.get(LAYER).lvAdd : 0);
     const ATK_RANGE = 150, ATK_GAP = 260;
 
     function cellOfZone(i) { const row = Math.floor(i / L.COLS), k = i % L.COLS; return { col: row % 2 === 0 ? k : L.COLS - 1 - k, row: row }; }
@@ -68,6 +70,18 @@
     const TOWN_ZONES = [2, 4, 6, 9, 10], TOWN_REL = { x: 700, y: 3300, w: 1800, h: 1200 };
     const TOWNS = [{ z: 0, name: 'はじまりの町', rect: SAFE, objs: [{ k: 'home', x: L.SPAWN.x + 130, y: L.SPAWN.y + 100 }, { k: 'tools', x: L.SPAWN.x - 110, y: L.SPAWN.y + 100 }, { k: 'stall', x: L.SPAWN.x + 10, y: L.SPAWN.y + 190 }] }];
     TOWN_ZONES.forEach((z) => { const o = cellOrigin(z), r = { x: o.x + TOWN_REL.x, y: o.y + TOWN_REL.y, w: TOWN_REL.w, h: TOWN_REL.h }; TOWN_RECTS.push(r); TOWNS.push({ z: z, name: ZONES[z].name + 'の町', rect: r, objs: [{ k: 'home', x: r.x + 900, y: r.y + 560 }, { k: 'tools', x: r.x + 330, y: r.y + 660 }, { k: 'stall', x: r.x + 1480, y: r.y + 660 }] }); });
+
+    // ---- 層（世界）：地域の名前・色合いを、いまの層に合わせる ----
+    const ZONES_BASE = ZONES.map((z) => ({ name: z.name, bg: z.bg }));
+    const mixHex = (a, b, t) => { try { const p = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)); const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); } catch (e) { return a; } };
+    function applyLayer(n) {
+        LAYER = FLY ? FLY.get(n).id : 1; const LY = FLY ? FLY.get(LAYER) : null;
+        for (let z = 0; z < ZONES.length; z++) { ZONES[z].name = (LY && LAYER > 1 && LY.zones[z]) ? LY.zones[z] : ZONES_BASE[z].name; ZONES[z].bg = (LY && LY.tint) ? mixHex(ZONES_BASE[z].bg, LY.tint, 0.45) : ZONES_BASE[z].bg; }
+        TOWNS.forEach((t) => { t.name = t.z === 0 ? ZONES[0].name : ZONES[t.z].name + 'の町'; });
+    }
+    const layerKey = () => 'sbFieldLayer:' + myId();
+    function loadLayer() { try { const v = parseInt(localStorage.getItem(layerKey()) || '1', 10); return FLY ? FLY.get(v).id : 1; } catch (e) { return 1; } }
+    function setLayer(n) { applyLayer(n); try { localStorage.setItem(layerKey(), String(LAYER)); } catch (e) { /* 保存できなくても、この回は有効 */ } }
     if (window.SBIso) SBIso.init(L, null, [SAFE].concat(TOWN_RECTS));
     if (window.SBCraft) SBCraft.init({ L: L, zoneAt: zoneAt, isSafe: isSafe, cellOrigin: cellOrigin });
     const OBJ_LABEL = { home: '🔷 ホームポイント', tools: '🛠 道具屋（熟練・採取の道具）', stall: '🏪 露店広場' };
@@ -132,7 +146,7 @@
         S.getPlayer = getPlayer;
         if (!socket || socket.__fieldBound) return;
         socket.__fieldBound = true; S.socket = socket;
-        socket.on('field:init', (d) => { S.tpl = d.tpl || []; S.chId = d.ch || ''; { const hh = homeSpawn(); if (hh) setTimeout(() => { if (S.socket && S.socket.connected) S.socket.emit('field:home', { pid: myId(), x: hh.x, y: hh.y - 70 }); }, 600); } S.mobs.clear(); S.fb = null; S.W = d.w || {}; S.req = d.req || []; S.skOK = !!d.sk; S.buildHash = ''; S.buildAt = 0; });
+        socket.on('field:init', (d) => { S.tpl = d.tpl || []; S.chId = d.ch || ''; { const hh = homeSpawn(); if (hh) setTimeout(() => { if (S.socket && S.socket.connected) S.socket.emit('field:home', { pid: myId(), x: hh.x, y: hh.y - 70 }); }, 600); } S.mobs.clear(); S.fb = null; S.W = d.w || {}; S.req = d.req || []; if (d.layer && d.layer !== LAYER) applyLayer(d.layer); S.skOK = !!d.sk; S.buildHash = ''; S.buildAt = 0; });
         socket.on('field:fx', onFx);
         socket.on('field:cast', onCast);
         socket.on('field:heal', (d) => { if (S.dead) return; S.hp = Math.min(1, S.hp + d.pct); addText(S.px || 0, (S.py || 0) - 36, '+' + Math.round(d.pct * 100) + '%', '#6dffa8', 0.9); });
@@ -262,7 +276,7 @@
     function addText(x, y, txt, col, sc) { if (S.texts.length > 40) S.texts.shift(); S.texts.push({ x: x, y: y, txt: txt, col: col, sc: sc || 1, t: 0 }); }
     function pushFeed(text, k) { S.feed.push({ text: text, t: 0, k: k }); if (S.feed.length > 4) S.feed.shift(); }
     function toast(text, ms) { S.toast = { text: text, until: Date.now() + (ms || 2500) }; }
-    const zoneLabel = (x, y) => { const z = zoneAt(x, y); return ZONES[z].name; };
+    const zoneLabel = (x, y) => { const z = zoneAt(x, y); return (LAYER > 1 && FLY ? FLY.get(LAYER).short + '・' : '') + ZONES[z].name; };
 
     // ---------- 描画（斜め視点。座標の変換・地形は field-iso.js）----------
     //  敵のドット絵は lesson.html と同じ SBPix.drawEnemy / drawBoss。サーバーで「弾を撃つ敵」(tpl%3==1) は ranged の絵にそろえる
@@ -281,6 +295,7 @@
         const top = cy - r - 4;
         if (m.fl & 1) { ctx.fillStyle = '#ff5a5a'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('!', x, top - 14); }
         if (m.fl & 2) { ctx.font = '16px sans-serif'; ctx.fillText('🔒', x + r * 0.6, cy); }
+        if (m.fl & 4) { ctx.font = '15px sans-serif'; ctx.fillText('💤', x + r * 0.5, top - 8); }      // 眠っている
         if (m.dhp < 99.5 || big) {
             const bw = big ? Math.max(70, r * 1.6) : Math.max(34, r * 1.5), by = top - (big ? 4 : 0);
             ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - bw / 2, by, bw, 5);
@@ -303,7 +318,7 @@
         for (let t = 0; t < TOWNS.length; t++) { const tw = TOWNS[t]; if (far(tw.rect.x + tw.rect.w / 2, tw.rect.y + tw.rect.h / 2, tw.rect.w)) continue; for (let i = 0; i < tw.objs.length; i++) { const o = tw.objs[i]; if (far(o.x, o.y, 200)) continue; list.push({ d: o.x + o.y, f: () => drawTownObj(ctx, o) }); } }
         stalls.forEach((s) => { if (!far(s.x, s.y, 200) && s.id !== myId()) list.push({ d: s.x + s.y, f: () => drawStall(ctx, s) }); });
         if (window.FieldNPC) {      // 住人（NPC）と世界の祭壇
-            if (!S.npcInit) { S.npcInit = true; FieldNPC.init({ cellOrigin: cellOrigin, myId: myId, toast: toast, giveMaterials: giveMaterials, getPlayer: () => S.getPlayer && S.getPlayer(), isTouch: isTouch, local: () => S.local }); }
+            if (!S.npcInit) { S.npcInit = true; FieldNPC.init({ layer: () => LAYER, switchLayer: (n) => { if (window.SBWorldLayer) SBWorldLayer.switchTo(n); }, cellOrigin: cellOrigin, myId: myId, toast: toast, giveMaterials: giveMaterials, getPlayer: () => S.getPlayer && S.getPlayer(), isTouch: isTouch, local: () => S.local }); }
             try { FieldNPC.collect(list, ctx, I, far, S.local); } catch (e) { console.warn('[Field] NPCの描画に失敗:', e); }
         }
         try { if (window.SBCraft) SBCraft.collect(list, ctx, I, I.camX, I.camY, I.vw, I.vh); } catch (e) { /* 採取ポイントの描画に失敗してもフィールドは動かす */ }
@@ -802,11 +817,11 @@
         Object.keys(hudEls).forEach(id => { const e = hudEls[id]; if (e && id !== 'fbEn' && id !== 'fbQ' && id !== 'fbC') e.style.visibility = on ? 'visible' : 'hidden'; });
         if (!on) S.attackHeld = false;
     }
-    function onJoin() { S.energy = Math.min(S.energy, 40); S.mobs.clear(); S.tel.length = 0; S.shots.clear(); S.fb = null; S.zone = -1; S.fxs.length = 0; if (!S.quest) S.quest = qLoad(); revive(); setTimeout(() => syncBuild(true), 400); }
+    function onJoin() { applyLayer(loadLayer()); S.energy = Math.min(S.energy, 40); S.mobs.clear(); S.tel.length = 0; S.shots.clear(); S.fb = null; S.zone = -1; S.fxs.length = 0; if (!S.quest) S.quest = qLoad(); revive(); setTimeout(() => syncBuild(true), 400); }
     S.quest = qLoad();
 
     window.SBField = {
-        layout: L, zones: ZONES, zoneAt: zoneAt, zoneLabel: zoneLabel, collides: collides, recLevel: recLevel,
+        layout: L, layer: () => LAYER, setLayer: setLayer, zones: ZONES, zoneAt: zoneAt, zoneLabel: zoneLabel, collides: collides, recLevel: recLevel,
         bind: bind, onJoin: onJoin, setActive: setActive, ensureHud: ensureHud,
         update: update, collect: collect, homeSpawn: homeSpawn, townInteract: townInteract, toast: toast, say: (x, y, t, c) => addText(x, y, t, c, 1.1), guard: guard, dash: dash, ultimate: ultimate, enterGate: () => { const g = gateNear(S.local, 170); return g ? enterDungeon(g) : false; }, groundFx: groundFx, drawTop: drawTop, key: key, mouse: mouse, isSafe: isSafe, isTouch: isTouch,
         attack: attack, cast: cast, tap: tap, speedMul: () => (S.buf.haste > Date.now() ? 1.3 : 1) * (1 + ((S.ex && S.ex.moveSpd) || 0)) * (weaponDef().kind === 'proj' ? 0.85 : 1), setHeld: (v) => { S.attackHeld = !!v; }, talkVillageHead: talkVillageHead,      // speedMul：遠距離武器を持つと移動速度-15%
