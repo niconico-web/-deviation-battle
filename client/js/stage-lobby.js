@@ -447,7 +447,9 @@
     }
     function openRaidLobby() {
         if (!window.STAGE_DATA || !window.HW) { alert('データの読み込みに失敗しました'); return; }
-        let rooms = [], cur = RAIDS.find(r => r.id === RAID_ID) || RAIDS[0];
+        // 大討伐戦のボスは、条件つきのものだけ、フィールドの住人のミッションを達成するまで一覧に出ない（field-npcs.js の RAID_GATES）
+        const visible = () => RAIDS.filter(r => !window.FieldNPCGate || FieldNPCGate.raidOpen(r.id));
+        let rooms = [], cur = visible().find(r => r.id === RAID_ID) || visible()[0] || RAIDS[0];
         const sock = getSock();
         const onRooms = list => { rooms = (list || []).filter(r => r.stageId === RAID_ID); draw(); };
         const m = modal('🐉 大討伐戦（最大20人）', () => { if (sock) sock.off('stage:rooms', onRooms); });
@@ -456,7 +458,7 @@
         function owned() { if (!cur.mythic) return false; try { return HW.load().weapons.some(w => w && w.mythicId === cur.mythic); } catch (e) { return false; } }
         function draw() {
             m.body.innerHTML = '<div class="sbl-col" style="flex:1 1 100%">' +
-                '<div style="margin-bottom:6px">' + RAIDS.map(r => '<button type="button" class="sbl-btn ' + (r.id === cur.id ? '' : 'gray') + '" data-act="' + r.id + '" style="margin:0 4px 4px 0">' + r.act + '　' + esc(r.name.split(' ')[0]) + '</button>').join('') + '</div>' +
+                '<div style="margin-bottom:6px">' + visible().map(r => '<button type="button" class="sbl-btn ' + (r.id === cur.id ? '' : 'gray') + '" data-act="' + r.id + '" style="margin:0 4px 4px 0">' + r.act + '　' + esc(r.name.split(' ')[0]) + '</button>').join('') + '</div>' +
                 '<div class="sbl-card" style="border-color:' + cur.color + '"><div style="font-size:1.1rem;font-weight:bold">' + cur.act + '　' + esc(cur.name) + '</div>' +
                 '<div style="font-size:.85rem;line-height:1.6;margin-top:4px;color:#e4d4ff">' + cur.body + '</div>' +
                 '<div style="margin-top:6px;font-size:.85rem;color:#ffd36a">' + (cur.weapon ? '報酬：専用の神話装備「' + cur.weapon + '」' + (owned() ? '（入手済み）' : '') + '／称号「' + cur.title + '」' : '報酬：通常の大討伐戦の報酬（専用装備・称号は準備中）') + '</div></div>' +

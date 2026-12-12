@@ -528,7 +528,7 @@ function action () {
         if (p.status.stun > 0) { mx = 0; my = 0; }
         const slow = p.status.freeze > 0 ? 0.5 : 1;
         const hasteMult = p.status.haste ? (1 + p.status.haste.amount) : 1;
-        let spd = playerBaseSpeed * slow * hasteMult * (charging ? 0.6 : 1) * (p.guarding ? 0.35 : 1);
+        let spd = playerBaseSpeed * (atkDef.kind === 'proj' ? 0.85 : 1) * slow * hasteMult * (charging ? 0.6 : 1) * (p.guarding ? 0.35 : 1);
         if (p.dodgeT > 0) {
             p.x += Math.cos(p.dodgeDir) * 520 * dt;
             p.y += Math.sin(p.dodgeDir) * 520 * dt;

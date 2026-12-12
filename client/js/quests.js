@@ -7,7 +7,7 @@ const QUESTS = [
     {
         id: 'forest_monsters',
         name: '森のモンスター討伐',
-        description: '知識の森にいるモンスターを3体倒す',
+        description: '古の森にいるモンスターを3体倒す',
         type: 'monster_hunt',
         target: { type: 'monster', monsterId: 'wolf', count: 3 },
         rewards: {

@@ -60,7 +60,7 @@
         bossDrops: ['wakizashi', 'iron_lance']
     });
     add({
-        id: 'frost_lab', name: '氷の研究所', icon: '❄️', ilvl: 4, bg: '#8fb8d8', bg2: '#6f9ec4',
+        id: 'frost_lab', name: '氷の遺跡', icon: '❄️', ilvl: 4, bg: '#8fb8d8', bg2: '#6f9ec4',
         desc: '凍てついた研究施設。暴走した実験体がうろつく。',
         enemies: [{ name: '氷の精霊', icon: '🧊', arch: 'ranged', color: '#8fe0ff' }, { name: 'フロストゴーレム', icon: '🗿', arch: 'tank', color: '#b0d4e8' }, { name: 'ペンギン兵', icon: '🐧', arch: 'swarm', color: '#4a6a8a' }],
         boss: { name: 'アイスゴーレム', icon: '🥶', color: '#5fb4e6', patterns: ['slam', 'radial', 'volley'] },
@@ -485,7 +485,7 @@
 
     // ---- 第五世界のラスボス（ディメンション・キーパー）----
     add({
-        id: 'dimension_end', world: 5, bossOnly: true, power: { hp: 4.4, dmg: 2.5, spd: 1.0 }, reqOverride: 390000,
+        id: 'dimension_end', world: 5, bossOnly: true, power: { hp: 4.4, dmg: 2.5, spd: 1.0 }, reqOverride: 240000,
         name: '次元の終点', icon: '🌀', ilvl: 46, bg: '#12061f', bg2: '#08030f',
         desc: 'すべての次元が行き着く、世界の一番外側。次元の番人ディメンション・キーパーは6つの核に守られている。核は放射状の技をスキルで跳ね返すと砕け、すべて砕くと門の主としての真の姿を現す。',
         enemies: [E('次元の影', '👤', 'chaser', '#d0a0ff')],
@@ -707,13 +707,15 @@
     //  ・数字を変えたいときは STAT_REQ だけ触ればよい。世界を増やしても、いちばん後ろのステージが自動的に final になる。
     //  ・weapon の攻撃力上昇は「％」なので、ステータス合計の差がそのまま強さの差になる。
     // ============================================================
-    const STAT_REQ = { start: 250, w1End: 1500, w1EndIlvl: 15, final: 300000 };
+    const STAT_REQ = { start: 250, w1End: 1500, w1EndIlvl: 15, final: 300000, lateStart: 41, lateEase: 0.4 };      // lateStart〜+5 で lateEase だけ下げる（第五世界終盤の緩和）
     const ILVL_MAX = Math.max.apply(null, S.filter(x => !x.standardOnly && !x.rush && !x.corridor && !x.ambush).map(x => x.ilvl));
     function reqTotal(ilvl) {
         if (ilvl <= 1) return STAT_REQ.start;
         if (ilvl <= STAT_REQ.w1EndIlvl) return STAT_REQ.start * Math.pow(STAT_REQ.w1End / STAT_REQ.start, (ilvl - 1) / (STAT_REQ.w1EndIlvl - 1));
         const span = Math.max(1, ILVL_MAX - STAT_REQ.w1EndIlvl);
-        return STAT_REQ.w1End * Math.pow(STAT_REQ.final / STAT_REQ.w1End, Math.min(1.5, (ilvl - STAT_REQ.w1EndIlvl) / span));
+        const base = STAT_REQ.w1End * Math.pow(STAT_REQ.final / STAT_REQ.w1End, Math.min(1.5, (ilvl - STAT_REQ.w1EndIlvl) / span));
+        // 第五世界の終盤（Lv41以降）は、推奨ステータスを少しずつ下げる（Lv46で6割まで。ステージが進むほど上がる向きは保つ）
+        return base * (1 - STAT_REQ.lateEase * Math.max(0, Math.min(1, (ilvl - STAT_REQ.lateStart) / 5)));
     }
     // 推奨ステータス合計 req に対応する ilvl を逆算する（reqTotal は ilvl に対して単調増加なので二分探索）
     function ilvlForReq(req) {
@@ -766,10 +768,10 @@
         phases: [
             { n: 1, label: 'フェーズ1', world: 1, ilvl: 34, req: 40000,  pw: { hp: 2.7, dmg: 1.9, spd: 1.14 }, lootWorld: 4 },
             { n: 2, label: 'フェーズ2', world: 2, ilvl: 38, req: 103000, pw: { hp: 3.1, dmg: 2.1, spd: 1.16 }, lootWorld: 5 },
-            { n: 3, label: 'フェーズ3', world: 3, ilvl: 42, req: 163000, pw: { hp: 3.4, dmg: 2.2, spd: 1.17 }, lootWorld: 5 },
-            { n: 4, label: 'フェーズ4', world: 4, ilvl: 44, req: 224000, pw: { hp: 3.6, dmg: 2.3, spd: 1.18 }, lootWorld: 5 },
-            { n: 5, label: 'フェーズ5', world: 5, ilvl: 46, req: 305000, pw: { hp: 3.9, dmg: 2.4, spd: 1.18 }, lootWorld: 5 },
-            { n: 6, label: 'Final',     world: 5, ilvl: 46, req: 480000, pw: { hp: 4.6, dmg: 2.6, spd: 1.0 },  lootWorld: 5, final: true }
+            { n: 3, label: 'フェーズ3', world: 3, ilvl: 42, req: 125000, pw: { hp: 3.4, dmg: 2.2, spd: 1.17 }, lootWorld: 5 },
+            { n: 4, label: 'フェーズ4', world: 4, ilvl: 44, req: 150000, pw: { hp: 3.6, dmg: 2.3, spd: 1.18 }, lootWorld: 5 },
+            { n: 5, label: 'フェーズ5', world: 5, ilvl: 46, req: 190000, pw: { hp: 3.9, dmg: 2.4, spd: 1.18 }, lootWorld: 5 },
+            { n: 6, label: 'Final',     world: 5, ilvl: 46, req: 290000, pw: { hp: 4.6, dmg: 2.6, spd: 1.0 },  lootWorld: 5, final: true }
         ],
         finalBoss: { name: 'ディメンション・キーパー・極', icon: '🌀', color: '#f0b0ff', set: 'dk_final', stand: true, gate: true }
     };
@@ -827,7 +829,7 @@
     const DUNGEONS = {
         dg_roots: { name: '世界樹の根', icon: '🌳', zone: 2, floors: 6, mul: 0.62, boss: 3, bossName: '根の守護者',
             pal: { n: '根の回廊', wall: '#06140a', hi: 'rgba(150,255,170,0.32)', floor: '#3f6a4a', edge: 'rgba(170,255,190,0.78)' }, gim: { miasma: [1, 0.5], altar: [0.6, 0.2] },
-            desc: '知識の森の地下に広がる、巨大な根の迷宮。毒の胞子の霧が漂う。短くて入りやすい最初のダンジョン。',
+            desc: '古の森の地下に広がる、巨大な根の迷宮。毒の胞子の霧が漂う。短くて入りやすい最初のダンジョン。',
             mobs: [DM(1, '根っこスライム', '🟢', 'chaser', '#58c24a'), DM(1, '胞子キノコ', '🍄', 'ranged', '#d8a0d0'), DM(1, '蔦の群れ', '🌿', 'swarm', '#6ac06a'), DM(3, '木霊', '🪵', 'tank', '#8a6a4a'), DM(4, '毒蜂', '🐝', 'swarm', '#e8d84a'), DM(5, '樹海の狼', '🐺', 'charger', '#7a9a6a')] },
         dg_frost: { name: '氷結の大洞窟', icon: '❄️', zone: 4, floors: 7, mul: 0.72, boss: 4, bossName: '氷窟の王',
             pal: { n: '凍てつく大洞窟', wall: '#0a1622', hi: 'rgba(170,230,255,0.34)', floor: '#46647f', edge: 'rgba(190,240,255,0.8)' }, gim: { frost: [1.5, 0.6] },
@@ -835,7 +837,7 @@
             mobs: [DM(1, '氷のスライム', '🧊', 'chaser', '#9ad8ff'), DM(1, '雪コウモリ', '🦇', 'swarm', '#c8e8ff'), DM(2, '氷の弓兵', '🏹', 'ranged', '#b8e0ff'), DM(3, '雪男', '🦍', 'tank', '#e8f4ff'), DM(5, '吹雪の狼', '🐺', 'charger', '#a0c8ff'), DM(6, '氷結の砲台', '🔮', 'ranged', '#80c0ff')] },
         dg_pyramid: { name: '砂の大ピラミッド', icon: '🔺', zone: 6, floors: 7, mul: 0.8, boss: 5, bossName: 'ファラオの亡霊',
             pal: { n: '砂の回廊', wall: '#1a1608', hi: 'rgba(255,230,140,0.34)', floor: '#7a6a40', edge: 'rgba(255,238,160,0.8)' }, gim: { altar: [1, 0.35], miasma: [0.3, 0.3] },
-            desc: '数学砂漠にそびえる巨大なピラミッド。罠と宝箱（ミミック多め）が多く、知識の祭壇に答えれば財宝が手に入る。',
+            desc: '灼熱の砂漠にそびえる巨大なピラミッド。罠と宝箱（ミミック多め）が多く、知識の祭壇に答えれば財宝が手に入る。',
             mobs: [DM(1, 'ミイラ', '🧟', 'chaser', '#e8e0c0'), DM(1, 'スカラベ', '🪲', 'swarm', '#4a8ac8'), DM(2, '砂漠の弓兵', '🏹', 'ranged', '#e0c880'), DM(3, '黄金の像', '🗿', 'tank', '#f0d060'), DM(5, 'アヌビスの番犬', '🐕', 'charger', '#c0a060'), DM(6, '呪いの爆弾壺', '🏺', 'bomber', '#d89040')] },
         dg_forge: { name: '溶岩の鍛冶場', icon: '🌋', zone: 9, floors: 8, mul: 0.95, boss: 6, bossName: '炎獄の鍛冶王',
             pal: { n: '溶岩の鍛冶場', wall: '#1c0b06', hi: 'rgba(255,170,90,0.36)', floor: '#6a4332', edge: 'rgba(255,190,120,0.8)' }, gim: { lava: [2, 0.8] },

@@ -1012,5 +1012,38 @@
         });
     })();
 
+    // ============================================================
+    //  弾幕系ボスに、機械真王・リレインバーの攻撃を「一部」だけ持たせる
+    //  ・リレインバーの技（ミサイル斉射・レーザー掃射・機関砲・全方位弾・絨毯爆撃）を、弾幕ボスごとに1〜3個だけ移した
+    //  ・本家のリレインバーは、そのぶん技を強化してある（十字レーザー・渦巻き弾幕の追加など。practice.js の updateMachine）
+    //  ・威力は世界が進むほど上がる（RB_DM）。数字を変えたいときは、ここだけ触ればよい
+    // ============================================================
+    (function () {
+        const RB_DM = { 1: 0.9, 2: 1.0, 3: 1.1, 4: 1.2, 5: 1.3, 9: 1.4 };
+        const MAKE = {
+            missile: dm => def('rb_missile_' + dm, 'ミサイル斉射', [rain(0, 15, 100, 0.8, dm * 1.2, { gap: 0.05, c: '#ff9a3a' })], { rec: 0.5 }),
+            laser: dm => def('rb_laser_' + dm, 'レーザー掃射', spokes(0, 8, 0.13, 1700, 52, 0.85, dm * 0.9, { rot: 9, c: '#ff4040' }), { rec: 0.5 }),
+            gatling: dm => def('rb_gatling_' + dm, '機関砲', Array.from({ length: 9 }, (_, i) => fan(0.4 + i * 0.12, 3, 11, 520, dm * 0.6, { c: '#ffd36a' })), { rec: 0.4 }),
+            ring: dm => def('rb_ring_' + dm, '全方位弾', [rad(0, 22, 280, dm * 0.9, { c: '#ffd36a' }), rad(0.35, 22, 190, dm * 0.9, { c: '#ffb04a' })], { rec: 0.5 }),
+            carpet: dm => def('rb_carpet_' + dm, '絨毯爆撃', [at(0, 130, 1.0, dm * 1.2, { c: '#ff9a3a' }), rain(0.3, 6, 105, 1.2, dm, { gap: 0.1, c: '#ff9a3a' }), ring(0.9, 200, 0.9, dm * 1.1, { c: '#ff7a3a' })], { rec: 0.5 })
+        };
+        // 弾幕ボス（技セットに渦巻き弾幕「spiral」を持つボス）ごとの、受け取る技。[世界, ステージid → 技]
+        const GIVE = [
+            [1, 'whisper_forest', ['ring']], [1, 'toxic_swamp', ['ring']], [1, 'thunder_canyon', ['laser']], [1, 'deep_sea', ['missile']],
+            [1, 'fallen_church', ['laser']], [1, 'abyssal_rift', ['ring', 'laser']], [1, 'haunted_library', ['ring']], [1, 'clockwork_factory', ['missile']],
+            [2, 'rift_forest', ['ring']], [2, 'rift_clock', ['gatling']],
+            [3, 'god_ocean', ['missile']], [3, 'god_chaos', ['ring', 'missile']],
+            [4, 'gear_cathedral', ['missile', 'gatling']], [4, 'zero_foundry', ['carpet', 'gatling', 'missile']], [4, 'cyber_corridor', ['laser', 'gatling']], [4, 'mech_throne', ['laser', 'ring']],
+            [5, 'stardust_graveyard', ['laser']], [5, 'galaxy_vortex', ['ring', 'missile']], [5, 'event_horizon', ['laser']], [5, 'void_sea', ['missile']],
+            [5, 'gravity_well', ['laser', 'ring']], [5, 'void_throne', ['missile', 'laser', 'ring']],
+            [9, 'std_time', ['laser']], [9, 'std_cause', ['ring', 'missile']], [9, 'std_loop', ['gatling', 'laser']], [9, 'eternal_throne', ['laser', 'ring', 'missile']]
+        ];
+        GIVE.forEach(g => {
+            const S = SETS[g[1]]; if (!S) return;
+            const dm = RB_DM[g[0]] || 1.0;
+            g[2].forEach(kind => { const id = MAKE[kind](dm); if (S.moves.indexOf(id) < 0) S.moves.push(id); });
+        });
+    })();
+
     window.BOSS_MOVES = { MOVES: MOVES, SETS: SETS, STUN_SECONDS: 3.0, STUN_IMMUNE: 3.5, raid: { extend: raidExtend, ult: raidUlt, empower: raidEmpower, PATTERNS: RAID_PATTERNS } };
 })();

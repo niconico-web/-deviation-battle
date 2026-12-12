@@ -75,6 +75,7 @@
             });
             h += '</div>';
         }
+        if (cid === 'summoner' && window.SBSummoner) { try { h += SBSummoner.panelHtml(); } catch (e) { console.warn('[ClassUI] summoner panel', e); } }      // サモナー：ソウルと精霊の編成
         h += perkHtml(cid, slotLabel);
         h += '<button class="ghost" data-reset="' + cid + '" style="font-size:.72rem">このツリーをリセット（ポイントが戻ります）</button></div>';
         return h;
@@ -154,6 +155,7 @@
             if (pk && sys.canChoosePerk(cid, pid).ok && !confirm('「' + pk.name + '」を選びます。\n◎ ' + pk.pro + '\n▼ ' + pk.con + '\n\nよろしいですか？（あとで外してポイントを戻せます）')) return;
             const r = sys.choosePerk(cid, pid); say(r.ok ? 'パーク「' + r.perk.name + '」を選びました' : r.reason, !r.ok); render();
         }));
+        if (window.SBSummoner && el.querySelector('#sumPanel')) SBSummoner.bindPanel(el, render);
         el.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => {
             if (!confirm('この職業のツリーをリセットして、使ったポイントを戻します。よろしいですか？')) return;
             sys.resetTree(b.dataset.reset); say('リセットしました'); render();

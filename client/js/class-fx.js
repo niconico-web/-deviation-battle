@@ -41,6 +41,7 @@
             S.stack = Math.min(5, S.stack + 1); S.stackT = 6;
         }
         if ((sc = on('necromancer'))) mul *= 1 + 0.03 * S.souls * sc;
+        if (on('summoner') && global.Summoner) mul *= 1 + Summoner.skillBonus();      // サモナー：いる精霊1体につき+3%
         if ((sc = on('tamer'))) {      // 絆：スキルを使うたびに溜まる。獣のスキルの威力が上がり、満タンなら「大咆哮」
             const beast = !!(p && typeof p.classForm === 'string' && p.classForm.indexOf('tam_') === 0), noBond = !!(global.ClassPerks && global.ClassPerks.noBond && global.ClassPerks.noBond());
             if (beast) {

@@ -37,7 +37,7 @@
     ];
 
     // ワールド・地域定義：design doc「■11 世界・地域」の
-    // はじまりの町 → 草原 → 知識の森 → 数学砂漠 → 氷の研究所 → 天空城
+    // はじまりの町 → 草原 → 古の森 → 灼熱の砂漠 → 氷の遺跡 → 天空城
     // をつなぐ。REGION_MONSTERS（monsters.js）は既にこのIDで
     // 地域別モンスターを定義済みなので、そのまま利用する。
     const REGIONS = {
@@ -50,12 +50,12 @@
             bg: "#6b9b3a", npcs: [],
             buildings: [
                 { id: "gate_town_main_from_grassland", isExit: true, to: "town_main", label: "はじまりの町へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
-                { id: "gate_forest", isExit: true, to: "forest", label: "知識の森へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
+                { id: "gate_forest", isExit: true, to: "forest", label: "古の森へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
                 { id: "boss_gate_grassland", isBossGate: true, regionId: "grassland", label: "ゴブリンキングの巣", icon: "👑", x: 1300, y: 600, w: 100, h: 100, color: "#c0392b" }
             ]
         },
         forest: {
-            name: "知識の森", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
+            name: "古の森", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
             bg: "#1f4d3a", npcs: [],
             buildings: [
                 { id: "gate_grassland_from_forest", isExit: true, to: "grassland", label: "草原へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
@@ -67,7 +67,7 @@
             name: "荒野の戦場", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
             bg: "#8a7355", npcs: [],
             buildings: [
-                { id: "gate_forest_from_wasteland", isExit: true, to: "forest", label: "知識の森へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
+                { id: "gate_forest_from_wasteland", isExit: true, to: "forest", label: "古の森へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
                 { id: "gate_mountain", isExit: true, to: "mountain", label: "岩山へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
                 { id: "boss_gate_wasteland", isBossGate: true, regionId: "wasteland", label: "オークの戦将の巣", icon: "🪓", x: 1300, y: 600, w: 100, h: 100, color: "#c0392b" }
             ]
@@ -86,24 +86,24 @@
             bg: "#3d4a3a", npcs: [],
             buildings: [
                 { id: "gate_mountain_from_swamp", isExit: true, to: "mountain", label: "岩山へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
-                { id: "gate_desert", isExit: true, to: "desert", label: "数学砂漠へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
+                { id: "gate_desert", isExit: true, to: "desert", label: "灼熱の砂漠へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
                 { id: "boss_gate_swamp", isBossGate: true, regionId: "swamp", label: "ヨルムンガンドの巣", icon: "🐍", x: 1300, y: 600, w: 100, h: 100, color: "#c0392b" }
             ]
         },
         desert: {
-            name: "数学砂漠", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
+            name: "灼熱の砂漠", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
             bg: "#c9a15a", npcs: [],
             buildings: [
                 { id: "gate_swamp_from_desert", isExit: true, to: "swamp", label: "呪われた沼地へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
-                { id: "gate_ice_lab", isExit: true, to: "ice_lab", label: "氷の研究所へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
+                { id: "gate_ice_lab", isExit: true, to: "ice_lab", label: "氷の遺跡へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
                 { id: "boss_gate_desert", isBossGate: true, regionId: "desert", label: "サンドワームの巣", icon: "🏜️", x: 1300, y: 600, w: 100, h: 100, color: "#c0392b" }
             ]
         },
         ice_lab: {
-            name: "氷の研究所", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
+            name: "氷の遺跡", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
             bg: "#a7d8e8", npcs: [],
             buildings: [
-                { id: "gate_desert_from_ice_lab", isExit: true, to: "desert", label: "数学砂漠へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
+                { id: "gate_desert_from_ice_lab", isExit: true, to: "desert", label: "灼熱の砂漠へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
                 { id: "gate_canyon", isExit: true, to: "canyon", label: "雷鳴の峡谷へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
                 { id: "boss_gate_ice_lab", isBossGate: true, regionId: "ice_lab", label: "アイスゴーレムの巣", icon: "❄️", x: 1300, y: 600, w: 100, h: 100, color: "#c0392b" }
             ]
@@ -112,7 +112,7 @@
             name: "雷鳴の峡谷", w: 2600, h: 1800, spawn: { x: 240, y: 900 },
             bg: "#5a4a6e", npcs: [],
             buildings: [
-                { id: "gate_ice_lab_from_canyon", isExit: true, to: "ice_lab", label: "氷の研究所へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
+                { id: "gate_ice_lab_from_canyon", isExit: true, to: "ice_lab", label: "氷の遺跡へ戻る", icon: "◀️", x: 20, y: 855, w: 60, h: 90, color: "#8d6e63" },
                 { id: "gate_volcano", isExit: true, to: "volcano", label: "火山地帯へ", icon: "▶️", x: 2510, y: 845, w: 70, h: 110, color: "#37474f" },
                 { id: "boss_gate_canyon", isBossGate: true, regionId: "canyon", label: "雷神ガルーダの巣", icon: "⚡", x: 1300, y: 600, w: 100, h: 100, color: "#c0392b" }
             ]

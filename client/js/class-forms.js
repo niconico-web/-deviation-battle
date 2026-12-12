@@ -673,7 +673,7 @@
     function draw(c) { if (!B) return; try { ents.forEach(e => { CUR = e.owner || null; try { if (e.draw) e.draw(c); } catch (err) { /* 描画の失敗でゲームを止めない */ } }); } finally { CUR = null; } if (bullets.length) drawBullets(c); }
     // ほかのプレイヤーが発動した形を、見た目だけで再現する。id：撃った人（allies のキー）、o：{ ang, p }
     const REMOTE_MAX_PER_OWNER = 14, REMOTE_MAX_ALL = 140;
-    const usesPv = key => /\bPV\./.test(String(IMPL[key]));      // 対人戦の「止める・跳ね返す」を自分の状態として持つ形は、再現しない（自分の弾が止まってしまうため）
+    const usesPv = key => /\bPV\./.test(String(IMPL[key])) || /^sum_/.test(key);      // 対人戦の「止める・跳ね返す」を自分の状態として持つ形は、再現しない（自分の弾が止まってしまうため）
     function castRemote(id, key, o) {
         if (!B || !RAWB || !IMPL[key] || usesPv(key)) return false;
         const who = RAWB.allies()[id]; if (!who || who.dead) return false;

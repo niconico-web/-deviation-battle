@@ -33,6 +33,8 @@ const DEFAULT_ATTACK = { label: '攻撃', kind: 'cone', range: 56, arc: 1.4, mul
 })();
 
 const DEX_WEAPONS = ['katana', 'dual_swords', 'pistol', 'bow'];      // 「技量」を参照する武器
+const DEPLOY_KIND = { skeleton: 'chaser', beast: 'chaser', minefield: 'mine', turret: 'turret', totem: 'totem', drone: 'drone' };      // 召喚・設置系（client/js/action-skills.js の DEPLOY と同じ）
+const DEPLOY_ICON = { skeleton: '💀', beast: '🐺', minefield: '🧨', turret: '🔫', totem: '🗿', drone: '🛸' };
 const SKILL_DMG_RATIO = 0.45;       // action-skills.js と同じ（スキルは火力ではなく効果が持ち味）
 const ENERGY_REGEN = 0;             // 1秒あたりの自然回復。lesson.html と同じで、エネルギーは「問題に正解する」ことでたまる（FieldManager.quizAnswer）
 const ATK_ENERGY_PER_SEC = 4, START_ENERGY = 40;      // 通常攻撃は、クールタイム×4 のエネルギーを使う（lesson.html と同じ）
@@ -43,6 +45,8 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const energyMaxFor = (sp) => Math.round(100 + 30 * Math.log2(Math.max(1, sp / 50)));
 // ---- Extend（レベルアップで振るボーナス値）：クライアントが送る合計。上限をここでも決める（client/js/extend.js と同じ）----
 const EX_CAPS = { 'elAtk:fire': 0.8, 'elAtk:water': 0.8, 'elAtk:wind': 0.8, 'elAtk:thunder': 0.8, 'elAtk:earth': 0.8, 'elDef:fire': 0.5, 'elDef:water': 0.5, 'elDef:wind': 0.5, 'elDef:thunder': 0.5, 'elDef:earth': 0.5, meleeAtk: 0.8, meleeDef: 0.5, rangedAtk: 0.8, rangedDef: 0.5, areaPct: 0.6, gatherPct: 0.8, critRate: 0.4, moveSpd: 0.5, dodge: 0.35, luck: 0.6, energyUp: 0.8, energyMax: 1.5, lifesteal: 0.15, regen: 0.06, skillPct: 1.0, skillDef: 0.5, skillArea: 0.6, skillCd: 0.5, buffPow: 0.8, buffDur: 1.0, debuffPow: 0.8, debuffDur: 1.0, ultAtk: 1.0, ultDef: 0.5 };
+const MELEE_DMG_BONUS = 1.35, MELEE_ENERGY_RATE = 0.6, MELEE_HIT_HEAL = 0.004, MELEE_DEF_RATE = 0.85;      // 近距離の補正：火力+35%、エネルギー消費-40%、命中で少し回復、被ダメージ-15%
+const isMelee = (p) => { const W = WEAPONS[p && p.build && p.build.w]; return !!(W && W.kind !== 'proj'); };
 const ex = (p, k) => (p && p.build && p.build.ex && p.build.ex[k]) || 0;
 const emaxOf = (p) => Math.round(energyMaxFor((p.build && p.build.sp) || 0) * (1 + ex(p, 'energyMax')));
 const skillPower = (sp) => Math.min(3, 1 + sp / 900);
@@ -100,6 +104,7 @@ function create(api) {
     function weaponMul(p) {
         const b = p.build || {}, dexW = DEX_WEAPONS.indexOf(b.w) >= 0, Wk = WEAPONS[b.w]; let k = 1 + 0.015 * (b.ml | 0);
         k *= 1 + ((Wk && Wk.kind === 'proj') ? ex(p, 'rangedAtk') : ex(p, 'meleeAtk'));      // 近距離／遠距離の攻撃力
+        if (Wk && Wk.kind !== 'proj') k *= MELEE_DMG_BONUS;      // 近距離は敵に近づくぶんリスクが高いので、威力を上乗せ
         if (dexW && b.T > 0) k *= Math.max(0.6, Math.min(8, (b.T + ((b.dx == null ? 50 : b.dx) - 50) * 2.5) / b.T));
         const need = b.rar >= 5 ? 19 : [0, 3, 7, 11, 15][b.rar | 0] || 0; if ((b.ml | 0) < need) k *= 0.5;
         return k;
@@ -121,7 +126,7 @@ function create(api) {
         // エネルギー：通常攻撃でも消費する。足りなければ撃てない（問題に正解して回復する）
         const emax = emaxOf(p);
         p.energy = Math.min(emax, (p.energy == null ? Math.min(emax, START_ENERGY) : p.energy) + (now - (p.eAt || now)) / 1000 * ENERGY_REGEN); p.eAt = now;
-        const cost = Math.max(1, Math.round(W.cd * ATK_ENERGY_PER_SEC * 10) / 10);
+        const cost = Math.max(1, Math.round(W.cd * ATK_ENERGY_PER_SEC * (W.kind === 'proj' ? 1 : MELEE_ENERGY_RATE) * 10) / 10);
         if (p.energy < cost) { p.lastAtk = now - W.cd * 600; api.energy(p, p.energy, emax, 'energy'); return; }
         p.energy -= cost; api.energy(p, p.energy, emax, '');
         p.lastAtk = now;
@@ -138,10 +143,12 @@ function create(api) {
         }
         api.fx(ch, p, { k: W.kind === 'cone' ? 'c' : W.kind === 'ring' ? 'r' : 'l', a: aim, r: range, w: W.width || (W.radius ? W.radius * 2 : 0), arc: W.arc || 0, t: 0 });
         const times = W.double ? 2 : 1; let drained = 0;
+        let healed = 0;
         targets.slice(0, 8).forEach(m => {
             const crit = Math.random() < ((W.crit || 0) + 0.1 + ex(p, 'critRate'));
             const d = api.hit(ch, m, p, dmgOf(m, p, (W.mult || 1) * times, crit), crit, q);
             { const ls = ex(p, 'lifesteal'); if (ls > 0) api.heal(p, ls * 0.02); }      // ライフスティール
+            if (W.kind !== 'proj' && d > 0 && healed < 4) { healed++; api.heal(p, MELEE_HIT_HEAL); }      // 近距離：当てるほど少し回復
             if (d > 0) { if (W.knock && m.kind < 2) pushBack(m, p, Math.min(60, W.knock * 0.35)); drained += d; }
         });
         if (W.lifesteal && drained > 0) api.heal(p, Math.min(0.05, drained * 0.0006 * W.lifesteal * 10));
@@ -253,6 +260,45 @@ function create(api) {
         } else if (form === 'barrage') {
             let best = null, bd = Infinity; near.forEach(m => { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < (pr.range || 760) && d < bd) { best = m; bd = d; } });
             if (best) { show({ k: 'o', a: aim, r: pr.ringR || 170 }); for (let w = 0; w < (pr.waves || 3); w++) api.schedule(ch, w * (pr.waveGap || 0.13) * 1000 + 300, () => { if (!best.dead) skillHit(ch, best, p, pr, base * (pr.bullets || 20) * count, q, healBox); }); }
+        } else if (DEPLOY_KIND[form]) {
+            // 召喚・設置系：骸骨・召喚獣（敵を追う）／地雷原（敵が近づくと爆発）／固定砲台（動かず撃つ）／トーテム（まわりに一定間隔でダメージ）／ドローン（自分のまわりから撃つ）
+            // 召喚物のExtend：HP・防御＝長持ち／スピード＝攻撃間隔が短い／範囲＝射程・爆発・範囲／攻撃力＝威力
+            const kd = DEPLOY_KIND[form], ic = DEPLOY_ICON[form], pcs = (pr.pieces && pr.pieces.length) ? pr.pieces : [{ fw: 0, sd: 0 }], c0 = Math.cos(aim), s0 = Math.sin(aim);
+            const life = (pr.duration || 10) * (1 + 0.5 * (ex(p, 'sumHp') + 0.5 * ex(p, 'sumDef'))), spdK = 1 + ex(p, 'sumSpd'), sr = 1 + ex(p, 'sumArea'), sa = 1 + ex(p, 'sumAtk'), cd = (pr.atkCd || pr.tick || 1) / spdK;
+            const pos = pcs.map(q => ({ x: p.x + q.fw * c0 - q.sd * s0, y: p.y + q.fw * s0 + q.sd * c0 }));
+            const nearest = (x, y, R) => { let best = null, bd = R; api.nearMobs(ch, x, y, R + 60).forEach(m => { const d = Math.hypot(m.x - x, m.y - y) - m.sz * 0.5; if (d < bd) { bd = d; best = m; } }); return best; };
+            if (kd === 'mine') {
+                const alive = pos.map(() => true), arm = pr.arm || 0.7, trig = (pr.trig || 38) * sr, blast = (pr.blast || 100) * sr, step = 0.3, n = Math.floor(life / step);
+                show({ k: 'o', x: p.x, y: p.y, r: 40, d: 0.4, ic: '' });
+                for (let i = 1; i <= n; i++) api.schedule(ch, i * step * 1000, () => pos.forEach((q, j) => {
+                    if (!alive[j]) return; if ((i - 1) % 3 === 0) show({ k: 'o', x: q.x, y: q.y, r: 16 * sr, d: 1.0, ic: ic });      // 見た目は約1秒ごと（通信を減らす）
+                    if (i * step < arm) return;
+                    if (api.nearMobs(ch, q.x, q.y, trig + 90).some(m => Math.hypot(m.x - q.x, m.y - q.y) <= trig + m.sz * 0.5)) {
+                        alive[j] = false; hitSet(api.nearMobs(ch, q.x, q.y, blast + 90).filter(m => Math.hypot(m.x - q.x, m.y - q.y) <= blast + m.sz * 0.5), base * sa);
+                        api.fx(ch, p, { f: form, k: 'm', x: q.x, y: q.y, r: blast, t: 0, el: pr.element || '' });
+                    }
+                }));
+            } else {
+                const ticks = Math.floor(life / cd);
+                for (let i = 1; i <= ticks; i++) api.schedule(ch, i * cd * 1000, () => {
+                    pos.forEach((q, j) => {
+                        if (kd === 'turret') {
+                            const tx = q.x, ty = q.y, t = nearest(tx, ty, (pr.range || 520) * sr); show({ k: 'o', x: tx, y: ty, r: 20 * sr, d: cd * 1.3, ic: ic });
+                            if (t) { const a = Math.atan2(t.y - ty, t.x - tx); skillHit(ch, t, p, pr, base * sa, q, healBox); show({ k: 'l', x: tx, y: ty, a: a, r: Math.hypot(t.x - tx, t.y - ty), w: 8 }); }
+                        } else if (kd === 'totem') {
+                            const R = (pr.radius || 170) * sr; show({ k: 'o', x: q.x, y: q.y, r: R, d: cd * 1.1, ic: ic });
+                            hitSet(api.nearMobs(ch, q.x, q.y, R + 90).filter(m => Math.hypot(m.x - q.x, m.y - q.y) <= R + m.sz * 0.5), base * sa);
+                        } else if (kd === 'drone') {
+                            const an = (i * 0.9) + j * Math.PI * 2 / pcs.length, ox = p.x + Math.cos(an) * 70, oy = p.y + Math.sin(an) * 70 - 20, t = nearest(ox, oy, (pr.range || 600) * sr);
+                            show({ k: 'o', x: ox, y: oy, r: 14, d: cd * 1.3, ic: ic });
+                            if (t) { const a = Math.atan2(t.y - oy, t.x - ox); skillHit(ch, t, p, pr, base * sa, q, healBox); show({ k: 'l', x: ox, y: oy, a: a, r: Math.hypot(t.x - ox, t.y - oy), w: 5 }); }
+                        } else {      // 骸骨・召喚獣：自分のまわりの敵を追いかけて殴る（見た目は、殴っている敵のところに出る）
+                            const t = nearest(p.x, p.y, 420 * sr); if (!t) return;
+                            skillHit(ch, t, p, pr, base * sa, q, healBox); show({ k: 'o', x: t.x, y: t.y, r: 24 * (pr.big || 1), d: cd * 1.1, ic: ic });
+                        }
+                    });
+                });
+            }
         } else if (form === 'summon') {
             // 召喚物のExtend：HP・防御＝長持ち（時間+）／スピード＝攻撃間隔が短い／範囲＝敵を見つける範囲／攻撃力＝威力
             const sd = (pr.duration || 10) * (1 + 0.5 * (ex(p, 'sumHp') + 0.5 * ex(p, 'sumDef'))), sc = (pr.atkCd || 1.1) / (1 + ex(p, 'sumSpd')), sr = 420 * (1 + ex(p, 'sumArea')), sa = 1 + ex(p, 'sumAtk');
@@ -277,4 +323,4 @@ function create(api) {
     return { weaponAttack, castSkill, ultimate };
 }
 
-module.exports = { create, sanitizeBuild, publicWeapons, energyMaxFor, emaxOf, ex, WEAPONS: () => WEAPONS, hasSkills: () => !!AS };
+module.exports = { create, isMelee, MELEE_DEF_RATE, sanitizeBuild, publicWeapons, energyMaxFor, emaxOf, ex, WEAPONS: () => WEAPONS, hasSkills: () => !!AS };

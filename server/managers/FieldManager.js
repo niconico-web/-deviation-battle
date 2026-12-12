@@ -31,7 +31,7 @@ const WORLD_W = CELL_W * COLS, WORLD_H = CELL_H * ROWS;
 const TOWN_OFF = { x: 500, y: 400 };
 const SPAWN = { x: TOWN_OFF.x + 900, y: TOWN_OFF.y + 500 };
 const ZONE_IDS = ['town_main', 'grassland', 'forest', 'wasteland', 'mountain', 'swamp', 'desert', 'ice_lab', 'canyon', 'volcano', 'deep_sea', 'ruins', 'graveyard', 'sky_castle', 'fallen_church', 'abyssal_rift'];
-const ZONE_NAMES = ['はじまりの町', '草原', '知識の森', '荒野の戦場', '岩山', '呪われた沼地', '数学砂漠', '氷の研究所', '雷鳴の峡谷', '火山地帯', '深海の海岸', '廃墟の要塞', '夜霧の墓地', '天空城', '堕天の廃教会', '深淵の裂け目'];
+const ZONE_NAMES = ['はじまりの町', '草原', '古の森', '荒野の戦場', '岩山', '呪われた沼地', '灼熱の砂漠', '氷の遺跡', '雷鳴の峡谷', '火山地帯', '深海の海岸', '廃墟の要塞', '夜霧の墓地', '天空城', '堕天の廃教会', '深淵の裂け目'];
 const DUN = { x: 3700, y: 2600, w: 620, h: 520 };      // ダンジョン区域（マス内の座標）
 const LAIR = { x: 2400, y: 1500 };                       // 地域ボスの巣（マス内の座標）
 
@@ -338,6 +338,7 @@ function kill(ch, m, killer) {
         else if (m.kind === 5) { if (share >= 0.02) { loot.mats.push({ r: 4, n: 6 + (share >= 0.3 ? 4 : 0) }); loot.emg = 1; } }
         else if (m.kind === 4) { if (share >= 0.03) loot.mats.push({ r: Math.min(4, rar + 1), n: 3 + (killer && killer.id === pid ? 1 : 0) + (share >= 0.3 ? 2 : 0) }); }
         if (loot.mats.length || loot.frag != null || loot.qboss != null || loot.emg) toPlayer(q, 'field:loot', loot);
+        toPlayer(q, 'field:kill', { k: m.kind, z: m.zone });      // 倒すのに加わった人へ、「倒した」と知らせる（NPCのサイドミッションの数え上げに使う）
     });
     if (m.kind >= 3) toChannel(ch, 'field:announce', { text: '🏆 ' + m.nm + ' が倒された！（' + (killer ? killer.name : '？') + 'ほか ' + m.contrib.size + '人）', k: 'kill' });
     m.contrib.clear();
@@ -391,7 +392,7 @@ function dealHurt(ch, m, t, mult, cat) {
     const X = FieldCombat.ex;
     if (Math.random() < X(t, 'dodge')) { toPlayer(t, 'field:announce', { text: '💨 回避！', k: 'info' }); return; }      // 回避率：攻撃を完全に避ける
     let red = (cat === 'ranged' ? X(t, 'rangedDef') : X(t, 'meleeDef')) + (cat === 'big' ? X(t, 'skillDef') : 0) + X(t, 'elDef:' + (ZONE_EL[m.zone] || 'earth')) + (t.ultDefUntil > now ? X(t, 'ultDef') : 0);
-    const pct = hurtPct(m, t, mult, now) * (t.guardOn ? 0.25 : 1) * (1 - Math.min(0.85, red));      // ガード中は受けるダメージが1/4。各種防御力で、さらに軽減
+    const pct = hurtPct(m, t, mult, now) * (t.guardOn ? 0.25 : 1) * (FieldCombat.isMelee(t) ? FieldCombat.MELEE_DEF_RATE : 1) * (1 - Math.min(0.85, red));      // ガード中は受けるダメージが1/4。各種防御力で、さらに軽減
     if (pct > 0.0005) toPlayer(t, 'field:hurt', { pct: Math.round(pct * 1000) / 1000, by: m.id });
 }
 function inShape(f, x, y, a, r, w, arc, px, py) {

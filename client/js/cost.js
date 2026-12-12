@@ -67,6 +67,7 @@
         } catch (e) { /* 防具が読めなくても計算は続ける */ }
         (opt.skills || equippedSkills()).forEach(sk => items.push({ label: 'スキル ' + (sk.name || ''), cost: costOfSkill(sk), skill: true }));
         (opt.active || equippedActive()).forEach(sk => items.push({ label: 'アクティブ ' + (sk.name || ''), cost: costOfActiveSkill(sk), skill: true }));
+        try { if (global.SBSummoner) global.SBSummoner.costItems().forEach(it => items.push(it)); } catch (e) { /* サモナーの精霊（編成した「ソウル」）のコストも、同じ上限を分け合う */ }
         const cost = Math.round(items.reduce((a, b) => a + b.cost, 0) * 10) / 10, cap = capOf(total);
         const ratio = cost <= cap ? 1 : Math.max(MIN_RATIO, cap / cost);
         return { items: items, cost: cost, cap: cap, total: total, ratio: ratio, over: cost > cap };
@@ -107,10 +108,12 @@
             const eq = global.SBArmor ? SBArmor.equipped(hack) : {}, cand = [];
             Object.keys(names).forEach(k => { if (eq[k]) cand.push({ kind: 'armor', slot: k, cost: costOfArmor(eq[k]), label: names[k] + ' ' + (eq[k].name || '') }); });
             const sk = equippedSkills(); sk.forEach(x => cand.push({ kind: 'skill', id: x.id, cost: costOfSkill(x), label: 'スキル ' + (x.name || '') }));
+            try { if (global.SBSummoner) global.SBSummoner.costItems().forEach(x => cand.push({ kind: 'ally', id: x.id, cost: x.cost, label: x.label })); } catch (e) { /* 精霊も、外す候補に入れる */ }
             equippedActive().forEach(x => cand.push({ kind: 'active', id: x.id, cost: costOfActiveSkill(x), label: 'アクティブ ' + (x.name || '') }));
             if (!cand.length) break;
             cand.sort((a, b) => b.cost - a.cost); const t = cand[0];
             if (t.kind === 'armor') { delete hack.armorEq[t.slot]; }
+            else if (t.kind === 'ally') { if (!global.SBSummoner.removeFromParty(t.id)) break; }
             else if (t.kind === 'active') { try { const pl = player(); pl.skillSlots = (pl.skillSlots || []).map(x => (x && x.id === t.id) ? null : x); localStorage.setItem('player', JSON.stringify(pl)); } catch (e) { break; } }
             else { try { const ids = ActionSkills.loadLoadout().map(x => (x && x.id !== t.id) ? x.id : ''); ActionSkills.saveLoadout(ids); } catch (e) { break; } }
             removed.push(t.label);

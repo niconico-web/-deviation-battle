@@ -151,7 +151,7 @@ module.exports = function (io) {
         socket.on("stage:relay", (msg) => {
             const r = rooms.get(socketRoom.get(socket.id));
             if (!r || !msg || typeof msg.t !== "string" || msg.t.length > 12) return;
-            const hot = msg.t === "pos" || msg.t === "snap" || msg.t === "mn";   // 毎秒10回以上流れる「位置」「状態スナップショット」「ミニオンの位置」
+            const hot = msg.t === "pos" || msg.t === "snap" || msg.t === "mn" || msg.t === "sp";   // 毎秒10回前後流れる「位置」「状態スナップショット」「ミニオンの位置」「サモナーの精霊の位置」
             if (!hot) {   // 高頻度メッセージは固定形式なので毎回JSON化してサイズを測る必要はない（それ自体がCPUを食う）
                 let size = 0;
                 try { size = JSON.stringify(msg.d || {}).length; } catch (e) { return; }

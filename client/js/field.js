@@ -29,8 +29,8 @@
         return false;
     };
     const ZONES = [
-        ['town_main', 'はじまりの町', '#2f5233'], ['grassland', '草原', '#6b9b3a'], ['forest', '知識の森', '#1f4d3a'], ['wasteland', '荒野の戦場', '#8a7355'],
-        ['mountain', '岩山', '#6e6e6e'], ['swamp', '呪われた沼地', '#3d4a3a'], ['desert', '数学砂漠', '#c9a15a'], ['ice_lab', '氷の研究所', '#a7d8e8'],
+        ['town_main', 'はじまりの町', '#2f5233'], ['grassland', '草原', '#6b9b3a'], ['forest', '古の森', '#1f4d3a'], ['wasteland', '荒野の戦場', '#8a7355'],
+        ['mountain', '岩山', '#6e6e6e'], ['swamp', '呪われた沼地', '#3d4a3a'], ['desert', '灼熱の砂漠', '#c9a15a'], ['ice_lab', '氷の遺跡', '#a7d8e8'],
         ['canyon', '雷鳴の峡谷', '#5a4a6e'], ['volcano', '火山地帯', '#7a2e1d'], ['deep_sea', '深海の海岸', '#1a4a6e'], ['ruins', '廃墟の要塞', '#4a4a3a'],
         ['graveyard', '夜霧の墓地', '#2e2e3a'], ['sky_castle', '天空城', '#4a3b6b'], ['fallen_church', '堕天の廃教会', '#3a1a2e'], ['abyssal_rift', '深淵の裂け目', '#1a0a2e']
     ].map(z => ({ id: z[0], name: z[1], bg: z[2] }));
@@ -147,6 +147,7 @@
         socket.on('field:hit', onHit);
         socket.on('field:hurt', onHurt);
         socket.on('field:loot', onLoot);
+        socket.on('field:kill', (d) => { if (window.FieldNPC) FieldNPC.onKill(d); });      // NPCのサイドミッションの数え上げ
         socket.on('field:announce', (d) => { pushFeed(d.text, d.k); if (d.k === 'boss' && d.x != null) S.hint = { x: d.x, y: d.y, until: Date.now() + 60000 }; });
         socket.on('field:pos', (d) => { S.posFix = d; });
         socket.on('field:nope', () => toast('🔒 封印されている…（村長のクエストで、ダンジョンの主を倒して「封印の欠片」を手に入れよう）', 3500));
@@ -182,11 +183,11 @@
         addText(m.x + (Math.random() * 16 - 8), m.y - m.sz, (d.c ? '💥' : '') + Math.round(d.d) + '%', d.c ? '#ffd84a' : (mine ? '#ffffff' : '#9fb0c8'), mine ? (d.c ? 1.5 : 1.15) : 0.8);
     }
     // 他のプレイヤー（と自分のスキル）の攻撃の演出。形は、サーバーが決めた当たり判定そのもの
-    const FX_COL = { projectile: '#7fd1ff', laser: '#ff7ad9', slash: '#ffffff', nova: '#ffd84a', meteor: '#ff8a3d', orbit: '#9fe0a0', domain: '#b28cff', thrust: '#ffffff', flash: '#fff27a', barrage: '#ff9ad0', summon: '#9fe0a0' };
+    const FX_COL = { projectile: '#7fd1ff', laser: '#ff7ad9', slash: '#ffffff', nova: '#ffd84a', meteor: '#ff8a3d', orbit: '#9fe0a0', domain: '#b28cff', thrust: '#ffffff', flash: '#fff27a', barrage: '#ff9ad0', summon: '#9fe0a0', skeleton: '#e8e4d0', beast: '#ffb070', minefield: '#ffb04a', turret: '#9fd0ff', totem: '#c8a0ff', drone: '#a0ffe0' };
     function onFx(d) {
         if (d.by === myId() && !d.f) return;      // 自分の通常攻撃は、押した瞬間に自分で描いている
-        if (S.fxs.length > 24) S.fxs.shift();
-        S.fxs.push({ k: d.k, x: d.x, y: d.y, a: d.a || 0, r: d.r || 60, w: d.w || 0, arc: d.arc || 0, t: 0, life: d.d || (d.k === 'm' ? 0.4 : 0.2), col: FX_COL[d.f] || '#ffffff', mine: d.by === myId() });
+        if (S.fxs.length > 48) S.fxs.shift();
+        S.fxs.push({ ic: d.ic || '', k: d.k, x: d.x, y: d.y, a: d.a || 0, r: d.r || 60, w: d.w || 0, arc: d.arc || 0, t: 0, life: d.d || (d.k === 'm' ? 0.4 : 0.2), col: FX_COL[d.f] || '#ffffff', mine: d.by === myId() });
     }
     function onCast(d) {
         if (d.e != null) { S.energy = d.e; S.emax = d.max || S.emax; }
@@ -301,6 +302,10 @@
         CTX = ctx; const I = SBIso;
         for (let t = 0; t < TOWNS.length; t++) { const tw = TOWNS[t]; if (far(tw.rect.x + tw.rect.w / 2, tw.rect.y + tw.rect.h / 2, tw.rect.w)) continue; for (let i = 0; i < tw.objs.length; i++) { const o = tw.objs[i]; if (far(o.x, o.y, 200)) continue; list.push({ d: o.x + o.y, f: () => drawTownObj(ctx, o) }); } }
         stalls.forEach((s) => { if (!far(s.x, s.y, 200) && s.id !== myId()) list.push({ d: s.x + s.y, f: () => drawStall(ctx, s) }); });
+        if (window.FieldNPC) {      // 住人（NPC）と世界の祭壇
+            if (!S.npcInit) { S.npcInit = true; FieldNPC.init({ cellOrigin: cellOrigin, myId: myId, toast: toast, giveMaterials: giveMaterials, getPlayer: () => S.getPlayer && S.getPlayer(), isTouch: isTouch, local: () => S.local }); }
+            try { FieldNPC.collect(list, ctx, I, far, S.local); } catch (e) { console.warn('[Field] NPCの描画に失敗:', e); }
+        }
         try { if (window.SBCraft) SBCraft.collect(list, ctx, I, I.camX, I.camY, I.vw, I.vh); } catch (e) { /* 採取ポイントの描画に失敗してもフィールドは動かす */ }
         S.mobs.forEach((m) => { I.proj(m.x, m.y, null); if (I.sx < -170 || I.sx > I.vw + 170 || I.sy < -130 || I.sy > I.vh + 280) return; list.push({ d: m.x + m.y, f: () => drawMob(ctx, m) }); });
         S.shots.forEach((s) => { I.proj(s.x, s.y, null); if (I.sx < -60 || I.sx > I.vw + 60 || I.sy < -100 || I.sy > I.vh + 100) return; list.push({ d: s.x + s.y + 30, f: () => drawShot(ctx, s) }); });
@@ -356,6 +361,7 @@
             else if (f.k === 'l') { ctx.rotate(f.a); const len = f.r * Math.min(1, 0.4 + k * 3), w = Math.max(6, f.w); ctx.globalAlpha *= 0.4; ctx.fillRect(0, -w / 2, len, w); ctx.globalAlpha = Math.max(0, al); ctx.strokeRect(0, -w / 2, len, w); }
             else { ctx.beginPath(); ctx.arc(0, 0, f.r * (f.k === 'o' ? 1 : 0.4 + 0.6 * Math.min(1, k * 3)), 0, 6.2832); if (f.k !== 'o') { ctx.globalAlpha *= 0.25; ctx.fill(); ctx.globalAlpha = Math.max(0, al); } ctx.stroke(); }
             ctx.globalAlpha = 1; I.groundEnd(ctx);
+            if (f.ic) { I.proj(f.x, f.y, null); ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.globalAlpha = Math.max(0, 1 - k * 0.5); ctx.fillText(f.ic, I.sx, I.sy - 8 + (f.k === 'o' ? Math.sin(performance.now() / 160 + f.x) * 2 : 0)); ctx.globalAlpha = 1; }      // 召喚・設置系の絵文字（砲台・地雷・トーテム…）
         }
         ctx.globalAlpha = 1;
     }
@@ -468,6 +474,7 @@
     }
     // 敵をタップ：その敵に向かって攻撃（届かなければ、近づくよう知らせる）
     function tap(sx, sy, local) {      // sx, sy は画面の座標（斜め視点なので、敵の絵の中心との距離で当たりを見る）
+        if (window.FieldNPC && FieldNPC.tap(sx, sy, local)) return true;      // 住人・祭壇
         { const o = townObjNear(local, 700); if (o) { SBIso.proj(o.x, o.y, null); if (Math.hypot(SBIso.sx - sx, SBIso.sy - 40 - sy) < 56) { if (townObjNear(local, 160)) return townInteract(local); toast('もう少し近づこう', 1200); return true; } } }
         if (window.SBCraft) { const n = SBCraft.nearNode(local, 900); if (n) { SBIso.proj(n.x, n.y, null); if (Math.hypot(SBIso.sx - sx, SBIso.sy - 26 - sy) < 46) { if (SBCraft.nearNode(local, 140)) SBCraft.gather(n, local); else toast('もう少し近づこう', 1200); return true; } } }
         { const g = gateNear(local, 900); if (g) { SBIso.proj(g.x, g.y, null); if (Math.hypot(SBIso.sx - sx, SBIso.sy - 50 - sy) < 70) { if (gateNear(local, 170)) return enterDungeon(g); toast('入口にもう少し近づこう', 1400); return true; } } }
@@ -619,6 +626,7 @@
             if (repeat) return false;
             const g = gateNear(S.local, 170); if (g) { enterDungeon(g); return true; }
             if (window.SBCraft) { const n = SBCraft.nearNode(S.local, 130); if (n) { SBCraft.gather(n, S.local); return true; } }
+            if (window.FieldNPC && S.local && FieldNPC.interact(S.local)) return true;      // 住人・祭壇
             if (townInteract(S.local)) return true;
             return false;
         }
@@ -801,7 +809,7 @@
         layout: L, zones: ZONES, zoneAt: zoneAt, zoneLabel: zoneLabel, collides: collides, recLevel: recLevel,
         bind: bind, onJoin: onJoin, setActive: setActive, ensureHud: ensureHud,
         update: update, collect: collect, homeSpawn: homeSpawn, townInteract: townInteract, toast: toast, say: (x, y, t, c) => addText(x, y, t, c, 1.1), guard: guard, dash: dash, ultimate: ultimate, enterGate: () => { const g = gateNear(S.local, 170); return g ? enterDungeon(g) : false; }, groundFx: groundFx, drawTop: drawTop, key: key, mouse: mouse, isSafe: isSafe, isTouch: isTouch,
-        attack: attack, cast: cast, tap: tap, speedMul: () => (S.buf.haste > Date.now() ? 1.3 : 1) * (1 + ((S.ex && S.ex.moveSpd) || 0)), setHeld: (v) => { S.attackHeld = !!v; }, talkVillageHead: talkVillageHead,
+        attack: attack, cast: cast, tap: tap, speedMul: () => (S.buf.haste > Date.now() ? 1.3 : 1) * (1 + ((S.ex && S.ex.moveSpd) || 0)) * (weaponDef().kind === 'proj' ? 0.85 : 1), setHeld: (v) => { S.attackHeld = !!v; }, talkVillageHead: talkVillageHead,      // speedMul：遠距離武器を持つと移動速度-15%
         shakeAmount: () => S.shake > 0 ? 3 : 0,
         _state: S
     };

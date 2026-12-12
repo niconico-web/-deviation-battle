@@ -65,8 +65,9 @@
     // 通常攻撃もエネルギーを使う：1秒ぶん連打したときの消費量（武器の攻撃間隔に比例。重い武器ほど1振りが高い）
     const ATK_ENERGY_PER_SEC = 4;
     // 溜め（詠唱）：この形のスキルは、ボタンを押してから発動までこの秒数のあいだ動けない（攻撃・ダッシュ・ほかのスキルもできない）。スタンされると中断
-    const CHARGE_SEC = { laser: 0.8, barrage: 1.2, domain: 1.5, summon: 1.2 };
-    const CHARGE_NAME = { laser: 'レーザー', barrage: '包囲弾幕', domain: '結界（領域）', summon: 'ミニオン召喚' };
+    const CHARGE_SEC = { laser: 0.8, barrage: 1.2, domain: 1.5, summon: 1.2, skeleton: 1.2, beast: 1.4, minefield: 0.5, turret: 0.6, totem: 0.8, drone: 0.6 };
+    const CHARGE_NAME = { laser: 'レーザー', barrage: '包囲弾幕', domain: '結界（領域）', summon: 'ミニオン召喚', skeleton: '骸骨召喚', beast: '召喚獣', minefield: '地雷原', turret: '固定砲台', totem: 'トーテム', drone: 'ドローン' };
+    const DEP_KIND = { skeleton: 'chaser', beast: 'chaser', minefield: 'mine', turret: 'turret', totem: 'totem', drone: 'drone' };      // 召喚・設置系（action-skills.js の DEPLOY）。Extendの「召喚物〜」が効く
     // 守りの溜め：ボタンを押し続けて GUARD_CHARGE 秒溜めると、GUARD_SEC 秒のあいだ相手の攻撃を完全に防ぐバリアが張れる（そのあいだ動ける）。使ったあとは GUARD_CD 秒使えない
     const GUARD_CHARGE = 3, GUARD_SEC = 3, GUARD_CD = 15;
 // ジャストパリィ：敵の攻撃が当たる直前（PARRY_WINDOW秒以内）にバリアボタンを押す（長押しでなく、ポンと押す）と、受けるダメージが1になる。押したあと PARRY_CD 秒は次のパリィが効かない（連打でごまかせない）
@@ -99,9 +100,13 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ---------- プレイヤーの戦闘ステータス ----------
     let base = { maxHp: 50, atk: 70, def: 50, speed: 30, special: 50 };
     try { const s = getStatsFromPlayer(pdata, true); if (s) base = Object.assign(base, s); } catch (e) { /* 既定値のまま */ }
+    // 武器が参照するステータス：刀・双剣・銃・弓は「技量」を参照する（技量1ポイントは攻撃2.5ポイントぶん。基礎値50）。ほかの武器は攻撃を参照する（フィールドの FieldCombat と同じ決まり）
+    const DEX_WEAPONS = ['katana', 'dual_swords', 'pistol', 'bow'];
+    let dexVal = 50; try { if (window.SBPoints && SBPoints.dex) dexVal = SBPoints.dex(pdata); } catch (e) { /* 既定の50 */ }
+    const atkRef = DEX_WEAPONS.indexOf(weapon.type) >= 0 ? Math.max(base.atk * 0.6, base.atk + (dexVal - 50) * 2.5) : base.atk;
     const P = {
         maxHp: Math.max(10, Math.round((100 + base.maxHp * 2) * Math.max(0.2, 1 + A('hpPct')) * (A('hpHalf') > 0 ? 0.5 : 1))),      // 脆き砲台：最大HPの上限が50%で固定
-        atkMul: (0.6 + base.atk / 150) * Math.max(0.2, 1 + A('atkPct')),
+        atkMul: (0.6 + atkRef / 150) * Math.max(0.2, 1 + A('atkPct')) * (T.kind === 'proj' ? 1 : 1.35),      // 近距離は敵に近づくぶんリスクが高いので、威力+35%（フィールドと同じ）
         def: base.def * (1 + A('defPct')),
         move: 235 * (1 + Math.min(base.speed, 300) / 700) * Math.max(0.35, 1 + A('moveSpd')),
         special: base.special,
@@ -383,6 +388,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (typeof d.av === 'string' && d.av.length < 80 && window.SBPix && SBPix.cleanAvatar) a.av = SBPix.cleanAvatar(d.av);
         if (d.ti !== undefined) a.ti = (window.SBAch && SBAch.isTitleText(d.ti)) ? d.ti : ''; }
                 break;
+            case 'sp':      // 仲間のサモナーの精霊（見た目だけ。ダメージは持ち主の画面で決まる）
+                if (window.Summoner && m.from !== myId) Summoner.netRecv(m.from, d);
+                break;
             case 'esc':     // 無限回廊：仲間が脱出した（倒れた扱いにして、敵に狙われないようにする）
                 if (a) { a.esc = true; a.dead = true; popups.push({ x: a.x, y: a.y - 30, t: 1.6, text: '脱出！', c: '#9fe8ff', big: true }); }
                 break;
@@ -424,7 +432,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 break;
             case 'mn':      // 他のプレイヤーのミニオン（位置・向き・攻撃の動作）。対人戦では、相手チームのものは赤く表示する
                 if (a && d && Array.isArray(d.l)) {
-                    const nowMs = performance.now(), prev = remoteMinions[m.from], list = d.l.slice(0, 12);
+                    const nowMs = performance.now(), prev = remoteMinions[m.from], list = d.l.slice(0, 16);
                     if (prev && d.q != null && prev.q != null && d.q <= prev.q && d.q > prev.q - 50) break;      // 古い・順番が入れ替わった更新は捨てる
                     const dtM = prev ? clamp((nowMs - prev.at) / 1000, 0.03, 0.5) : 0.1;
                     remoteMinions[m.from] = {
@@ -433,7 +441,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                             const tx = clamp(Number(q[0]) || 0, 0, WORLD_W), ty = clamp(Number(q[1]) || 0, 0, WORLD_H), o = prev && prev.l[k];      // 番号 k が同じものを同じミニオンとみなす
                             let vx = 0, vy = 0, x = tx, y = ty;
                             if (o) { x = o.x; y = o.y; vx = clamp((tx - o.tx) / dtM, -700, 700); vy = clamp((ty - o.ty) / dtM, -700, 700); if (Math.hypot(tx - o.tx, ty - o.ty) > 260) { x = tx; y = ty; vx = vy = 0; } }
-                            return { x: x, y: y, tx: tx, ty: ty, vx: vx, vy: vy, r: clamp(Number(q[2]) || 14, 6, 40), t: Number(q[3]) || 0, face: Number(q[4]) || 0, lunge: Number(q[5]) ? 0.15 : (o ? Math.max(0, o.lunge - dtM) : 0) };
+                            return { x: x, y: y, tx: tx, ty: ty, vx: vx, vy: vy, r: clamp(Number(q[2]) || 14, 6, 40), t: Number(q[3]) || 0, face: Number(q[4]) || 0, lunge: Number(q[5]) ? 0.15 : (o ? Math.max(0, o.lunge - dtM) : 0), kind: DEP_NAME[Number(q[6]) | 0] === 'chaser' ? undefined : DEP_NAME[Number(q[6]) | 0], art: ART_NAME[Number(q[7]) | 0] || undefined };
                         })
                     };
                 }
@@ -1330,9 +1338,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             e.flash = 0.05; return;
         }
         if (window.ClassPerks && dmg > 0) dmg = ClassPerks.dealMul(e, dmg);              // 職業パーク：与ダメージの補正
+        if (window.Summoner && dmg > 0) dmg = Summoner.dealMul(e, dmg, o);               // サモナー：憑依中の攻撃力など
         const els = SE ? (o.el !== undefined ? o.el : WEL) : [];
         if (els && els.length && dmg > 0) dmg += elemHit(e, dmg, els, o);
-        const d = { eid: e.id, dmg: dmg, st: o.st || null, kx: o.kx || 0, ky: o.ky || 0, by: myId, crit: !!o.crit };
+        const d = { eid: e.id, dmg: dmg, st: o.st || null, kx: o.kx || 0, ky: o.ky || 0, by: myId, crit: !!o.crit, sp: !!o.sp };      // sp：精霊の攻撃（ソウルは得られない）
         if (dmg > 0) {
             run.stats.dmg += dmg;
             popups.push({ x: e.x + rnd(-8, 8), y: e.y - e.r - 6, t: 0.7, text: String(Math.round(dmg)), c: o.crit ? '#ffd84a' : (o.elc || '#fff'), big: !!o.crit });
@@ -1343,6 +1352,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (dmg > 0 && window.ClassPerks) ClassPerks.afterDeal(e, dmg);
         if (dmg > 0 && !accBusy) accEvent('hit');
     }
+    const BOSS_KB_MUL = 0.3;      // ボスが受けるノックバックの強さ（1が通常の敵と同じ）
     function applyHit(d) {
         let e = enemies.find(x => x.id === d.eid);
         if (e && e.arch === 'wseg') { const bb = gmBoss(); if (!bb) return; d = Object.assign({}, d, { dmg: d.dmg * (G.wm === 'D' ? 3 : 0.35) }); e = bb; }      // ワールドワームの長い体：どこを叩いても、ワーム本体のダメージ（普段は小さく、引きずり出した間は大きく）
@@ -1351,7 +1361,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const duM = GMK === 'duality' ? duHitMul(e, d) : 1; if (duM <= 0) return;      // 大討伐戦：バリア・クリスタルの色の判定
         const amp = (e.st.curseT > 0 ? 1.2 : 1) * (e.vuln > 0 ? 1.3 : 1) * duM;
         e.hp -= d.dmg * amp * (e.takeMul || 1);      // 防御（無限回廊の敵）
-        e.kx += d.kx; e.ky += d.ky;
+        { const kbm = e.boss ? BOSS_KB_MUL : 1; e.kx += d.kx * kbm; e.ky += d.ky * kbm; }      // ボスは、ノックバックしにくい
         const s = d.st;
         if (s) {
             { const dd = 1 + A('debuffDur'), dp = 1 + A('debuffPow');      // Extend：デバフ効果時間・効果上昇
@@ -1364,6 +1374,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (s.blind) e.st.blindT = 2.5;
             if (s.curse) e.st.curseT = 6;
         }
+        e.lastSp = !!d.sp;
         if (e.hp <= 0) killEnemy(e, d.by);
     }
 
@@ -1391,7 +1402,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const others = main && enemies.some(o => o !== e && o.boss && !o.echo && !o.dead && o.hp > 0);
         const last = main && !others && !(GMK === 'velzark' && !G.vzF);                    // 最後の1体を倒したときだけクリア＆ボスドロップ（ヴェルスザークは、合体するまでは「最後」ではない）
         if (window.SBSound) { SBSound.sfx(last ? 'bossdie' : (e.boss ? 'bossdie' : 'die')); if (last) SBSound.bgm('victory', stage.id); }      // 倒した：勝利の曲（結果画面へ）
-        const ev = { id: e.id, x: e.x, y: e.y, boss: last, part: (main && !last && !RUSH_ON) || !!e.noLoot, echo: !!e.echo, elite: !!e.elite, by: by, ilvl: SC.ilvl, ico: e.def.icon, col: e.def.color || '#fff', r: e.r };
+        const ev = { id: e.id, x: e.x, y: e.y, boss: last, part: (main && !last && !RUSH_ON) || !!e.noLoot, echo: !!e.echo, elite: !!e.elite, by: by, ilvl: SC.ilvl, ico: e.def.icon, col: e.def.color || '#fff', r: e.r, nm: String(e.def.name || ''), ar: e.arch || 'chaser', bs: !!e.boss, sp: !!e.lastSp };      // nm・ar・bs・sp：サモナーのソウル用（名前・動き・ボスか・精霊が倒したか）
         if (RUSH_ON && main) {      // ボスラッシュ：1体ごとに報酬（rb=1）、フェーズの最後の1体は豪華（rb=2）
             const pd = RUSHD.phases[Math.max(0, RS.ph - 1)] || RUSHD.phases[0];
             ev.rb = last ? 2 : 1; ev.ph = RS.ph; ev.fin = !!pd.final; ev.lw = pd.lootWorld; ev.ilvl = pd.ilvl; ev.src = e.rushSrc || '';
@@ -1552,6 +1563,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return null;
     }
     function onKillEvent(ev) {
+        if (window.Summoner && ev.by === myId) Summoner.onKill(ev);      // サモナー：ソウルを得る（自分が倒したときだけ）
         LT = lootCtx(ev);
         const own = !TX && !CORR_ON; if (own) TX = HW.load();
         try { onKillEvent0(ev); } finally { LT = null; if (own) { const d = TX; TX = null; HW.save(d); } }
@@ -1857,12 +1869,14 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const defNow = P.def * (me.fortifyT > 0 ? 1 + 0.4 * (1 + A('buffPow')) : 1);      // バフ効果上昇
         const red = Math.min(0.55, defNow / (defNow + 250));
         let dmg = raw * REF_HP * (1 - red) * (1 - Math.min(0.75, Math.max(-0.5, A('dr') + (me.hp / me.maxHp <= 0.3 ? A('lowHpDr') : 0)))) * (1 + A('dmgTaken')) * (1 - Math.min(0.6, A('xDef'))) * (Date.now() < (me.ultDefAt || 0) ? 1 - Math.min(0.5, A('ultDef')) : 1);      // Extend：各種防御力／必殺技のあとの防御
+        if (T.kind !== 'proj') dmg *= 0.85;                                    // 近距離武器：被ダメージ-15%
         if (AB('re_miserable')) dmg *= 0.8;                                    // リ・ミゼラブル：敵の攻撃0.8倍
         if (window.ClassFx) dmg *= ClassFx.incomingMul();                       // 職業：不動の城
         if (me.cutT > 0) dmg *= (me.cutMul || 0.5);                             // 職業：ジャガーノートの突進中は、受けるダメージを50%カット
         if (GMK === 'duality' && me.chill > 0) dmg *= 1 + Math.min(0.5, me.chill * 0.05);      // 悪寒：防御DOWN
         dmg = Math.max(1, Math.round(dmg));
         if (parried) dmg = 1;      // ジャストパリィ：1ダメージに抑える
+        if (window.Summoner && Summoner.possessed()) { dmg = Summoner.absorb(dmg); if (dmg <= 0) { me.inv = 0.5; me.flash = 0.2; return; } }      // サモナー：憑依した精霊が肩代わり
         if (me.barrierHp > 0) { const ab = Math.min(dmg, me.barrierHp); me.barrierHp -= ab; dmg -= ab; popups.push({ x: me.x, y: me.y - 30, t: 0.7, text: 'BARRIER-' + Math.round(ab), c: '#7fc8ff' }); me.inv = 0.3; if (dmg <= 0) return; }
         me.hp -= dmg; me.inv = 0.6 + A('iframe'); me.flash = 0.2;
         if (GMK === 'worm') wormShove();      // ワーム：攻撃を受けると、ワームから離れる向きに吹き飛ぶ（縁の近くでは、落ちる危険）
@@ -1976,6 +1990,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 }
             }
         });
+        if (T.kind !== 'proj' && !e.isAlly) { const nowT = Date.now(); if (nowT - (me.mhT || 0) > 200) { me.mhT = nowT; me.mhN = 0; } if (me.mhN < 4) { me.mhN++; addHp(me.maxHp * 0.004); } }      // 近距離：当てるほど少し回復（1振り最大4体）
         if (A('lifesteal') > 0) addHp(Math.min(h.dmg * A('lifesteal'), me.maxHp * 0.06));   // 1回の命中で回復するのは最大HPの6%まで
         return { st: Object.keys(st).length ? st : null, extra: extra };
     }
@@ -2404,7 +2419,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const swingD = { k: cs.units.some(u => u.kind === 'melee') ? 'cone' : 'proj', dir: 1, fin: false }; mySwing(swingD);
     }
     function doAttack() {
-        const atkCost = Math.max(1, Math.round(P.cd * ATK_ENERGY_PER_SEC * 10) / 10);
+        const atkCost = Math.max(1, Math.round(P.cd * ATK_ENERGY_PER_SEC * (T.kind === 'proj' ? 1 : 0.6) * 10) / 10);      // 近距離は消費-40%
         if (me.energy < atkCost) { me.atkCd = 0.2; flashEnergy(); return; }   // エネルギー切れ：クイズに正解して回復
         me.energy -= atkCost; updateEnergyUI();
         const ang = aimAngle(); me.ang = ang;
@@ -2578,7 +2593,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         let knock = 40;
         if (has('knockback')) knock += 300;
         if (has('gravity')) knock -= 260 + 40;     // 負の値＝自分の方へ引き寄せる
-        const a = Math.atan2(e.y - me.y, e.x - me.x), res = e.boss ? 0.4 : 1;
+        const a = Math.atan2(e.y - me.y, e.x - me.x), res = 1;      // ボスの分は applyHit でまとめて弱める
         if (hasDmg && dmg > 0) {
             if (has('drain')) healMe(dmg * 0.3);
             if (has('voidrend')) healMe(dmg * 0.6);
@@ -2663,7 +2678,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             selfDamage: hp => { if (me.dead || hp <= 0) return; me.hp = Math.max(1, me.hp - hp); popups.push({ x: me.x, y: me.y - 24, t: 0.8, text: '-' + Math.round(hp), c: '#ff7b7b', big: true }); },
             killSelf: () => { if (me.dead) return; me.inv = 0; me.invHard = 0; me.guardT = 0; me.barrierHp = 0; me.shield = false; const d0 = agg.stats.dodge; agg.stats.dodge = 0; try { hurtMe(99); } finally { agg.stats.dodge = d0; } },
             allyBarrier: (id, sec) => netSend('pbar', { to: id, t: sec }),
-            world: () => ({ w: WORLD_W, h: WORLD_H }), isRun: () => run.phase === 'run',
+            world: () => ({ w: WORLD_W, h: WORLD_H }), isRun: () => run.phase === 'run', refHp: () => REF_HP, net: (t, d) => netSend(t, d),
             slots: () => skillSlots, distSeg: distSeg,
             nearestEnemy: (x, y, maxD) => nearestEnemy(x, y, maxD),
             skillHit: (e, b, hasDmg, eff, ang) => skillHit(e, b, hasDmg, eff, ang),
@@ -2688,6 +2703,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         };
         if (window.ClassFx) ClassFx.setup(bridge);
         if (window.ClassForms) ClassForms.setBridge(bridge);
+        if (window.Summoner) Summoner.setup(bridge);      // サモナー：精霊・憑依・ソウル
     }
 
     const cfRate = {};      // 他のプレイヤーの職業スキルの再現を、1秒に8回までにする（送られすぎ対策）
@@ -2718,7 +2734,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (GMK === 'dimension' && G.dp === 1) { if (isHost) hostReflect(me.x, me.y); else netSend('refl', { x: Math.round(me.x), y: Math.round(me.y) }); }   // スキルのタイミングで放射弾を跳ね返す
         const p = s.params, ang = aimAngle(); me.ang = ang;
         popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: s.skill.name, c: '#9df0ff' });
-        if (p.form !== 'domain' && p.form !== 'summon') p.effects.forEach(k => { if (SELF_FX.indexOf(k) >= 0) applySelfFx(k); });   // 領域は中にいる間だけ、ミニオン召喚はミニオンがいる間だけ効く
+        if (p.form !== 'domain' && p.form !== 'summon' && !DEP_KIND[p.form]) p.effects.forEach(k => { if (SELF_FX.indexOf(k) >= 0) applySelfFx(k); });   // 領域は中にいる間だけ、ミニオン召喚はミニオンがいる間だけ効く
         const eff = p.effects.filter(k => k !== 'damage' && SELF_FX.indexOf(k) < 0);
         if (p.element) eff.push('el:' + p.element);       // スキルの属性（skillHit が読む）
         const hasDmg = p.effects.indexOf('damage') >= 0;
@@ -2861,6 +2877,18 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                     }
                     netSend('shot', { s: sk });
                 });
+            });
+        } else if (DEP_KIND[p.form]) {
+            // 召喚・設置系（骸骨・召喚獣・地雷原・固定砲台・トーテム・ドローン）：配置ごとに1つ。同じスキルをもう一度使ったら、前のものは消える
+            const selfFx = p.effects.filter(k => SELF_FX.indexOf(k) >= 0), col = domColor(p, selfFx), kd = DEP_KIND[p.form];
+            minions = minions.filter(m => m.sid !== skillId);
+            pieces.forEach((q, i) => {
+                if (minions.length >= 20) return;
+                const sLife = p.duration * (1 + 0.5 * (A('sumHp') + 0.5 * A('sumDef'))), sa = 1 + A('sumAtk'), sp = 1 + A('sumSpd'), sr = 1 + A('sumArea');      // Extend：召喚物HP・防御＝長持ち／スピード＝速い／範囲＝大きく・広く／攻撃力＝威力
+                const m = { id: myId + '_m' + Date.now().toString(36) + i, sid: skillId, idx: i, kind: kd, art: p.art || kd, x: q.x, y: q.y, r: (kd === 'chaser' ? 13 * (p.big || 1) + 6 * q.s : 15 + 4 * q.s) * sr, t: sLife, max: sLife, atkT: 0.5 + i * 0.12, cc: 0, spd: (p.speed || 0) * sp, atkCd: (p.atkCd || 1) / sp,
+                    base: base * q.k * sa, hasDmg: hasDmg, eff: eff, fx: selfFx, c: col, face: 0, lunge: 0, range: (p.range || 300) * sr, bspd: p.bulletSpeed || 520, arm: p.arm || 0, trig: (p.trig || 38) * sr, blast: (p.blast || 100) * sr, tick: p.tick || 1.2, rad: (p.radius || 170) * sr, ang0: ang };
+                minions.push(m);
+                fx.push({ k: 'ring', x: m.x, y: m.y, r: 0, max: 46, t: 0.4, life: 0.4, c: col, fill: true });
             });
         } else if (p.form === 'summon') {
             // ミニオン召喚：配置ごとに1体。同じスキルをもう一度使ったら、前のミニオンは消える
@@ -3006,6 +3034,41 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.save(); ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👩‍⚕️', HEALER.x, HEALER.y);
         ctx.font = '12px sans-serif'; ctx.fillText('🪄', HEALER.x + 14, HEALER.y - 8); ctx.restore();
     }
+    // 召喚・設置系の動き（地雷＝敵が近づくと爆発／砲台＝動かずに撃つ／トーテム＝一定間隔でまわりにダメージ／ドローン＝自分のまわりを飛んで撃つ）
+    function updateDeploy(m, dt) {
+        m.t -= dt; m.lunge = Math.max(0, m.lunge - dt); m.atkT -= dt;
+        const nearest = (x, y, rng) => { let t = null, bd = rng; enemies.forEach(e => { if (e.hp > 0) { const d = dist(x, y, e.x, e.y) - e.r; if (d < bd) { bd = d; t = e; } } }); return t; };
+        const fire = (tgt) => {
+            const a = Math.atan2(tgt.y - m.y, tgt.x - m.x), vx = Math.cos(a) * m.bspd, vy = Math.sin(a) * m.bspd, life = m.range / m.bspd + 0.25;
+            myShots.push({ x: m.x, y: m.y, vx: vx, vy: vy, r: 7, life: life, pierce: 0, hit: {}, homing: false, c: m.c, skill: { base: m.base, hasDmg: m.hasDmg, eff: m.eff } });
+            netSend('shot', { s: [{ x: Math.round(m.x), y: Math.round(m.y), vx: Math.round(vx), vy: Math.round(vy), r: 7, life: +life.toFixed(2), pierce: 0, c: m.c }] });
+            m.face = a; m.lunge = 0.12;
+        };
+        if (m.kind === 'mine') {
+            m.arm -= dt; if (m.arm > 0) return;
+            const trg = enemies.find(e => e.hp > 0 && dist(m.x, m.y, e.x, e.y) <= m.trig + e.r);
+            if (trg) {
+                fx.push({ k: 'ring', x: m.x, y: m.y, r: 0, max: m.blast, t: 0.45, life: 0.45, c: '#ffb04a', fill: true }); fx.push({ k: 'ring', x: m.x, y: m.y, r: 0, max: m.blast * 0.6, t: 0.3, life: 0.3, c: '#fff1c8' });
+                enemies.forEach(e => { if (e.hp > 0 && dist(m.x, m.y, e.x, e.y) <= m.blast + e.r) skillHit(e, m.base, m.hasDmg, m.eff, Math.atan2(e.y - m.y, e.x - m.x)); });
+                m.t = 0;      // 一度きり
+            }
+        } else if (m.kind === 'turret') {
+            const tgt = nearest(m.x, m.y, m.range); if (tgt) m.face = Math.atan2(tgt.y - m.y, tgt.x - m.x);
+            if (tgt && m.atkT <= 0) { m.atkT = m.atkCd; fire(tgt); }
+        } else if (m.kind === 'totem') {
+            m.tk = (m.tk === undefined ? m.tick * 0.5 : m.tk) - dt;
+            if (m.tk <= 0) {
+                m.tk = m.tick; let any = false;
+                enemies.forEach(e => { if (e.hp > 0 && dist(m.x, m.y, e.x, e.y) <= m.rad + e.r) { any = true; skillHit(e, m.base, m.hasDmg, m.eff, Math.atan2(e.y - m.y, e.x - m.x)); } });
+                fx.push({ k: 'ring', x: m.x, y: m.y, r: m.rad * 0.3, max: m.rad, t: 0.5, life: 0.5, c: m.c }); void any;
+            }
+        } else if (m.kind === 'drone') {
+            const tn = performance.now() / 1000, n = Math.max(1, minions.filter(q => q.sid === m.sid).length), an = tn * 1.5 + m.idx * Math.PI * 2 / n, tx = me.x + Math.cos(an) * 72, ty = me.y + Math.sin(an) * 72 - 26;
+            const k = 1 - Math.exp(-dt * 7); m.x += (tx - m.x) * k; m.y += (ty - m.y) * k;
+            const tgt = nearest(m.x, m.y, m.range); if (tgt) m.face = Math.atan2(tgt.y - m.y, tgt.x - m.x);
+            if (tgt && m.atkT <= 0) { m.atkT = m.atkCd; fire(tgt); }
+        }
+    }
     function updateMinions(dt) {
         if (me.dead) minions = [];
         if (minions.length) {
@@ -3014,6 +3077,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             auraT -= dt;
             if (auraT <= 0) { auraT = 0.4; const auraFx = minions[0].fx; if (auraFx && auraFx.length) applyAuraFx(auraFx); }
             minions.forEach(m => {
+                if (m.kind && m.kind !== 'chaser') { updateDeploy(m, dt); return; }      // 地雷・砲台・トーテム・ドローン
                 m.t -= dt; m.lunge = Math.max(0, m.lunge - dt);
                 let tgt = null, bd = 650;
                 enemies.forEach(e => { if (e.hp > 0) { const d = dist(m.x, m.y, e.x, e.y) - e.r; if (d < bd) { bd = d; tgt = e; } } });
@@ -3038,7 +3102,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         minionSendT -= dt;
         if (minionSendT <= 0 && (minions.length || hadMinions)) {
             minionSendT = 1 / 15; minionSeq++;
-            netSend('mn', { q: minionSeq, l: minions.slice(0, 12).map(m => [Math.round(m.x), Math.round(m.y), Math.round(m.r), Math.round(m.t * 10) / 10, +(m.face || 0).toFixed(2), m.lunge > 0 ? 1 : 0]), c: minions[0] ? minions[0].c : '#9df0ff' });
+            netSend('mn', { q: minionSeq, l: minions.slice(0, 16).map(m => [Math.round(m.x), Math.round(m.y), Math.round(m.r), Math.round(m.t * 10) / 10, +(m.face || 0).toFixed(2), m.lunge > 0 ? 1 : 0, DEP_CODE[m.kind] || 0, ART_CODE[m.art] || 0]), c: minions[0] ? minions[0].c : '#9df0ff' });
             if (!minions.length) hadMinions = false;
         }
         // 他のプレイヤーのミニオン：届いた位置へ、速度を使って先読みしながら滑らかに近づく。更新が1秒途絶えたら消す
@@ -3049,13 +3113,24 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             rm.l.forEach(q => { const px = q.tx + q.vx * age, py = q.ty + q.vy * age; q.x += (px - q.x) * kR; q.y += (py - q.y) * kR; if (q.lunge > 0) q.lunge -= dt; });
         });
     }
-    function drawMinionBody(x, y, r, c, face, frac, hostile, lunge) {
+    const DEP_CODE = { chaser: 0, mine: 1, turret: 2, totem: 3, drone: 4 }, DEP_NAME = ['chaser', 'mine', 'turret', 'totem', 'drone'], ART_CODE = { skeleton: 1, beast: 2 }, ART_NAME = [null, 'skeleton', 'beast'];
+    function drawMinionBody(x, y, r, c, face, frac, hostile, lunge, kind, art) {
         const tn = performance.now() / 1000, bob = Math.sin(tn * 6 + x * 0.05) * 2;
         const ox = Math.cos(face) * (lunge ? 8 : 0), oy = Math.sin(face) * (lunge ? 8 : 0);
         ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(x, y + r * 0.8, r * 0.9, r * 0.35, 0, 0, 7); ctx.fill();
         const col = hostile ? '#ff6a6a' : c;
+        if (kind === 'mine' || kind === 'turret' || kind === 'totem' || kind === 'drone') {      // 設置物・ドローンの見た目
+            ctx.save(); ctx.translate(x, y);
+            if (kind === 'mine') { ctx.fillStyle = '#3a3a44'; ctx.beginPath(); ctx.arc(0, 0, r * 0.8, 0, 7); ctx.fill(); ctx.strokeStyle = '#8a8a98'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = (Math.floor(tn * 4) % 2) ? '#ff4a4a' : '#7a2a2a'; ctx.beginPath(); ctx.arc(0, 0, r * 0.25, 0, 7); ctx.fill(); }
+            else if (kind === 'turret') { ctx.fillStyle = '#4a4f5c'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); ctx.strokeStyle = '#9aa0b0'; ctx.lineWidth = 2; ctx.stroke(); ctx.rotate(face); ctx.fillStyle = col; ctx.fillRect(0, -r * 0.28, r * 1.5 - (lunge ? 5 : 0), r * 0.56); ctx.fillStyle = '#d8dce8'; ctx.beginPath(); ctx.arc(0, 0, r * 0.4, 0, 7); ctx.fill(); }
+            else if (kind === 'totem') { ctx.fillStyle = '#6a4a2e'; ctx.fillRect(-r * 0.45, -r * 1.7, r * 0.9, r * 1.7); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, -r * 1.7, r * 0.7, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(-r * 0.3, -r * 1.85, r * 0.2, r * 0.25); ctx.fillRect(r * 0.1, -r * 1.85, r * 0.2, r * 0.25); ctx.globalAlpha = 0.35 + 0.3 * Math.sin(tn * 5); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, -r * 1.7, r * 1.1, 0, 7); ctx.stroke(); }
+            else { ctx.translate(0, bob * 2); ctx.fillStyle = '#c9ced8'; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.9, r * 0.55, 0, 0, 7); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(0, 0, r * 0.35, 0, 7); ctx.fill(); ctx.strokeStyle = '#eef'; ctx.lineWidth = 2; const sp = tn * 30; ctx.beginPath(); ctx.moveTo(-r * 1.1 * Math.cos(sp), -r * 0.7); ctx.lineTo(r * 1.1 * Math.cos(sp), -r * 0.7); ctx.stroke(); }
+            ctx.restore();
+            if (frac < 1 && kind !== 'mine') { ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, frac)); ctx.stroke(); }
+            return;
+        }
         if (window.SBPix && SBPix.on() && SBPix.drawEnemy) {      // ドット絵のミニオン（召喚した相棒）
-            SBPix.drawEnemy(ctx, x + ox, y + oy, r, 'chaser', col, { left: Math.cos(face) < 0, seed: x * 0.1, now: performance.now() });
+            SBPix.drawEnemy(ctx, x + ox, y + oy, r, art === 'beast' ? 'charger' : (art === 'skeleton' ? 'tank' : 'chaser'), art === 'skeleton' ? '#e8e4d0' : col, { left: Math.cos(face) < 0, seed: x * 0.1, now: performance.now() });
             if (frac < 1) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; const n = Math.max(1, Math.round(16 * Math.max(0, frac))); for (let i = 0; i < n; i++) { const an = -Math.PI / 2 + i / 16 * Math.PI * 2; ctx.fillRect(Math.round((x + ox + Math.cos(an) * (r + 6)) / 2) * 2 - 1, Math.round((y + oy + Math.sin(an) * (r + 6)) / 2) * 2 - 1, 3, 3); } }
             return;
         }
@@ -3066,10 +3141,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (frac < 1) { ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + ox, y + oy + bob, r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, frac)); ctx.stroke(); }   // 残り時間
     }
     function drawMinions() {
-        minions.forEach(m => drawMinionBody(m.x, m.y, m.r, m.c, m.face, m.t / m.max, false, m.lunge > 0));
+        minions.forEach(m => drawMinionBody(m.x, m.y, m.r, m.c, m.face, m.t / m.max, false, m.lunge > 0, m.kind, m.art));
         Object.keys(remoteMinions).forEach(id => {
             const rm = remoteMinions[id], hostile = PVP && run.pvpMode && !sameTeam(id);
-            rm.l.forEach(q => drawMinionBody(q.x, q.y, q.r, rm.c, q.face, q.t > 0 && q.t < 99 ? 1 : 1, hostile, q.lunge > 0));
+            rm.l.forEach(q => drawMinionBody(q.x, q.y, q.r, rm.c, q.face, q.t > 0 && q.t < 99 ? 1 : 1, hostile, q.lunge > 0, q.kind, q.art));
         });
     }
     const DOM_GOLD = { g0: 'rgba(255,230,140,0.0)', g1: 'rgba(255,210,100,0.26)', g2: 'rgba(255,190,60,0)', s1: 'rgba(255,226,140,0.95)', dot: '#ffe9a0', s2: '#ffd36a', s3: 'rgba(255,233,160,0.85)' };
@@ -3198,7 +3273,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
         input.mx = mx; input.my = my;
         if (window.ClassPerks) { const pf = ClassPerks.moveFilter(mx, my); mx = pf[0]; my = pf[1]; }      // 職業パーク：移動の制限
-        const sp = P.move * (me.haste > 0 ? 1.3 : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
+        const sp = P.move * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
         if (me.dashT > 0) {
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
             if (me.dashT <= 0 && me.dashBlast) { const v = me.dashBlast; me.dashBlast = 0; fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 130, t: 0.3, life: 0.3, c: '#cfe8ff' }); enemies.forEach(e => { if (e.hp > 0 && dist(e.x, e.y, me.x, me.y) < 140 + e.r) dealHit(e, weapon.dmg * P.atkMul * v, { kx: (e.x - me.x) * 3, ky: (e.y - me.y) * 3 }); }); }
@@ -3482,26 +3557,40 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (!crash) { const sp = e.spd * slow * 0.8; if (d > 260) { e.x += Math.cos(ang) * sp * dt; e.y += Math.sin(ang) * sp * dt; } }      // 空を飛んで、ゆっくり追ってくる
         else if (d > 120) { const sp = e.spd * slow * 0.5; e.x += Math.cos(ang) * sp * dt; e.y += Math.sin(ang) * sp * dt; }      // 墜落後は、地上をのろのろ歩く
         e.x = clamp(e.x, 100, WORLD_W - 100); e.y = clamp(e.y, 100, WORLD_H - 100);
-        if (G.lz) {      // レーザー掃射：予告（約0.8秒）→ 弾の列で薙ぎ払う。掃射中も、ほかの攻撃は続く
-            const L = G.lz, nb = e.enraged || low ? [0, 0.5, -0.5, 1.0, -1.0] : [0, 0.55, -0.55];      // ビームは3本（激しいときは5本）
+        const hot = e.enraged || low;
+        if (G.lz) {      // レーザー掃射：予告（約0.8秒）→ 弾の列で薙ぎ払う。掃射中も、ほかの攻撃は続く。十字（cross）のときは、逆回りの2本目も同時に薙ぎ払う
+            const L = G.lz, nb = hot ? [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2] : [0, 0.55, -0.55];      // ビームは3本（激しいときは7本）
             if (L.t > 0) { L.t -= dt; if (L.t > 0.25) L.a = ang; }
-            else { L.s += dt; const a0 = L.a + L.dir * (L.s / 1.5 - 0.5) * 1.8; e.lzE = (e.lzE || 0) - dt; if (e.lzE <= 0) { e.lzE = 0.035; nb.forEach(off => bullet(e.x, e.y, a0 + off, 900, k * 0.55, 8, 1.2, '#ff4040')); } if (L.s > 1.5) G.lz = null; }
+            else {
+                L.s += dt; const a0 = L.a + L.dir * (L.s / 1.5 - 0.5) * 1.8; e.lzE = (e.lzE || 0) - dt;
+                if (e.lzE <= 0) {
+                    e.lzE = 0.035; nb.forEach(off => bullet(e.x, e.y, a0 + off, 950, k * 0.6, 8, 1.2, '#ff4040'));
+                    if (L.cross) { const a1 = L.a - L.dir * (L.s / 1.5 - 0.5) * 1.8 + Math.PI / 2; nb.forEach(off => bullet(e.x, e.y, a1 + off, 950, k * 0.6, 8, 1.2, '#ff7a3a')); }
+                }
+                if (L.s > 1.5) G.lz = null;
+            }
         }
-        if (e.gunT > 0) {      // 機関砲の連射：いちばん近い人を、ばらつかせて撃ち続ける
+        if (e.gunT > 0) {      // 機関砲の連射：いちばん近い人を、ばらつかせて撃ち続ける（激しいときは5方向・高速）
             e.gunT -= dt; e.gunE = (e.gunE || 0) - dt;
-            if (e.gunE <= 0) { e.gunE = 0.07; for (let j = -1; j <= 1; j++) bullet(e.x, e.y, ang + j * 0.2 + rnd(-0.06, 0.06), 520, k * 0.55, 7, 2.2, '#ffd36a'); }
+            if (e.gunE <= 0) { e.gunE = hot ? 0.055 : 0.07; const w = hot ? 2 : 1; for (let j = -w; j <= w; j++) bullet(e.x, e.y, ang + j * 0.18 + rnd(-0.06, 0.06), hot ? 580 : 520, k * 0.55, 7, 2.2, '#ffd36a'); }
+        }
+        if (e.spT > 0) {      // 渦巻き弾幕：2〜3本の腕が回りながら、弾をばらまく
+            e.spT -= dt; e.spA = (e.spA || 0) + dt * 5.5; e.spE = (e.spE || 0) - dt;
+            if (e.spE <= 0) { e.spE = 0.055; const arms = hot ? 3 : 2; for (let j = 0; j < arms; j++) bullet(e.x, e.y, e.spA + j * Math.PI * 2 / arms, 300, k * 0.7, 7, 4, '#7fd8ff'); }
         }
         e.mcT = (e.mcT == null ? 2 : e.mcT) - dt; if (e.mcT > 0) return;
-        e.mcT = (crash ? 1.9 : (e.enraged || low ? 1.0 : 1.55)) * rnd(0.85, 1.15);
-        let pick = crash ? 2 + (e.patIdx = (e.patIdx | 0) + 1) % 3 : Math.floor(Math.random() * 5);
-        if (pick === 1 && G.lz) pick = 0;      // レーザー中に、レーザーは重ねない
+        e.mcT = (crash ? 1.9 : (hot ? 0.85 : 1.35)) * rnd(0.85, 1.15);      // 技と技の間を短く
+        let pick = crash ? 2 + (e.patIdx = (e.patIdx | 0) + 1) % 3 : Math.floor(Math.random() * 7);      // 5：十字レーザー、6：渦巻き弾幕（新しい技）
+        if ((pick === 1 || pick === 5) && G.lz) pick = 0;      // レーザー中に、レーザーは重ねない
         if (pick === 0) {      // ミサイル斉射：あちこちに、時間差で着弾の予告
-            const ps = alivePlayersPos(), n = Math.min(44, 16 + 4 * partyCount() + (e.enraged || low ? 8 : 0)); if (!ps.length) return;
+            const ps = alivePlayersPos(), n = Math.min(60, 20 + 5 * partyCount() + (hot ? 10 : 0)); if (!ps.length) return;      // ミサイルの数を増やした
             for (let i = 0; i < n; i++) { const p = ps[Math.floor(Math.random() * ps.length)]; telegraph(clamp(p.x + rnd(-300, 300), 40, WORLD_W - 40), clamp(p.y + rnd(-300, 300), 40, WORLD_H - 40), 100, 0.8 + i * 0.05, k * 1.4, '#ff9a3a'); }
             netAnnounce('🚀 ミサイル斉射！', 1000);
         } else if (pick === 1) { G.lz = { a: ang, t: 0.8, s: 0, dir: Math.random() < 0.5 ? -1 : 1 }; netAnnounce('🔴 レーザー照射！', 1000); }
-        else if (pick === 2) { const n = e.enraged || low ? 40 : 30, off = rnd(0, 6.28); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + i * Math.PI * 2 / n, 280, k, 8, 4, '#ffd36a'); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + (i + 0.5) * Math.PI * 2 / n, 190, k, 8, 4.5, '#ffb04a'); }      // 全方位弾（二重）
-        else if (pick === 4) { e.gunT = e.enraged || low ? 3.0 : 2.2; netAnnounce('🔫 機関砲！', 900); }
+        else if (pick === 2) { const n = e.enraged || low ? 40 : 30, off = rnd(0, 6.28); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + i * Math.PI * 2 / n, 280, k, 8, 4, '#ffd36a'); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + (i + 0.5) * Math.PI * 2 / n, 190, k, 8, 4.5, '#ffb04a'); if (hot) for (let i = 0; i < n; i++) bullet(e.x, e.y, off + (i + 0.25) * Math.PI * 2 / n, 130, k, 8, 5, '#ff8a4a'); }      // 全方位弾（二重。激しいときは三重）
+        else if (pick === 4) { e.gunT = hot ? 3.4 : 2.4; netAnnounce('🔫 機関砲！', 900); }
+        else if (pick === 5) { G.lz = { a: ang, t: 0.9, s: 0, dir: Math.random() < 0.5 ? -1 : 1, cross: true }; netAnnounce('✖ 十字レーザー！', 1100); }
+        else if (pick === 6) { e.spT = hot ? 3.4 : 2.6; netAnnounce('🌀 渦巻き弾幕！', 1000); }
         else { alivePlayersPos().forEach(p => { telegraph(p.x, p.y, 130, 1.0, k * 1.6, '#ff9a3a'); telegraph(p.x + rnd(-220, 220), p.y + rnd(-220, 220), 105, 1.2, k * 1.5, '#ff9a3a'); }); telegraph(e.x, e.y, 200, 0.9, k * 1.5, '#ff7a3a'); }
     }
     function drawMachine(e) {
@@ -5077,6 +5166,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         // 演出
         fx.forEach(f => { if (f.x != null && wmHidden(f.x)) return; drawFx(f); });
         if (window.ClassForms) ClassForms.draw(ctx);       // 職業の専用の形（世界座標）
+        if (window.Summoner) Summoner.draw(ctx);           // サモナー：精霊（世界座標）
         if (window.ClassFx) ClassFx.draw(ctx);             // 職業の固有効果のゲージなど
         if (window.InnateRuntime && InnateRuntime.active()) { try { InnateRuntime.draw(ctx); } catch (e) { /* 描画の失敗でゲームは止めない */ } }      // 固有能力の描画（隔離環境が作った表示リスト）
         popups.forEach(p => { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.font = (p.big ? 'bold 18px' : 'bold 14px') + ' sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.fillStyle = p.c; ctx.fillText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.globalAlpha = 1; });
@@ -5949,7 +6039,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             skillSlots.forEach(sk => { if (sk && sk.cdLeft > 0) sk.cdLeft = Math.max(0, sk.cdLeft - dt); });
             if ((skillT -= dt) <= 0) { skillT = 0.1; updateSkillBar(); }
             if (window.InnateRuntime) { startInnatePassives(); InnateRuntime.update(dt); }
-            updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateHealer(dt); corrUpdate(dt);
+            updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }
             else if (PVP && run.ghostMode) { ghostUpdate(dt); }
