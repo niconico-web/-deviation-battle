@@ -150,7 +150,7 @@
     //  地形は動かないので、8×8格子ごとに「画面に斜めに出したときの絵」を一度だけ作って（オフスクリーンのcanvas）、毎フレームはそれを貼るだけにする。
     //  斜め投影は平行移動しても形が変わらないので、カメラが動いても作り直しは要らない。見えなくなった塊は古い順に捨てる。
     const RC = 8, RPX = RC * TILE;
-    const rchunks = new Map(); let rtick = 0;
+    const rchunks = new Map(); let rtick = 0, rlimit = 80;
     function buildRChunk(rx, ry) {
         const n = RC + 1, gx0 = rx * RC, gy0 = ry * RC, xs = new Float32Array(n * n), ys = new Float32Array(n * n);
         let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
@@ -182,7 +182,7 @@
     function getRChunk(rx, ry) {
         const key = ry * 8192 + rx; let c = rchunks.get(key);
         if (!c) {
-            if (rchunks.size >= 80) { let oldK = null, oldU = 1e18; rchunks.forEach((v, k) => { if (v.used < oldU) { oldU = v.used; oldK = k; } }); if (oldK != null) rchunks.delete(oldK); }
+            while (rchunks.size >= rlimit) { let oldK = null, oldU = 1e18; rchunks.forEach((v, k) => { if (v.used < oldU) { oldU = v.used; oldK = k; } }); if (oldK == null) break; rchunks.delete(oldK); }
             c = buildRChunk(rx, ry); rchunks.set(key, c);
         }
         c.used = ++rtick; return c;
@@ -196,14 +196,21 @@
         const r0x = Math.max(0, Math.floor(x0 / RPX)), r1x = Math.min(maxR, Math.floor(x1 / RPX)), r0y = Math.max(0, Math.floor(y0 / RPX)), r1y = Math.min(maxRy, Math.floor(y1 / RPX));
         ctx.save(); ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, ISO.vw, ISO.vh);
         const W = ISO.vw, H = ISO.vh, hw = ISO.vw / 2, hh = ISO.vh / 2;
-        let built = 0;
+        // 画面に必要な枚数より上限が少ないと、毎フレーム捨てて作り直すことになる（大画面・縮小表示でかくつく原因）
+        rlimit = Math.min(220, Math.max(80, Math.ceil((W + 600) * (H + 1200) / (RPX * RPX * 0.5)) + 30));
+        let built = 0; const t0 = performance.now();
         for (let d = r0x + r0y; d <= r1x + r1y; d++) {      // 奥の塊から手前へ
             for (let rx = Math.max(r0x, d - r1y); rx <= Math.min(r1x, d - r0y); rx++) {
                 const ry = d - rx, key = ry * 8192 + rx;
                 // まず、画面に入りそうかを大まかに調べる（作る前・取り出す前に。見えない塊はキャッシュに触れない＝追い出しの入れ替わり（ちかちか）を防ぐ）
                 { const cox = rx * RPX - ISO.camX, coy = ry * RPX - ISO.camY, csx = hw + (cox - coy) * C, csy = hh + (cox + coy) * C * 0.5 + ISO.camZ * ZS;
                   if (csx - RPX * C > W + 30 || csx + RPX * C < -30 || csy - 460 > H || csy + RPX * C + 460 < 0) continue; }
-                if (!rchunks.has(key)) { if (built >= 10) continue; built++; }      // 新しい塊は1フレームに10個まで（時間がかかりすぎないように。残りは次のフレーム）
+                if (!rchunks.has(key)) {      // 新しい塊は1フレームに約6ミリ秒ぶんまで。画面内の分は少し多めに作る
+                    const cox = rx * RPX - ISO.camX, coy = ry * RPX - ISO.camY, csy = hh + (cox + coy) * C * 0.5 + ISO.camZ * ZS;
+                    const seen = csy > -RPX * C && csy < H + 100, spent = performance.now() - t0;
+                    if (built > 0 && spent > (seen ? 14 : 5)) continue;
+                    built++;
+                }      // 新しい塊は1フレームに10個まで（時間がかかりすぎないように。残りは次のフレーム）
                 const ch = getRChunk(rx, ry), ox = rx * RPX - ISO.camX, oy = ry * RPX - ISO.camY;
                 const sx = Math.round(hw + (ox - oy) * C + ch.ox), sy = Math.round(hh + (ox + oy) * C * 0.5 + ISO.camZ * ZS + ch.oy);
                 if (sx > W || sx + ch.w < 0 || sy > H || sy + ch.h < 0) continue;
@@ -228,11 +235,27 @@
         const zone = zoneOfCell(Math.floor(x / L.CELL_W), Math.floor(y / L.CELL_H)), P = ZP[zone].props, r = hsh / 0.3;
         let acc = 0; for (let k = 0; k < P.length; k++) { acc += P[k][1] * 3.4; if (r < acc) { list.push({ kind: P[k][0], x: x, y: y, depth: x + y, s: 0.8 + hash2(gi + 5, gj + 9) * 0.6, zone: zone }); return; } }
     }
+    //  毎フレーム図形を描くと数百個で重くなるので、種類・大きさごとに一度だけ絵にして使い回す
+    const PW = 96, PH = 112, PX = 48, PY = 92, PK = 2, sprites = new Map();      // 絵の大きさ／足もとの位置／きめ細かさ
+    function propSprite(p) {
+        const s = Math.round(p.s * 5) / 5, key = p.kind + '|' + p.zone + '|' + s;
+        let cv = sprites.get(key);
+        if (!cv) {
+            cv = document.createElement('canvas'); cv.width = PW * PK; cv.height = PH * PK;
+            const g = cv.getContext('2d'); g.scale(PK, PK); g.translate(PX, PY); paintProp(g, p.kind, p.zone, s);
+            sprites.set(key, cv);
+        }
+        return cv;
+    }
     function drawProp(ctx, p) {
-        proj(p.x, p.y, null); const x = ISO.sx, y = ISO.sy, s = p.s;
-        ctx.save(); ctx.translate(x, y);
+        if (p.z === undefined) p.z = zAt(p.x, p.y);      // 地形は動かないので高さは一度だけ
+        proj(p.x, p.y, p.z); const x = ISO.sx, y = ISO.sy;
+        if (x < -PX || x > ISO.vw + PX || y < -(PH - PY) || y > ISO.vh + PY) return;
+        ctx.drawImage(propSprite(p), Math.round(x) - PX, Math.round(y) - PY, PW, PH);
+    }
+    function paintProp(ctx, k, zone, s) {
+        const p = { zone: zone };
         const sh = () => { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(0, 0, 14 * s, 5 * s, 0, 0, 6.2832); ctx.fill(); };
-        const k = p.kind;
         if (k === 'tree') { sh(); ctx.fillStyle = '#5b3a22'; ctx.fillRect(-3 * s, -22 * s, 6 * s, 22 * s); ctx.fillStyle = '#2e7d32'; ctx.beginPath(); ctx.arc(0, -34 * s, 17 * s, 0, 6.2832); ctx.fill(); ctx.fillStyle = '#43a047'; ctx.beginPath(); ctx.arc(-5 * s, -38 * s, 10 * s, 0, 6.2832); ctx.fill(); }
         else if (k === 'pine') { sh(); ctx.fillStyle = '#4e342e'; ctx.fillRect(-2.5 * s, -14 * s, 5 * s, 14 * s); const col = p.zone === 7 ? ['#cfe8f2', '#e8f6fb'] : ['#1b5e20', '#2e7d32']; for (let i = 0; i < 3; i++) { ctx.fillStyle = col[i % 2]; ctx.beginPath(); ctx.moveTo(0, (-46 + i * 11) * s); ctx.lineTo(-(13 - i * 1) * s, (-20 + i * 9) * s); ctx.lineTo((13 - i * 1) * s, (-20 + i * 9) * s); ctx.closePath(); ctx.fill(); } }
         else if (k === 'bush') { sh(); ctx.fillStyle = '#388e3c'; ctx.beginPath(); ctx.ellipse(0, -8 * s, 12 * s, 9 * s, 0, 0, 6.2832); ctx.fill(); ctx.fillStyle = '#66bb6a'; ctx.beginPath(); ctx.ellipse(-3 * s, -11 * s, 6 * s, 5 * s, 0, 0, 6.2832); ctx.fill(); }
@@ -245,7 +268,6 @@
         else if (k === 'pillar') { sh(); ctx.fillStyle = '#9b9684'; ctx.fillRect(-7 * s, -38 * s, 14 * s, 38 * s); ctx.fillStyle = '#b5b09c'; ctx.fillRect(-9 * s, -42 * s, 18 * s, 6 * s); ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(2 * s, -38 * s, 5 * s, 38 * s); }
         else if (k === 'tomb') { sh(); ctx.fillStyle = '#8d8d99'; ctx.beginPath(); ctx.moveTo(-9 * s, 0); ctx.lineTo(-9 * s, -20 * s); ctx.arc(0, -20 * s, 9 * s, Math.PI, 0); ctx.lineTo(9 * s, 0); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#6e6e7c'; ctx.fillRect(-1.5 * s, -24 * s, 3 * s, 12 * s); ctx.fillRect(-5 * s, -20 * s, 10 * s, 3 * s); }
         else if (k === 'spike') { sh(); ctx.fillStyle = '#2a1020'; ctx.beginPath(); ctx.moveTo(-6 * s, 0); ctx.lineTo(0, -40 * s); ctx.lineTo(6 * s, 0); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#8e2b5e'; ctx.beginPath(); ctx.moveTo(0, -40 * s); ctx.lineTo(6 * s, 0); ctx.lineTo(1 * s, -6 * s); ctx.closePath(); ctx.fill(); }
-        ctx.restore();
     }
 
     // 平らな四角（ダンジョンの床・壁の足元）を、高さの違う頂点で塗るのではなく、中心の高さに合わせた平面として描く

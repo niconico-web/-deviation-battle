@@ -232,9 +232,14 @@
         return `hsl(${hue}, 62%, 55%)`;
     }
 
+    // getPlayerData() は毎回 JSON.parse＋移行処理をするので、保存内容が変わったときだけ呼び直す
+    let playerRaw = null, playerObj = null;
     function getMyPlayer() {
         try {
-            return typeof getPlayerData === "function" ? getPlayerData() : null;
+            if (typeof getPlayerData !== "function") return null;
+            const raw = localStorage.getItem("player");
+            if (raw !== playerRaw || !playerObj) { playerObj = getPlayerData(); playerRaw = raw; }
+            return playerObj;
         } catch (e) {
             return null;
         }
@@ -262,7 +267,8 @@
         const cssW = box ? box.clientWidth : window.innerWidth;
         const cssH = box ? box.clientHeight : window.innerHeight;
         if (cssW < 10 || cssH < 10) return; // セクション非表示中は何もしない
-        dpr = Math.min(2, window.devicePixelRatio || 1);
+        // 実ピクセル数は約220万（フルHD相当）まで。ただし等倍より粗くはしない
+        dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1, Math.sqrt(2200000 / (cssW * cssH))));
         zoom = computeZoom(cssH);
         const pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
         if (canvas.width !== pw || canvas.height !== ph) {
