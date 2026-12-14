@@ -129,7 +129,7 @@
     function glow(sel) {
         if (glowEl) { glowEl.classList.remove('bm-glow'); glowEl = null; }
         if (!sel) return;
-        const el = document.querySelector(sel);
+        let el = document.querySelector(sel);
         if (el && el.offsetParent === null && el.closest && el.closest('#toolMoreMenu')) el = document.getElementById('toolMoreBtn');   // ☰メニュー内の項目は☰を光らせる
         if (el && el.offsetParent !== null) { el.classList.add('bm-glow'); glowEl = el; }
     }

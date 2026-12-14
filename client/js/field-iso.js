@@ -187,38 +187,66 @@
         }
         c.used = ++rtick; return c;
     }
-    function drawGround(ctx, props) {
-        if (!L) return;
-        const m = 420, pts = [[-60, -m * 0.4], [ISO.vw + 60, -m * 0.4], [-60, ISO.vh + m], [ISO.vw + 60, ISO.vh + m]];
-        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-        for (let k = 0; k < 4; k++) { const w = unprojFlat(pts[k][0], pts[k][1]); if (w.x < x0) x0 = w.x; if (w.x > x1) x1 = w.x; if (w.y < y0) y0 = w.y; if (w.y > y1) y1 = w.y; }
-        const maxR = Math.ceil(L.W / RPX) - 1, maxRy = Math.ceil(L.H / RPX) - 1;
-        const r0x = Math.max(0, Math.floor(x0 / RPX)), r1x = Math.min(maxR, Math.floor(x1 / RPX)), r0y = Math.max(0, Math.floor(y0 / RPX)), r1y = Math.min(maxRy, Math.floor(y1 / RPX));
-        ctx.save(); ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, ISO.vw, ISO.vh);
-        const W = ISO.vw, H = ISO.vh, hw = ISO.vw / 2, hh = ISO.vh / 2;
-        // 画面に必要な枚数より上限が少ないと、毎フレーム捨てて作り直すことになる（大画面・縮小表示でかくつく原因）
-        rlimit = Math.min(220, Math.max(80, Math.ceil((W + 600) * (H + 1200) / (RPX * RPX * 0.5)) + 30));
-        let built = 0; const t0 = performance.now();
-        for (let d = r0x + r0y; d <= r1x + r1y; d++) {      // 奥の塊から手前へ
+    //  地面は画面より少し大きい1枚の絵（layer）にまとめておく。毎フレームはそれを1回貼るだけで、
+    //  端まで歩いたら絵をずらして、新しく見える帯だけを描き足す（塊を毎フレーム何十枚も重ねると重いため）。
+    //  座標は「カメラの位置を引く前の投影座標」。地面はカメラが動いても平行移動するだけなので、これで使い回せる。
+    const GM = 160;      // 画面の外に持っておく余白
+    let layer = null;
+    const mkLayer = (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return { cv: cv, g: cv.getContext('2d', { alpha: false }) }; };
+    // 投影座標の四角にかかりそうな塊を、奥から手前の順に呼び出す（高さぶんの余裕は 460）
+    function eachChunk(x0, y0, x1, y1, fn) {
+        const maxR = Math.ceil(L.W / RPX) - 1, maxRy = Math.ceil(L.H / RPX) - 1, half = RPX * C;
+        const u0 = x0 / C, u1 = x1 / C, v0 = (y0 - half - 460) / (C * 0.5), v1 = (y1 + 460) / (C * 0.5);
+        const r0x = Math.max(0, Math.floor((u0 + v0) / 2 / RPX) - 1), r1x = Math.min(maxR, Math.floor((u1 + v1) / 2 / RPX) + 1);
+        const r0y = Math.max(0, Math.floor((v0 - u1) / 2 / RPX) - 1), r1y = Math.min(maxRy, Math.floor((v1 - u0) / 2 / RPX) + 1);
+        for (let d = r0x + r0y; d <= r1x + r1y; d++) {
             for (let rx = Math.max(r0x, d - r1y); rx <= Math.min(r1x, d - r0y); rx++) {
-                const ry = d - rx, key = ry * 8192 + rx;
-                // まず、画面に入りそうかを大まかに調べる（作る前・取り出す前に。見えない塊はキャッシュに触れない＝追い出しの入れ替わり（ちかちか）を防ぐ）
-                { const cox = rx * RPX - ISO.camX, coy = ry * RPX - ISO.camY, csx = hw + (cox - coy) * C, csy = hh + (cox + coy) * C * 0.5 + ISO.camZ * ZS;
-                  if (csx - RPX * C > W + 30 || csx + RPX * C < -30 || csy - 460 > H || csy + RPX * C + 460 < 0) continue; }
-                if (!rchunks.has(key)) {      // 新しい塊は1フレームに約6ミリ秒ぶんまで。画面内の分は少し多めに作る
-                    const cox = rx * RPX - ISO.camX, coy = ry * RPX - ISO.camY, csy = hh + (cox + coy) * C * 0.5 + ISO.camZ * ZS;
-                    const seen = csy > -RPX * C && csy < H + 100, spent = performance.now() - t0;
-                    if (built > 0 && spent > (seen ? 14 : 5)) continue;
-                    built++;
-                }      // 新しい塊は1フレームに10個まで（時間がかかりすぎないように。残りは次のフレーム）
-                const ch = getRChunk(rx, ry), ox = rx * RPX - ISO.camX, oy = ry * RPX - ISO.camY;
-                const sx = Math.round(hw + (ox - oy) * C + ch.ox), sy = Math.round(hh + (ox + oy) * C * 0.5 + ISO.camZ * ZS + ch.oy);
-                if (sx > W || sx + ch.w < 0 || sy > H || sy + ch.h < 0) continue;
-                ctx.drawImage(ch.cv, sx, sy);
-                if (props) for (let i = 0; i < ch.props.length; i++) props.push(ch.props[i]);
+                const ry = d - rx, ox = (rx - ry) * half, oy = (rx + ry) * half * 0.5;
+                if (ox + half < x0 || ox - half > x1 || oy + half + 460 < y0 || oy - 460 > y1) continue;
+                fn(rx, ry, ox, oy);
             }
         }
-        ctx.restore();
+    }
+    function paint(x, y, w, h) {
+        const g = layer.g;
+        g.save(); g.beginPath(); g.rect(x - layer.x, y - layer.y, w, h); g.clip();
+        g.fillStyle = '#05070a'; g.fillRect(x - layer.x, y - layer.y, w, h);
+        eachChunk(x, y, x + w, y + h, (rx, ry, ox, oy) => {
+            const ch = getRChunk(rx, ry), sx = Math.round(ox + ch.ox), sy = Math.round(oy + ch.oy);
+            if (sx > x + w || sx + ch.w < x || sy > y + h || sy + ch.h < y) return;
+            g.drawImage(ch.cv, sx - layer.x, sy - layer.y);
+        });
+        g.restore();
+    }
+    function drawGround(ctx, props) {
+        if (!L) return;
+        const vw = Math.ceil(ISO.vw), vh_ = Math.ceil(ISO.vh), w = vw + GM * 2, h = vh_ + GM * 2;
+        // 画面の左上が、投影座標のどこにあたるか
+        const vx = -Math.round(ISO.vw / 2 - (ISO.camX - ISO.camY) * C), vy = -Math.round(ISO.vh / 2 - (ISO.camX + ISO.camY) * C * 0.5 + ISO.camZ * ZS);
+        rlimit = Math.min(220, Math.max(80, Math.ceil((w + 600) * (h + 1200) / (RPX * RPX * 0.5)) + 30));
+
+        const full = !layer || layer.w !== w || layer.h !== h || Math.abs(vx - GM - layer.x) >= w / 2 || Math.abs(vy - GM - layer.y) >= h / 2;
+        if (full) {
+            if (!layer || layer.w !== w || layer.h !== h) layer = Object.assign(mkLayer(w, h), { w: w, h: h, spare: mkLayer(w, h) });
+            layer.x = vx - GM; layer.y = vy - GM;
+            paint(layer.x, layer.y, w, h);
+        } else if (vx < layer.x || vy < layer.y || vx + vw > layer.x + w || vy + vh_ > layer.y + h) {
+            const nx = vx - GM, ny = vy - GM, dx = nx - layer.x, dy = ny - layer.y, ox = layer.x, oy = layer.y, t = layer.spare;
+            t.g.drawImage(layer.cv, -dx, -dy);
+            layer.spare = { cv: layer.cv, g: layer.g }; layer.cv = t.cv; layer.g = t.g; layer.x = nx; layer.y = ny;
+            if (dx > 0) paint(ox + w, ny, dx, h); else if (dx < 0) paint(nx, ny, -dx, h);
+            if (dy > 0) paint(nx, oy + h, w, dy); else if (dy < 0) paint(nx, ny, w, -dy);
+        }
+        ctx.drawImage(layer.cv, vx - layer.x, vy - layer.y, vw, vh_, 0, 0, vw, vh_);
+
+        // 飾りは画面にかかる塊のぶんを渡す。少し先の塊は、1フレームに1個ずつ前もって作っておく
+        let built = 0;
+        eachChunk(vx - GM - 250, vy - GM - 250, vx + vw + GM + 250, vy + vh_ + GM + 250, (rx, ry, ox, oy) => {
+            if (!rchunks.has(ry * 8192 + rx)) { if (built) return; built++; }
+            const ch = getRChunk(rx, ry), sx = ox + ch.ox - vx, sy = oy + ch.oy - vy;
+            if (!props || sx > vw || sx + ch.w < 0 || sy > vh_ || sy + ch.h < 0) return;
+            for (let i = 0; i < ch.props.length; i++) props.push(ch.props[i]);
+        });
     }
     function unprojFlat(sx, sy) { const a = (sx - ISO.vw / 2) / C, b = (sy - ISO.vh / 2) / (C * 0.5); return { x: ISO.camX + (a + b) / 2, y: ISO.camY + (b - a) / 2 }; }
 
@@ -281,7 +309,7 @@
         void a0;
     }
 
-    function init(layout, zones, safe) { L = layout; Z = zones; SAFES = Array.isArray(safe) ? safe : (safe ? [safe] : []); SAFE = SAFES[0] || null; ISO.ready = true; cache.clear(); rchunks.clear(); }
+    function init(layout, zones, safe) { L = layout; Z = zones; SAFES = Array.isArray(safe) ? safe : (safe ? [safe] : []); SAFE = SAFES[0] || null; ISO.ready = true; cache.clear(); rchunks.clear(); layer = null; }
 
     window.SBIso = Object.assign(ISO, { init: init, begin: begin, proj: proj, unproj: unproj, zAt: zAt, screenDirToWorld: screenDirToWorld, worldAngleToScreen: worldAngleToScreen, groundBegin: groundBegin, groundEnd: groundEnd, slopeSpeed: slopeSpeed, drawGround: drawGround, drawProp: drawProp, box: box, sample: sample });
 })();

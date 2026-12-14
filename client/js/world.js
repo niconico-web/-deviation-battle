@@ -300,7 +300,7 @@
             console.error("[World] townCanvas element not found");
             return false;
         }
-        ctx = canvas.getContext("2d");
+        ctx = canvas.getContext("2d", { alpha: false });      // 背景は透けないので、合成を軽くする
         prompt = document.getElementById("townPrompt");
         playerListEl = document.getElementById("townPlayerList");
         interactBtn = document.getElementById("townInteractBtn");
