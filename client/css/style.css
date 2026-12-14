@@ -200,6 +200,7 @@ body {
 .app-container {
     display: flex;
     height: 100vh;
+    height: 100dvh;      /* iPhone Safari：アドレスバー・ツールバーを引いた、見えている高さ */
     overflow: hidden;
 }
 
@@ -1126,8 +1127,8 @@ textarea {
 .mobile-menu-toggle {
     display: none; /* デスクトップでは非表示 */
     position: fixed;
-    top: 10px;
-    left: 10px;
+    top: max(10px, env(safe-area-inset-top, 0px));
+    left: max(10px, env(safe-area-inset-left, 0px));
     z-index: 1003;
     background: var(--bg-light);
     border: 1px solid var(--border-color);

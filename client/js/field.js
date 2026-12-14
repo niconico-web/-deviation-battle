@@ -296,6 +296,7 @@
         if (m.fl & 1) { ctx.fillStyle = '#ff5a5a'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('!', x, top - 14); }
         if (m.fl & 2) { ctx.font = '16px sans-serif'; ctx.fillText('🔒', x + r * 0.6, cy); }
         if (m.fl & 4) { ctx.font = '15px sans-serif'; ctx.fillText('💤', x + r * 0.5, top - 8); }      // 眠っている
+        if (m.fl & 8) { ctx.font = '15px sans-serif'; ctx.fillText('⚔️', x + r * 0.5, top - 8); }      // 戦争中（群れどうしの戦い）
         if (m.dhp < 99.5 || big) {
             const bw = big ? Math.max(70, r * 1.6) : Math.max(34, r * 1.5), by = top - (big ? 4 : 0);
             ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - bw / 2, by, bw, 5);
@@ -676,11 +677,29 @@
         + '.fbS .fbQuiz{width:min(400px,calc(100% - 300px));min-width:200px;bottom:4px;padding:4px 6px;border-width:1px}.fbS .fbQ{font-size:.78rem;margin-bottom:3px;min-height:1.1em}.fbS .fbC{gap:3px}.fbS .fbC button{padding:4px 2px;font-size:.74rem;border-width:1px}.fbS .fbKeys{display:none}'
         + '.fbS .fbSk{right:4px;bottom:4px;gap:3px}.fbS .fbSk button{width:44px;height:50px;border-width:1px}.fbS .fbSk .ic{font-size:17px;margin-top:8px}.fbS .fbSk .nm{font-size:7px}.fbS .fbSk .co{font-size:7px}.fbS .fbSk .k{font-size:8px}'
         + '.fbS .fbAtk{right:8px;bottom:62px;width:52px;height:52px;font-size:22px;border-width:2px}.fbS .fbT{width:42px;height:42px;font-size:17px;border-width:2px}.fbS .fbT1{right:66px;bottom:64px}.fbS .fbT2{right:8px;bottom:120px}.fbS .fbT3{right:60px;bottom:116px}'
-        + '.fbS #fbPrompt{bottom:84px!important;font-size:11px!important;padding:3px 8px!important}';
+        + '.fbS #fbPrompt{bottom:84px!important;font-size:11px!important;padding:3px 8px!important}'
+        /* ---- スマホの重なり対策：ノッチ・ホームバー・メニューボタン（--hud-l）・設定ボタン（--hud-r）をよける ---- */
+        + '.fbTop{left:max(var(--hud-l,10px),calc(env(safe-area-inset-left,0px) + 10px))!important;top:max(8px,env(safe-area-inset-top,0px))!important}'
+        + '.fbS .fbTop{left:max(var(--hud-l,6px),calc(env(safe-area-inset-left,0px) + 6px))!important;top:max(4px,env(safe-area-inset-top,0px))!important}'
+        + '#fieldMini,#fieldQuest{margin-left:env(safe-area-inset-left,0px)}.fbMast{margin-right:env(safe-area-inset-right,0px);margin-top:env(safe-area-inset-top,0px)}'
+        + '.fbSk,.fbAtk,.fbT{margin-right:env(safe-area-inset-right,0px);margin-bottom:env(safe-area-inset-bottom,0px)}.fbQuiz,.fbQOpen{margin-bottom:env(safe-area-inset-bottom,0px)}'
+        + '.fbS #fieldToast,.fbS #fieldFeed{width:auto!important;max-width:calc(100% - 2 * (var(--hud-l,10px) + 186px))!important;font-size:11px!important}'
+        + '#fieldToast,#fieldFeed{margin-top:env(safe-area-inset-top,0px)}';
     function ensureHud(parent) {
         if (S.hudReady || !parent) return;
         S.hudReady = true;
         if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+        // メニューボタン（左上）・設定ボタン（右上）の位置を測って、HUD をその外側に置く（スマホで、重なって見えなくなるのを防ぐ）
+        const layoutHud = () => {
+            let l = 10, r = 8;
+            const vw = window.innerWidth || 1000;
+            const tg = document.querySelector('.mobile-menu-toggle');
+            if (tg && tg.offsetParent !== null) { const rc = tg.getBoundingClientRect(); if (rc.width && rc.top < 90 && rc.left < 90) l = Math.round(rc.right + 6); }
+            const gear = document.querySelector('.uis-gear');
+            if (gear && gear.offsetParent !== null) { const rc = gear.getBoundingClientRect(); if (rc.width && rc.top < 90 && vw - rc.right < 90) r = Math.round(vw - rc.left + 6); }
+            parent.style.setProperty('--hud-l', l + 'px'); parent.style.setProperty('--hud-r', r + 'px');
+        };
+        window.addEventListener('resize', layoutHud); window.addEventListener('orientationchange', () => setTimeout(layoutHud, 250)); setTimeout(layoutHud, 300); setInterval(layoutHud, 2500);
         const applySmall = () => { const small = isTouch() || Math.min(window.innerWidth || 1000, window.innerHeight || 1000) < 520; parent.classList.toggle('fbS', small); };      // スマホ・小さい画面では、画面UIをコンパクトにする
         applySmall(); window.addEventListener('resize', applySmall); window.addEventListener('orientationchange', applySmall);
         const st = document.createElement('style'); st.textContent = HUD_CSS; document.head.appendChild(st);
@@ -691,7 +710,7 @@
         const bars = top.querySelectorAll('.fbBar');
         S.hx = { info: top.querySelector('[data-info]'), hp: top.querySelector('[data-hp]'), hpb: bars[0].firstChild, en: top.querySelector('[data-entxt]'), enb: bars[1].firstChild, st: top.querySelector('[data-st]'), stb: bars[2].firstChild, ul: top.querySelector('[data-ul]'), ulb: bars[3].firstChild, ulr: bars[3] };
         mk('fbPrompt', base + 'left:50%;transform:translateX(-50%);bottom:152px;max-width:70%;text-align:center;color:#fff;background:rgba(10,14,30,.8);border:1px solid #ffd84a;border-radius:8px;padding:5px 12px;font-size:13px;display:none;');
-        { const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'fbMast'; mb.textContent = isTouch() ? '🌳熟練' : '🌳 熟練（K）'; mb.style.cssText = 'position:absolute;right:8px;top:8px;z-index:31;pointer-events:auto;padding:6px 10px;border-radius:16px;border:2px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:12px;cursor:pointer'; mb.addEventListener('click', () => { if (window.SBMastery) SBMastery.openPanel(); }); parent.appendChild(mb); hudEls.fbMast = mb; }
+        { const mb = document.createElement('button'); mb.type = 'button'; mb.className = 'fbMast'; mb.textContent = isTouch() ? '🌳熟練' : '🌳 熟練（K）'; mb.style.cssText = 'position:absolute;right:var(--hud-r,8px);top:8px;z-index:31;pointer-events:auto;padding:6px 10px;border-radius:16px;border:2px solid #fff;background:rgba(40,70,140,.85);color:#fff;font-size:12px;cursor:pointer'; mb.addEventListener('click', () => { if (window.SBMastery) SBMastery.openPanel(); }); parent.appendChild(mb); hudEls.fbMast = mb; }
         mk('fieldToast', base + 'top:8px;left:50%;transform:translateX(-50%);max-width:60%;text-align:center;color:#fff;background:rgba(10,14,30,.78);border:1px solid #7a8cff;border-radius:8px;padding:6px 12px;font-size:13px;display:none;');
         mk('fieldFeed', base + 'white-space:pre-line;top:44px;left:50%;transform:translateX(-50%);width:60%;max-width:420px;text-align:center;font-size:12px;color:#ffd84a;text-shadow:0 0 3px #000;');
         mk('fieldQuest', base + 'left:8px;top:218px;max-width:190px;color:#fff;font-size:12px;line-height:1.45;background:rgba(10,14,30,.72);border:1px solid #556;border-radius:8px;padding:6px 9px;display:none;');

@@ -143,7 +143,7 @@
         NPCS.forEach(n => n.missions.forEach(m => {
             const a = ST.acc[m.id]; if (!a || ST.done[m.id] || a.p >= m.n || n.layer !== curLayer()) return;      // 倒した層のミッションだけ進む
             if (m.k === 'kill' && (m.z < 0 || m.z === d.z)) { a.p++; changed = true; }
-            else if (m.k === 'boss' && (d.k | 0) >= 3) { a.p++; changed = true; }
+            else if (m.k === 'boss' && (d.k | 0) >= 3 && (d.k | 0) <= 5) { a.p++; changed = true; }      // 強敵（kind 3〜5）。建物（kind 6）は数えない
             else return;
             if (a.p >= m.n) E.toast('📜 「' + m.title + '」の目標を達成！　' + n.name + 'に報告しよう', 3500);
             else if (a.p % 5 === 0) E.toast('📜 ' + m.title + '：' + a.p + ' / ' + m.n, 1400);

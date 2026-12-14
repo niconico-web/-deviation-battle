@@ -19,7 +19,8 @@
     const SEASONS = [
         { id: 1, name: 'シーズン1', start: '2026-10-07T00:00:00+09:00', weeks: 4, studyBonus: 0.10 },
         { id: 2, name: 'シーズン2', start: '2026-11-04T00:00:00+09:00', weeks: 4, studyBonus: 0.10 },
-        { id: 3, name: 'シーズン3', start: '2026-12-02T00:00:00+09:00', weeks: 4, studyBonus: 0.30 }
+        { id: 3, name: 'シーズン3', start: '2026-12-02T00:00:00+09:00', weeks: 4, studyBonus: 0.30 },
+        { id: 3, name: 'シーズン3', start: '2026-12-30T00:00:00+09:00', weeks: 4, studyBonus: 0.30 }
     ];
 
     // ---------- 週ごとの解放スケジュール（シーズンキャラだけに適用）----------

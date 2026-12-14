@@ -42,6 +42,7 @@ try { if (window.matchMedia('(pointer: coarse)').matches) document.documentEleme
 <link rel="stylesheet" href="css/study-manager.css">
     <link rel="manifest" href="manifest.json">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="School Battle">
     <link rel="apple-touch-icon" href="images/icons/icon-192x192.png">
@@ -796,6 +797,7 @@ try { if (window.matchMedia('(pointer: coarse)').matches) document.documentEleme
     <script src="js/stat-points.js" defer></script>
     <script src="js/extend.js" defer></script>
     <script src="js/craft.js" defer></script>
+    <script src="js/fullscreen.js" defer></script>
     <script src="js/orientation.js" defer></script>
 
     <!-- 勉強関連は動的読み込み -->
@@ -909,5 +911,13 @@ window.addEventListener('load', function () {
     document.body.appendChild(d);
 });
 </script>
+    <script>
+    // 全画面：メニューにボタンを足す。iPhone / iPad の Safari では、最初に1回、「ホーム画面に追加」を案内する
+    document.addEventListener('DOMContentLoaded', function () {
+        if (!window.SBFullscreen) return;
+        SBFullscreen.addMenuButton(document.getElementById('toolMoreMenu'));
+        setTimeout(function () { SBFullscreen.maybeHintIOS(); }, 4000);
+    });
+    </script>
 </body>
 </html>

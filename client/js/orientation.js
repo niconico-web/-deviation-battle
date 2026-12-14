@@ -19,11 +19,12 @@
     }
     // ユーザー操作の中で呼ぶ：全画面にして横向きに固定（Androidなど）
     function enterFullscreenLandscape() {
+        // Safari（iPhone）は、ページからの全画面が使えない。fullscreen.js が、使えるときは全画面に、使えないときは「ホーム画面に追加」の案内を出す
         let p = Promise.resolve();
         try {
-            const d = document.documentElement;
-            if (!document.fullscreenElement && d.requestFullscreen) p = d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-        } catch (e) { /* 非対応 */ }
+            if (window.SBFullscreen) p = SBFullscreen.enter().catch(() => {});
+            else { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen) p = d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); }
+        } catch (e) { /* 無視 */ }
         return p.then(tryLock);
     }
 
