@@ -27,6 +27,7 @@
         { id: "info", section: "help", label: "案内所", icon: "❓", x: 200, y: 560, w: 120, h: 100, color: "#607d8b" },
         { id: "stagegate", label: "ステージゲート（ダンジョン＋ボス）", icon: "🚪", x: 100, y: 400, w: 150, h: 120, color: "#7b3fa0", isStageGate: true },
         { id: "library", section: "questionlists", label: "問題リスト", icon: "📚", x: 660, y: 460, w: 130, h: 100, color: "#3d5a80" },
+        { id: "rank", label: "ランク戦場（索敵戦）", icon: "🎯", x: 900, y: 380, w: 150, h: 110, color: "#d9534f", isRank: true },
         { id: "market", section: "market", label: "市場（プレイヤー売買）", icon: "🏪", x: 1300, y: 780, w: 160, h: 110, color: "#c0392b" },
     ];
 
@@ -434,6 +435,8 @@
             travelToRegion(building.to);
         } else if (building.isStageGate) {
             if (typeof window.openStageGate === "function") window.openStageGate();
+        } else if (building.isRank) {
+            if (window.SBRank) window.SBRank.open();
         } else if (building.isArmory) {
             if (typeof window.openArmory === "function") window.openArmory();
         } else if (building.isBossGate) {
@@ -1024,6 +1027,7 @@
     function loop(timestamp) {
         if (!sectionActive) { rafId = null; return; }
         if (lastFrameTime == null) lastFrameTime = timestamp;
+        if (window.SBRankActive) { lastFrameTime = timestamp; rafId = requestAnimationFrame(loop); return; }      // ランク戦の画面が開いている間は、町を描かない（重くなるため）
         const dt = Math.min(0.1, (timestamp - lastFrameTime) / 1000);
         lastFrameTime = timestamp; frameDt = dt;
 

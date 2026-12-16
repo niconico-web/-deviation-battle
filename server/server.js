@@ -134,6 +134,7 @@ require("./managers/SurvivalRetire").run();      // サバイバルエリアは�
 require("./socket/guild")(io);
 require("./socket/board")(io);
 require("./socket/pvp")(io);
+require("./socket/rank")(io);      // ランク戦（索敵から始まる対人戦）
 require("./socket/ghost")(io);
 require("./managers/SupabaseSync").start();      // 以降、ファイルが変わるたびに Supabase へ保存する（�?�機�?�を読み込んだあとに呼ぶ?�?
 
