@@ -53,10 +53,12 @@
     //  ・不壊の悪魔が出るのは地下40階あたりから（RAID_REF_FLOOR）。ステージ側の stage.raidMul で、ボスごとに倍率を変えられる（この世界の最強種たちを、順に強くしていける）
     //  ・不壊の悪魔は5つのステータスをランダムに割り振るが、大討伐戦のボスは毎回同じ（割り振りは全部1.0）。人数が多いほどHPが増える（partyScale）
     const RAID_MUL = 5, RAID_REF_FLOOR = 40, RAID_TIME_MIN = 30;
+    const RANK = !!stage.rank;                                // ランク戦（ポイントが動く対人戦）
+    const CITY = !!stage.city;                                // 街マップ（建物が並ぶ街で、索敵しながら戦う）
     const TEAM = stage.pvpTeam || 0;                          // チーム戦（2v2 / 3v3）なら1チームの人数。0＝乱戦
     let teamMap = {};                                         // 選手ID → チーム(0=青 / 1=赤)。出発の瞬間に、部屋の参加順で交互に決める
     const sameTeam = (id) => !!TEAM && teamMap[id] !== undefined && teamMap[id] === teamMap[myId];
-    let WORLD_W = PVP ? 1500 : (RAID ? (stage.id === 'raid_worm' ? 4000 : 2800) : (RUSH_ON ? 1700 : 2400)), WORLD_H = PVP ? 1000 : (RAID ? 1800 : (RUSH_ON ? 1100 : 1600));   // ボスラッシュは弾幕が避けやすい広さに。無限回廊は階層ごとに変わる
+    let WORLD_W = CITY ? ((stage.cityN || [7, 5])[0] * 420 + 110) : PVP ? 1500 : (RAID ? (stage.id === 'raid_worm' ? 4000 : 2800) : (RUSH_ON ? 1700 : 2400)), WORLD_H = CITY ? ((stage.cityN || [7, 5])[1] * 420 + 110) : PVP ? 1000 : (RAID ? 1800 : (RUSH_ON ? 1100 : 1600));   // ボスラッシュは弾幕が避けやすい広さに。無限回廊は階層ごとに変わる
     const MAX_PARTY = 4;
     const TIME_LIMIT = PVP ? 180 : (RAID ? RAID_TIME_MIN * 60 : (CORR_ON ? Infinity : (RUSH_ON ? 99 * 60 : (AMB_ON ? 14 * 60 : (stage.standardOnly ? 25 * 60 : 9 * 60)))));   // 大討伐戦は RAID_TIME_MIN 分。ボスラッシュは全体ではなく「1フェーズごと」の制限時間（難易度で決まる）。無限回廊は無制限   // 時間切れ（スタンダードワールドは長丁場）
     const KILLS_BASE = 75;               // ボス出現に必要な討伐数（1人）。敵が弱く数が多いぶん、以前（45）より多め
@@ -229,7 +231,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ---------- フィールド（障害物の岩）----------
     const rocks = [];
     (function genRocks() {
-        if (RUSH_ON || CORR_ON || stage.id === 'raid_worm' || stage.id === 'raid_machine') return;      // ボスラッシュは広い平地、無限回廊は迷路の壁だけ
+        if (CITY || RUSH_ON || CORR_ON || stage.id === 'raid_worm' || stage.id === 'raid_machine') return;      // 街マップは建物（cityMap）。ボスラッシュは広い平地、無限回廊は迷路の壁だけ
         const r = seeded(hashStr(stage.id));
         for (let i = 0; i < 18; i++) {
             const x = 150 + r() * (WORLD_W - 300), y = 150 + r() * (WORLD_H - 300);
@@ -249,12 +251,129 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (d < m && d > 0.01) { o.x = k.x + (o.x - k.x) / d * m; o.y = k.y + (o.y - k.y) / d * m; }
         }
         if (CORR_ON) corrPushOut(o, rad);
+        if (cityOn) { const q = SR.resolve(cityMap, o.x, o.y, rad); o.x = q.x; o.y = q.y; }      // 街の建物
         o.x = clamp(o.x, rad, WORLD_W - rad); o.y = clamp(o.y, rad, WORLD_H - rad);
+    }
+
+    // ---------- 街マップ（ランク戦）----------
+    //  建物が並ぶ街。部屋ができたら、部屋IDから全員が同じ街を作る（rank-shared.js）。
+    //  最初は敵が見えない。目で見える範囲（建物が視線をさえぎる）と、レーダー（おおまかな反応）と、索敵パルスで探す。
+    //  ・自分と味方の視界に入った敵だけが描かれる（攻撃した敵は、1.1秒だけ位置がばれる）
+    //  ・視界の外でも、レーダーの範囲にいる敵は、おおまかな反応として出る
+    const SR = window.SBRankShared;
+    const cityMap = { w: WORLD_W, h: WORLD_H, walls: [] };
+    let cityOn = false;
+    const CITY_VIS = 640, CITY_RADAR = 860, PULSE_R = 950, PULSE_SEC = 2.5, PULSE_CD = 12, PULSE_COST = 18;
+    function cityInit(seedStr) {
+        if (!CITY || !SR || cityOn) return;
+        const n = stage.cityN || [7, 5], m = SR.genMap(hashStr(String(seedStr || stage.id)), n[0], n[1]);
+        cityMap.walls = m.walls; cityOn = true;
+    }
+    function cityHit(x, y, r) {      // 弾などの点（半径 r）が、建物に当たっているか
+        if (!cityOn) return false;
+        const ws = cityMap.walls;
+        for (let i = 0; i < ws.length; i++) {
+            const w = ws[i];
+            if (x < w[0] - r || x > w[0] + w[2] + r || y < w[1] - r || y > w[1] + w[3] + r) continue;
+            const cx = x < w[0] ? w[0] : (x > w[0] + w[2] ? w[0] + w[2] : x), cy = y < w[1] ? w[1] : (y > w[1] + w[3] ? w[1] + w[3] : y);
+            if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r) return true;
+        }
+        return false;
+    }
+    const cityBlocked = (x1, y1, x2, y2) => cityOn && SR.blocked(cityMap, x1, y1, x2, y2);
+    const cityFog = () => CITY && cityOn && PVP && run.pvpMode && run.phase === 'run';      // 索敵戦で、相手が見えない状態か
+    let pulseT = 0, pulseCd = 0;      // 索敵パルス：残り時間／クールタイム
+    // 敵が見えているか／レーダーに映るかを、毎フレーム決める
+    function cityVisUpdate(dt) {
+        if (pulseT > 0) pulseT -= dt; if (pulseCd > 0) pulseCd -= dt;
+        const now = performance.now(), viewers = [];
+        if (!me.dead) viewers.push(me);
+        Object.keys(allies).forEach(id => { const q = allies[id]; if (!q.dead && sameTeam(id)) viewers.push(q); });
+        Object.keys(allies).forEach(id => {
+            const a = allies[id]; a.vis = true; a.blip = false;
+            if (sameTeam(id) || a.dead) return;
+            let vis = (a.revealUntil || 0) > now || (a.pulseUntil || 0) > now || pulseT > 0 && dist(me.x, me.y, a.x, a.y) <= PULSE_R, near = false;
+            for (let i = 0; i < viewers.length; i++) {
+                const v = viewers[i], d = dist(v.x, v.y, a.x, a.y);
+                if (d <= CITY_RADAR) near = true;
+                if (!vis && d <= CITY_VIS && !cityBlocked(v.x, v.y, a.x, a.y)) vis = true;
+            }
+            a.vis = vis; a.blip = !vis && near;
+        });
+    }
+    function doPulse() {      // 索敵パルス：少しのあいだ、まわりの敵の位置がはっきり見える（味方にも共有）
+        if (!CITY || me.dead || run.phase !== 'run' || pulseCd > 0) return;
+        if (me.energy < PULSE_COST) { flashEnergy(); return; }
+        me.energy -= PULSE_COST; updateEnergyUI(); pulseT = PULSE_SEC; pulseCd = PULSE_CD;
+        fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: PULSE_R, t: 0.7, life: 0.7, c: '#7fd6ff' });
+        netSend('pls', { x: Math.round(me.x), y: Math.round(me.y) });
+        if (window.SBSound) SBSound.sfx('swing');
+    }
+    // 建物（ドット絵のレンガと屋根）
+    function drawCity() {
+        const x0 = cam.x - VW / 2 - 40, x1 = cam.x + VW / 2 + 40, y0 = cam.y - VH / 2 - 40, y1 = cam.y + VH / 2 + 40;
+        const px = !!(window.SBPix && SBPix.on() && SBPix.pattern), ws = cityMap.walls, vis = [];
+        for (let i = 0; i < ws.length; i++) { const w = ws[i]; if (w[0] <= x1 && w[1] <= y1 && w[0] + w[2] >= x0 && w[1] + w[3] >= y0) vis.push(w); }
+        ctx.fillStyle = 'rgba(0,0,0,0.32)'; vis.forEach(w => ctx.fillRect(w[0] + 10, w[1] + 12, w[2], w[3]));
+        vis.forEach(w => {
+            const tall = w[4] === 2, wall = tall ? '#5b6678' : '#7a6a5a', roof = tall ? '#7d8aa0' : '#a8654a';
+            ctx.fillStyle = px ? SBPix.pattern(ctx, 'brick', SBPix.shade(wall, 0.1)) : wall; ctx.fillRect(w[0], w[1], w[2], w[3]);
+            ctx.fillStyle = px ? SBPix.pattern(ctx, 'stone', SBPix.shade(roof, 0.05)) : roof; ctx.fillRect(w[0] + 8, w[1] + 8, w[2] - 16, w[3] - 16);
+            ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 2; ctx.strokeRect(w[0] + 8, w[1] + 8, w[2] - 16, w[3] - 16);
+            ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(w[0] + 8, w[1] + 8, w[2] - 16, 5);
+            if (tall) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(w[0] + w[2] * 0.3, w[1] + w[3] * 0.3, w[2] * 0.4, w[3] * 0.4); }
+        });
+    }
+    // 見えない場所を暗くする（建物が視線をさえぎる）。自分と味方の視界ぶんだけ明るい
+    const fogCv = document.createElement('canvas'), fogG = fogCv.getContext('2d');
+    function visPoly(x, y, R) {
+        const pts = [], n = 110;
+        for (let i = 0; i < n; i++) { const a = i / n * 6.2832, x2 = x + Math.cos(a) * R, y2 = y + Math.sin(a) * R, t = SR.firstHit(cityMap, x, y, x2, y2); pts.push([x + (x2 - x) * t, y + (y2 - y) * t]); }
+        return pts;
+    }
+    function drawFog() {
+        const w = Math.ceil(VW / 4), h = Math.ceil(VH / 4);
+        if (fogCv.width !== w || fogCv.height !== h) { fogCv.width = w; fogCv.height = h; }
+        fogG.setTransform(1, 0, 0, 1, 0, 0); fogG.globalCompositeOperation = 'source-over'; fogG.clearRect(0, 0, w, h);
+        fogG.setTransform(0.25, 0, 0, 0.25, 0, 0); fogG.fillStyle = 'rgba(4,8,14,0.58)'; fogG.fillRect(0, 0, VW, VH);
+        fogG.globalCompositeOperation = 'destination-out'; fogG.fillStyle = '#000';
+        const src = []; if (!me.dead) src.push(me);
+        Object.keys(allies).forEach(id => { const q = allies[id]; if (!q.dead && sameTeam(id)) src.push(q); });
+        if (!src.length && me.dead) Object.keys(allies).forEach(id => { const q = allies[id]; if (!q.dead && sameTeam(id)) src.push(q); });
+        src.forEach(q => {
+            const poly = visPoly(q.x, q.y, CITY_VIS + 40); fogG.beginPath();
+            poly.forEach((p, i) => { const sx = p[0] - cam.x + VW / 2, sy = p[1] - cam.y + VH / 2; if (i) fogG.lineTo(sx, sy); else fogG.moveTo(sx, sy); });
+            fogG.closePath(); fogG.fill();
+        });
+        ctx.imageSmoothingEnabled = true; ctx.drawImage(fogCv, 0, 0, VW, VH);
+    }
+    // レーダー：視界の外の敵が、おおまかな反応（位置を丸めた輪）で出る
+    function drawRadar() {
+        const r = Math.min(66, Math.min(VW, VH) * 0.12), rx = r + 12, ry = r + 108, k = r / CITY_RADAR, now = performance.now(), pulse = (now % 1200) / 1200;
+        ctx.save();
+        ctx.fillStyle = 'rgba(8,16,26,0.72)'; ctx.beginPath(); ctx.arc(rx, ry, r, 0, 7); ctx.fill();
+        ctx.strokeStyle = 'rgba(120,200,255,0.55)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.beginPath(); ctx.arc(rx, ry, r / 2, 0, 7); ctx.stroke();
+        ctx.beginPath(); ctx.arc(rx, ry, r, 0, 7); ctx.clip();
+        Object.keys(allies).forEach(id => {
+            const a = allies[id]; if (a.dead) return;
+            if (sameTeam(id)) { ctx.fillStyle = '#4adb9a'; ctx.beginPath(); ctx.arc(rx + (a.x - me.x) * k, ry + (a.y - me.y) * k, 3, 0, 7); ctx.fill(); return; }
+            if (a.vis) { ctx.fillStyle = '#ff5a5a'; ctx.beginPath(); ctx.arc(rx + (a.x - me.x) * k, ry + (a.y - me.y) * k, 3.5, 0, 7); ctx.fill(); }
+            else if (a.blip) {
+                const bx = rx + (Math.round(a.x / 70) * 70 - me.x) * k, by = ry + (Math.round(a.y / 70) * 70 - me.y) * k;
+                ctx.strokeStyle = 'rgba(255,170,60,' + (0.9 - pulse * 0.7) + ')'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, by, 4 + pulse * 7, 0, 7); ctx.stroke();
+                ctx.fillStyle = 'rgba(255,170,60,0.9)'; ctx.beginPath(); ctx.arc(bx, by, 3, 0, 7); ctx.fill();
+            }
+        });
+        ctx.fillStyle = '#4a9eff'; ctx.beginPath(); ctx.arc(rx, ry, 4, 0, 7); ctx.fill();
+        ctx.restore();
+        ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.fillText('レーダー' + (pulseCd > 0 ? '　パルス ' + Math.ceil(pulseCd) + 's' : '　[E]パルス'), rx, ry + r + 12);
     }
 
     // ---------- 状態 ----------
     const me = { id: myId, name: myName, x: (stage.id === 'raid_worm' ? 1400 - 280 : 220) + rnd(-30, 30), y: WORLD_H / 2 + rnd(-60, 60), r: 15, hp: P.maxHp, maxHp: P.maxHp,
         ang: 0, atkCd: 0, dashCd: 0, dashT: 0, dashVX: 0, dashVY: 0, inv: 0, cast: null, gch: 0, ult: 0, ultT: 0, guardT: 0, guardCd: 0, gMsgT: 0, energy: START_ENERGY, shield: false, haste: 0, dead: false, reviveT: 0, lungeT: 0, combo: 0, stunT: 0, stunImm: 0, invHard: 0 };
+    Object.assign(me, { jz: 0, jvz: 0, jdive: false, jland: 0, jrx: 0, jry: 0, jhover: 0 });      // ジャンプ：高さ・上向きの速さ・叩きつけ中・着地の硬直・反動
     const allies = {};           // id -> {id,name,x,y,tx,ty,hp,maxHp,dead,ang,rar}
     let enemies = [];            // ホスト: 実体 / クライアント: スナップショットの描画用
     let eBullets = [];
@@ -338,7 +457,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         });
         socket.on('stage:room', onRoom);
         socket.on('stage:error', (m) => { showWaitMsg((m && m.message) || 'ルームに入れませんでした'); setTimeout(() => { location.href = 'index.html'; }, 1800); });
-        socket.on('stage:started', () => { if (run.phase === 'wait') beginRun(); });
+        socket.on('stage:started', (m) => { run.rankedMatch = !!(m && m.ranked); if (run.phase === 'wait') beginRun(); });
+        socket.on('rank:update', (d) => { run.rankUpdate = d || { none: true }; showRankUpdate(); });      // ランク戦：結果が確定して、ポイントが届いた
         socket.on('stage:msg', onMsg);
         return true;
     }
@@ -376,10 +496,14 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (!m || !m.t) return;
         const d = m.d || {};
         const a = allies[m.from];
+        if (CITY && a && (m.t === 'atk' || m.t === 'shot' || m.t === 'sk' || m.t === 'cf')) a.revealUntil = performance.now() + 1100;      // 攻撃した敵は、少しのあいだ位置がばれる
         switch (m.t) {
+            case 'pls':      // 味方が索敵パルスを使った：その範囲にいる敵が、味方にも見える
+                if (CITY && a && sameTeam(m.from)) Object.keys(allies).forEach(id => { const q = allies[id]; if (!sameTeam(id) && dist(q.x, q.y, Number(d.x) || 0, Number(d.y) || 0) <= PULSE_R) q.pulseUntil = performance.now() + PULSE_SEC * 1000; });
+                break;
             case 'pos':
                 if (a && !(d.q < a.pq)) { a.pq = d.q; a.vx = clamp(+d.vx || 0, -900, 900); a.vy = clamp(+d.vy || 0, -900, 900); a.pt = performance.now(); if (d.tp) { a.x = d.x; a.y = d.y; a.vx = 0; a.vy = 0; } }
-                if (a) { a.tx = d.x; a.ty = d.y; a.ang = d.a; a.hp = d.hp; a.maxHp = d.mh; a.dead = !!d.dead || !!a.esc; a.stun = !!d.st; a.g = !!d.g; if (d.tt > 0) a.tt = d.tt; if (typeof d.wt === 'string' && window.SBPix && SBPix.hasWeapon(d.wt)) a.wt = d.wt; if (typeof d.ws === 'number') a.wsz = (window.HW && HW.cleanSize) ? HW.cleanSize(d.ws) : 1;
+                if (a) { a.tx = d.x; a.ty = d.y; a.ang = d.a; a.hp = d.hp; a.maxHp = d.mh; a.dead = !!d.dead || !!a.esc; a.stun = !!d.st; a.jz = clamp(Number(d.jz) || 0, 0, 400); a.g = !!d.g; if (d.tt > 0) a.tt = d.tt; if (typeof d.wt === 'string' && window.SBPix && SBPix.hasWeapon(d.wt)) a.wt = d.wt; if (typeof d.ws === 'number') a.wsz = (window.HW && HW.cleanSize) ? HW.cleanSize(d.ws) : 1;
         if (d.wp === 0) a.wpc = null;
         else if (d.wp && typeof d.wp === 'object' && d.wp.k && !d.wp.rows) { /* 絵は変わっていない（目印だけ届いた）。持っている絵をそのまま使う */ }
         else if (d.wp && typeof d.wp === 'object') { const cp = HW.cleanPix(d.wp); if (cp && window.SBPix && SBPix.customKey) { const ck = SBPix.customKey(cp); if (!a.wpc || a.wpc.key !== ck) a.wpc = SBPix.prepCustom(cp); } }      // 仲間が自分で描いた武器のドット絵（形式と大きさを確認してから使う）
@@ -506,6 +630,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (e.code === 'Tab') { e.preventDefault(); toggleQuiz(); }
         if (e.code === 'KeyB' && !e.repeat) startGuard();
         if (e.code === 'KeyR' && !e.repeat) castUlt();
+        if (e.code === 'KeyE' && !e.repeat) doPulse();
+        if (e.code === 'Space' && !e.repeat) doJump();
         if (e.code === 'KeyO' && !e.repeat && window.SBPix) { SBPix.lite = !SBPix.lite; liteManual = true; fit(); announce(SBPix.lite ? '⚡ 軽量モード ON（エフェクトを減らします）' : '✨ 軽量モード OFF', 1400); }
         if (e.code === 'KeyP' && !e.repeat && window.SBPix) { SBPix.setOn(!SBPix.on()); announce(SBPix.on() ? '🎨 ドット絵表示 ON' : '🎨 ドット絵表示 OFF（従来の表示）', 1400); }
         if (e.code === 'KeyG') { autoAim = !autoAim; try { localStorage.setItem('sbAutoAim', autoAim ? '1' : '0'); } catch (er) {} announce(autoAim ? '🎯 オートエイム ON（近くの敵を自動で狙う）' : '🎯 オートエイム OFF（マウスで狙う）', 1500); }
@@ -539,6 +665,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     const endPtr = (e) => { [input.stick, input.aimStick].forEach(st => { if (st.id === e.pointerId) { st.id = null; st.x = 0; st.y = 0; } }); };
     canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
     document.getElementById('btnDash').addEventListener('pointerdown', (e) => { e.preventDefault(); doDash(); });
+    document.getElementById('btnJump').addEventListener('pointerdown', (e) => { e.preventDefault(); doJump(); });
+    document.getElementById('btnPulse').addEventListener('pointerdown', (e) => { e.preventDefault(); doPulse(); });
+    if (CITY) document.getElementById('btnPulse').classList.add('on');      // 索敵パルスのボタンは、街マップ（ランク戦）だけ
     const btnU = document.getElementById('btnUlt');
     if (btnU) btnU.addEventListener('pointerdown', (e) => { e.preventDefault(); castUlt(); });
     const btnG = document.getElementById('btnGuard');
@@ -1269,6 +1398,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // 相手の攻撃を受けたとき（ダメージは自分の最大HPの割合）
     function hurtPvp(f, kx, ky, st, by, pj) {
         if (me.dead || me.invHard > 0 || run.phase !== 'run' || me.inv > 0) return;
+        if (airborne() && !pj) { popups.push({ x: me.x, y: me.y - 30, t: 0.6, text: 'かわした！', c: '#9fe0ff' }); return; }      // 跳んでいる間は、地上の近接攻撃が当たらない（飛び道具は当たる）
         if (pj && window.ClassForms && ClassForms.pvpBlock && ClassForms.pvpBlock(f, by)) return;      // 職業：魔断ち・反射の構え・スペル・イーターが、相手の飛び道具を消す
         if (me.guardT > 0) { guardBlock(); return; }
         if (Math.random() < Math.min(0.5, A('dodge'))) { popups.push({ x: me.x, y: me.y - 24, t: 0.6, text: 'MISS', c: '#9fe0ff' }); me.inv = 0.1; return; }
@@ -1922,6 +2052,43 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return best;
     }
 
+    // ---------- ジャンプ ----------
+    //  Space（スマホはジャンプボタン）で跳ぶ。空中にいる間は、地上の近接攻撃（敵の斬撃・体当たり）に当たらない（飛び道具は当たる）。
+    //  空中から攻撃すると、武器に応じて動きが変わる：近接＝叩きつけ（着地点に衝撃波）／遠距離＝バックしながら多めに撃つ
+    const JUMP_V0 = 540, JUMP_G = 1600, JUMP_COST = 4, JUMP_AIR = 16;      // JUMP_AIR：これより高いと「空中」
+    const FREQ_CD = 0.6, FREQ_DMG = 0.6;      // 通常攻撃：間隔を短く・1発を軽く（1秒あたりの威力はほぼ同じで、手数が増えて手応えが出る）
+    const airborne = () => me.jz > JUMP_AIR;
+    function doJump() {
+        if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || run.phase !== 'run') return;
+        if (me.jz > 0.5 || me.jland > 0) return;
+        if (me.energy < JUMP_COST) { flashEnergy(); return; }
+        me.energy -= JUMP_COST; updateEnergyUI(); me.jvz = JUMP_V0; me.jz = 0.01; me.jdive = false;
+        fx.push({ k: 'pring', x: me.x, y: me.y + 12, r: 0, max: 30, t: 0.2, life: 0.2, c: '#dfe8f5' });
+        if (window.SBSound) SBSound.sfx('swing');
+    }
+    function jumpTick(dt) {
+        if (me.jrx || me.jry) {      // 空中で撃った反動：後ろへ下がる
+            moveSolid(me, me.jrx * dt, me.jry * dt, me.r); me.jrx *= Math.max(0, 1 - 7 * dt); me.jry *= Math.max(0, 1 - 7 * dt);
+            if (Math.abs(me.jrx) + Math.abs(me.jry) < 8) { me.jrx = 0; me.jry = 0; }
+        }
+        if (me.jland > 0) me.jland -= dt;
+        if (me.jhover > 0) me.jhover -= dt;
+        if (me.jz <= 0 && me.jvz === 0) return;
+        me.jvz -= JUMP_G * dt * (me.jhover > 0 ? 0.12 : 1); me.jz += me.jvz * dt;
+        if (me.jz <= 0) {
+            const hard = me.jvz < -300; me.jz = 0; me.jvz = 0;
+            if (me.jdive) {      // 叩きつけの着地：まわりに衝撃波
+                me.jdive = false; me.jland = 0.28; const R = 125;
+                fx.push({ k: 'pring', x: me.x, y: me.y, r: 0, max: R, t: 0.3, life: 0.3, c: '#ffd9a0', fill: true });
+                fx.push({ k: 'pring', x: me.x, y: me.y, r: 0, max: R * 0.6, t: 0.2, life: 0.2, c: '#ffffff' });
+                addShake(4.5, 0.16); if (window.SBSound) SBSound.sfx('swing');
+                const cs = { m: 1.5 * FREQ_DMG * 1.6, i: 3, n: 4, fin: true };
+                enemies.forEach(e => { if (e.hp > 0 && dist(me.x, me.y, e.x, e.y) < R + e.r && !(e.pvp && cityBlocked(me.x, me.y, e.x, e.y))) { const h = strike(e, cs.m, 3); hitFeel(e, cs, h); } });
+                netSend('atk', { k: 'ring', x: Math.round(me.x), y: Math.round(me.y), a: 0, rad: R, c: FXCOL || '#ffd9a0' });
+            } else if (hard) me.jland = 0.12;
+        }
+    }
+
     // ---------- 攻撃 ----------
     // オートエイム：スマホと同じく、いちばん近い敵へ自動で狙いを合わせる（PCはGキーでオン/オフ）
     let autoAim = true; try { autoAim = localStorage.getItem('sbAutoAim') !== '0'; } catch (e) {}
@@ -1931,7 +2098,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return me.ang;   // マウス操作時は updateMe が毎フレーム me.ang を更新している
     }
     function wantsAttack() {
-        if (keys['Space'] || input.mouseDown) return true;
+        if (keys['KeyJ'] || input.mouseDown) return true;      // 攻撃：クリック／Jキー（Spaceはジャンプ）
         if (input.aimStick.id !== null) return true;
         return false;
     }
@@ -2419,15 +2586,21 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const swingD = { k: cs.units.some(u => u.kind === 'melee') ? 'cone' : 'proj', dir: 1, fin: false }; mySwing(swingD);
     }
     function doAttack() {
-        const atkCost = Math.max(1, Math.round(P.cd * ATK_ENERGY_PER_SEC * (T.kind === 'proj' ? 1 : 0.6) * 10) / 10);      // 近距離は消費-40%
+        const atkCost = Math.max(0.6, Math.round(P.cd * FREQ_CD * ATK_ENERGY_PER_SEC * (T.kind === 'proj' ? 1 : 0.6) * (airborne() ? 1.4 : 1) * 10) / 10);      // 近距離は消費-40%
         if (me.energy < atkCost) { me.atkCd = 0.2; flashEnergy(); return; }   // エネルギー切れ：クイズに正解して回復
         me.energy -= atkCost; updateEnergyUI();
         const ang = aimAngle(); me.ang = ang;
-        const cdv = P.cd / (me.haste > 0 ? 1.4 : 1);
-        const cs = nextComboStep(); me.atkCd = cdv * (cs.cd || 1);
+        const cdv = P.cd * FREQ_CD / (me.haste > 0 ? 1.4 : 1);
+        const cs = nextComboStep(); cs.m = (cs.m || 1) * FREQ_DMG; me.atkCd = cdv * (cs.cd || 1);      // 手数を増やして、1発は軽く
         if (cs.units) { placedAttack(cs, ang); return; }      // 配置で作った通常攻撃（近接と遠距離を、置いたとおりに出す）
-        const TK = cs.shape || T.kind, TS = (cs.shape && cs.shape !== T.kind) ? SHAPE_DEF[cs.shape] : T;      // 自作の動きでは、段ごとに攻撃の形を変えられる（TS＝その形の標準の数値）
-        const hit = (e, base) => { const h = strike(e, (base || 1) * cs.m, cs.knb ? cs.knb : (T.knock || 0) * (cs.kn || 1)); hitFeel(e, cs, h); return h; };
+        const TK = cs.shape || T.kind, TS = (cs.shape && cs.shape !== T.kind) ? SHAPE_DEF[cs.shape] : T;
+        if (airborne() && TK !== 'proj' && !me.jdive) {      // 空中から近接攻撃：叩きつけ（急降下して、着地点に衝撃波）
+            me.jdive = true; me.jvz = -950; me.atkCd = 0.35; me.jhover = 0;
+            fx.push({ k: 'line', x: me.x, y: me.y - me.jz, x2: me.x, y2: me.y, t: 0.18, life: 0.18, c: '#ffd9a0', w: 6 });
+            if (window.SBSound) SBSound.sfx('swing');
+            return;
+        }      // 自作の動きでは、段ごとに攻撃の形を変えられる（TS＝その形の標準の数値）
+        const hit = (e, base) => { if (e.pvp && cityBlocked(me.x, me.y, e.x, e.y)) return 0; const h = strike(e, (base || 1) * cs.m, cs.knb ? cs.knb : (T.knock || 0) * (cs.kn || 1)); hitFeel(e, cs, h); return h; };
         const d = { k: TK, x: me.x, y: me.y, a: ang, rng: P.range * (cs.r || 1), arc: (TS.arc || 0) * (cs.a || 1), rad: ((cs.shape && cs.shape !== T.kind) ? TS.radius : (P.radius || T.radius)) * (cs.r || 1), w: (TS.width || 0) * (cs.w || 1), c: cs.col || FXCOL || HW.rarityOf(weapon).color, cs: cs.i, dir: cs.dir || 1, fin: cs.fin ? 1 : 0 };
         spawnAtkFx(d); netSend('atk', d); mySwing(d);
         if (window.SBSound) SBSound.sfx('swing');
@@ -2487,8 +2660,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             }
             const ld = { k: 'lasers', ls: ls, c: d.c }; spawnAtkFx(ld); netSend('atk', ld);
         } else if (TK === 'proj') {
-            const n = (T.spread || 1) + Math.round(A('projExtra')) + (cs.fin && !T.spread && !cs.xs ? 2 : 0) + (cs.xs || 0);      // フィニッシャーは弾が増える
-            const spread = T.spread ? 0.16 : 0.12;
+            const airShot = airborne();      // 空中から：後ろへ下がりながら、扇に多めに撃つ
+            if (airShot) { me.jrx = -Math.cos(ang) * 520; me.jry = -Math.sin(ang) * 520; if (TS.range > 900) me.jhover = 0.45; }      // 狙撃系は、空中で一瞬止まって撃つ
+            const n = (T.spread || 1) + Math.round(A('projExtra')) + (cs.fin && !T.spread && !cs.xs ? 2 : 0) + (cs.xs || 0) + (airShot && !(TS.range > 900) ? 2 : 0);      // フィニッシャー・空中は弾が増える
+            const spread = T.spread ? 0.16 : (airShot ? 0.17 : 0.12);
             const sentShots = [];
             setTimeout(() => { if (sentShots.length) netSend('shot', { s: sentShots }); }, 0);   // 全部の弾が出来てからまとめて送る
             for (let i = 0; i < n; i++) {
@@ -2661,6 +2836,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
 
     // ---------- 職業システムとの橋渡し ----------
     let classReady = false;
+    try { if (localStorage.getItem('sbDebugHook') === '1') window.__sbp = { me: () => me, allies: () => allies, run: () => run, city: () => ({ on: cityOn, walls: cityMap.walls.length, w: WORLD_W, h: WORLD_H, fog: cityFog() }), pulse: doPulse, jump: doJump, die: () => { me.hp = 0; me.dead = true; } }; } catch (e) { /* 開発用の目印がなくても動く */ }      // 動作確認用（localStorage の sbDebugHook=1 のときだけ）
     function classInit() {
         if (classReady || run.phase !== 'run') return;
         classReady = true;
@@ -2697,6 +2873,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             teleportMe: (x, y) => {
                 const tx = clamp(x, 20, WORLD_W - 20), ty = clamp(y, 20, WORLD_H - 20);
                 for (const k of rocks) if (dist(tx, ty, k.x, k.y) < k.r + me.r) return;
+        if (cityHit(tx, ty, me.r)) return;
                 if (CORR_ON && corrSolid(tx, ty)) return;
                 me.x = tx; me.y = ty;
             }
@@ -2948,6 +3125,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 if (corrSolid(px, py) || corrSolid(px + cy * r * 0.7, py - cx * r * 0.7) || corrSolid(px - cy * r * 0.7, py + cx * r * 0.7) || corrSolid(px + cx * r, py + cy * r)) hit = true;
             }
             if (!hit) for (const k of rocks) if (dist(px, py, k.x, k.y) < k.r + r * 0.6) { hit = true; break; }
+            if (!hit && cityHit(px, py, r * 0.6)) hit = true;
             if (px < 20 || py < 20 || px > WORLD_W - 20 || py > WORLD_H - 20) hit = true;
             if (hit) break;
             ok = d;
@@ -3144,6 +3322,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         minions.forEach(m => drawMinionBody(m.x, m.y, m.r, m.c, m.face, m.t / m.max, false, m.lunge > 0, m.kind, m.art));
         Object.keys(remoteMinions).forEach(id => {
             const rm = remoteMinions[id], hostile = PVP && run.pvpMode && !sameTeam(id);
+            if (hostile && cityFog() && allies[id] && allies[id].vis === false) return;
             rm.l.forEach(q => drawMinionBody(q.x, q.y, q.r, rm.c, q.face, q.t > 0 && q.t < 99 ? 1 : 1, hostile, q.lunge > 0, q.kind, q.art));
         });
     }
@@ -3254,6 +3433,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 me.poisonT = 0; me.poisonDps = 0;
             }
         }
+        jumpTick(dt);
         me.atkCd -= dt; me.dashCd -= dt; me.inv -= dt; if (me.invHard > 0) me.invHard -= dt; if (me.haste > 0) me.haste -= dt; if (me.flash > 0) me.flash -= dt;
         if (me.dead) {
             // 仲間が近くにいると復活する
@@ -3273,7 +3453,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
         input.mx = mx; input.my = my;
         if (window.ClassPerks) { const pf = ClassPerks.moveFilter(mx, my); mx = pf[0]; my = pf[1]; }      // 職業パーク：移動の制限
-        const sp = P.move * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
+        const sp = P.move * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
         if (me.dashT > 0) {
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
             if (me.dashT <= 0 && me.dashBlast) { const v = me.dashBlast; me.dashBlast = 0; fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 130, t: 0.3, life: 0.3, c: '#cfe8ff' }); enemies.forEach(e => { if (e.hp > 0 && dist(e.x, e.y, me.x, me.y) < 140 + e.r) dealHit(e, weapon.dmg * P.atkMul * v, { kx: (e.x - me.x) * 3, ky: (e.y - me.y) * 3 }); }); }
@@ -3290,7 +3470,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (me.empowerT > 0) me.empowerT -= dt;
         // 接触ダメージ
         for (const e of enemies) {
-            if (e.pvp || e.hp <= 0 || e.st.stunT > 0 || e.air > 20 || e.noContact) continue;
+            if (e.pvp || e.hp <= 0 || e.st.stunT > 0 || e.air > 20 || e.noContact || airborne()) continue;      // 跳んでいる間は、体当たりも当たらない
             if (!e.boss && (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank')) { meleeHitCheck(e); continue; }      // 近接の敵：触れてもダメージなし。攻撃モーションの「攻撃」の瞬間にだけ当たる
             if (e.boss && e.mel && e.state === 0) { meleeHitCheck(e); continue; }      // ボスの通常攻撃：触れてもダメージなし。モーションの「攻撃」の瞬間にだけ当たる（突進・技の最中の接触は従来どおり）
             if (e.arch === 'ranged' && !e.boss) continue;      // 遠距離の敵は弾で攻撃する（体当たりはしない）
@@ -3312,6 +3492,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             g.x += g.vx * dt; g.y += g.vy * dt; g.life -= dt;
             let dead = g.life <= 0 || g.x < 0 || g.y < 0 || g.x > WORLD_W || g.y > WORLD_H;
             if (!dead) for (const k of rocks) if (dist(g.x, g.y, k.x, k.y) < k.r) { dead = true; break; }
+            if (!dead && cityHit(g.x, g.y, g.r * 0.5)) dead = true;
             if (!dead && PVP && !me.dead && dist(g.x, g.y, me.x, me.y) < g.r + me.r) dead = true;     // 対人戦：自分に当たった弾は消える
             if (!dead && !PVP) for (const e of enemies) { if (e.hp > 0 && !g.hit && dist(g.x, g.y, e.x, e.y) < g.r + e.r) { if (g.pierce-- <= 0) { dead = true; break; } } }
             if (dead) {
@@ -3367,6 +3548,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
             let dead = s.life <= 0 || s.x < 0 || s.y < 0 || s.x > WORLD_W || s.y > WORLD_H;
             if (!dead) for (const k of rocks) if (dist(s.x, s.y, k.x, k.y) < k.r) { dead = true; break; }
+            if (!dead && cityHit(s.x, s.y, s.r * 0.5)) dead = true;
             if (!dead && CORR_ON && corrSolid(s.x, s.y)) dead = true;
             if (!dead) {
                 for (const e of enemies) {
@@ -3404,6 +3586,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
             let dead = b.life <= 0 || b.x < -50 || b.y < -50 || b.x > WORLD_W + 50 || b.y > WORLD_H + 50;
             if (!dead) for (const k of rocks) if (dist(b.x, b.y, k.x, k.y) < k.r) { dead = true; break; }
+            if (!dead && cityHit(b.x, b.y, b.r * 0.5)) dead = true;
             if (!dead && CORR_ON && b.kd !== 9 && corrSolid(b.x, b.y)) dead = true;
             if (dead) eBullets.splice(i, 1);
         }
@@ -5023,6 +5206,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function beginRun() {
         if (run.phase !== 'wait') return;
         run.phase = 'run'; run.time = 0;
+        if (CITY) { cityInit(room && room.id); const sp0 = SR.spawns(cityMap, 0, 1)[0]; me.x = sp0.x; me.y = sp0.y; }      // 街マップ：部屋IDから全員が同じ街を作る
         run.pvpMode = PVP && partyCount() > 1; run.ghostMode = PVP && !TEAM && !run.pvpMode;      // 1人でアリーナに入ったら、ゴースト戦
         if (run.ghostMode) startGhost();
         if (COSTCHK && (PVP || COSTCHK.over)) setTimeout(() => { if (run.phase === 'run') announce(SBCost.summaryText(COSTCHK), 3400); }, 3300);      // コスト制度の結果を知らせる（ステージでは、超過しているときだけ）
@@ -5031,8 +5215,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             // チーム戦：部屋の参加順に、青(0)・赤(1)へ交互に振り分ける（全員が同じ順番を持っているので一致する）。青は左、赤は右に並ぶ
             teamMap = {}; room.members.forEach((m, i) => { teamMap[m.id] = i % 2; });
             const mine = room.members.filter(m => teamMap[m.id] === teamMap[myId]), k = Math.max(0, mine.findIndex(m => m.id === myId));
-            me.x = teamMap[myId] === 0 ? 300 : WORLD_W - 300; me.y = WORLD_H / 2 + (k - (mine.length - 1) / 2) * 170; pushOutOfRocks(me, me.r);
-            me.ang = teamMap[myId] === 0 ? 0 : Math.PI;
+            if (CITY) { const sp = SR.spawns(cityMap, teamMap[myId], mine.length)[k]; me.x = sp.x; me.y = sp.y; me.ang = teamMap[myId] === 0 ? Math.PI / 4 : -3 * Math.PI / 4; }      // 街マップ：青は左上の角、赤は右下の角
+            else { me.x = teamMap[myId] === 0 ? 300 : WORLD_W - 300; me.y = WORLD_H / 2 + (k - (mine.length - 1) / 2) * 170; pushOutOfRocks(me, me.r);
+            me.ang = teamMap[myId] === 0 ? 0 : Math.PI; }
             announce('⚔ ' + (teamMap[myId] === 0 ? '🔵青' : '🔴赤') + 'チーム！　相手チームを全員倒そう（制限時間 ' + Math.round(TIME_LIMIT / 60) + '分）', 2800);
         } else if (run.pvpMode) {
             // 参加者を円周上に等間隔で配置（全員が同じ並びで計算するので一致する）
@@ -5070,6 +5255,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
         if (!(d && d.ghost)) { run.phase = 'end'; run.ended = true; }
         else run.settled = true;
+        if (RANK && run.pvpMode && socket && run.rankedMatch) socket.emit('rank:result', { win: !!win, winnerTeam: d && d.winnerTeam });      // ランク戦：結果を報告（全員の報告がそろうと、ポイントが動く）
         if (DBG) { run.stats.coins = 0; showResult(win, d || {}); return; }   // デバッグ戦闘：コインもクリア記録も反映しない
         // 報酬の反映
         if (CORR_ON) {      // 無限回廊：脱出に成功したときだけ、袋の中身とコインを持ち帰れる。倒れたら（あきらめても）ぜんぶ失う
@@ -5139,6 +5325,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 6; ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
         if (GMK === 'duality') drawDualityField();
         if (CORR_ON) corrDrawWorld();
+        if (CITY && cityOn) drawCity();
         // 岩
         rocks.forEach(k => { if (pxOn) { SBPix.drawRock(ctx, k.x, k.y, k.r); return; } ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(k.x + 4, k.y + 6, k.r, 0, 7); ctx.fill(); ctx.fillStyle = '#6b6f78'; ctx.beginPath(); ctx.arc(k.x, k.y, k.r, 0, 7); ctx.fill(); ctx.fillStyle = '#868b95'; ctx.beginPath(); ctx.arc(k.x - k.r * 0.25, k.y - k.r * 0.3, k.r * 0.55, 0, 7); ctx.fill(); });
         // 予告範囲
@@ -5158,7 +5345,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
         drawBlades();
         // 味方
-        Object.keys(allies).forEach(id => { if (wmHidden(allies[id].x)) return; drawPlayer(allies[id], false); });
+        Object.keys(allies).forEach(id => { if (wmHidden(allies[id].x)) return; if (cityFog() && allies[id].vis === false) return; drawPlayer(allies[id], false); });      // 索敵戦：見えていない敵は描かない
         if (GH) drawGhost();
         drawPlayer(me, true);
         if (GMK === 'duality') drawDualityMarks();
@@ -5172,6 +5359,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         popups.forEach(p => { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.font = (p.big ? 'bold 18px' : 'bold 14px') + ' sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.fillStyle = p.c; ctx.fillText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.globalAlpha = 1; });
         cineDraw();
         ctx.restore();
+        if (cityFog()) drawFog();
         cineFlash();
         if (CORR_ON && CF.on && CF.theme && CF.theme.id === 'dark' && !me.dead && !(window.SBAcc && SBAcc.hasSpecial(hack, 'antidark'))) {      // 暗闇の階：自分の周りだけが見える
             const sx = me.x - cam.x + VW / 2, sy = me.y - cam.y + VH / 2, g = ctx.createRadialGradient(sx, sy, 90, sx, sy, 330);
@@ -5179,6 +5367,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
         }
         drawHUD();
+        if (cityFog()) drawRadar();
     }
 
         // 無限回廊の壁・階段・宝箱・入口の描画
@@ -5489,7 +5678,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return { t: 'k', x: e.x, y: e.y, a: a, len: e.r + K.reach * mrc(e) + 25, arc: K.arc };
     }
     function meleeHitCheck(e) {      // 各自の画面で：攻撃の瞬間に、自分が範囲に入っていたらダメージ（1回の攻撃につき1回）
-        if (e.pvp || e.hp <= 0 || me.dead) return;
+        if (e.pvp || e.hp <= 0 || me.dead || airborne()) return;      // 跳んでいる間は、地上の近接攻撃に当たらない
         if (!(e.ma === 2 || (e.ma === 3 && (e.mt || 0) < 0.12))) return;
         if (meleeDone[e.id] === e.mn) return; meleeDone[e.id] = e.mn;
         if (e.boss) addShake(5, 0.18);      // ボスの一撃：画面が揺れる
@@ -5626,8 +5815,16 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
 
     function drawPlayer(p, isMe) {
+        const jz = isMe ? me.jz : (p.jz || 0);
+        if (jz > 1) {      // 空中：影は地面に、体は高さぶん持ち上げて描く
+            const k = Math.max(0.45, 1 - jz / 260); ctx.fillStyle = 'rgba(0,0,0,' + (0.28 * k) + ')'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 14 * k, 6 * k, 0, 0, 7); ctx.fill();
+            ctx.save(); ctx.translate(0, -jz); drawPlayer0(p, isMe, true); ctx.restore(); return;
+        }
+        drawPlayer0(p, isMe, false);
+    }
+    function drawPlayer0(p, isMe, lifted) {
         const rarC = isMe ? HW.rarityOf(weapon).color : (HW.RARITIES[p.rar] || HW.RARITIES.normal).color;
-        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 14, 6, 0, 0, 7); ctx.fill();
+        if (!lifted) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 14, 6, 0, 0, 7); ctx.fill(); }
         ctx.globalAlpha = p.dead ? 0.35 : (isMe && me.inv > 0 && Math.floor(me.inv * 20) % 2 ? 0.45 : 1);
         const teamCol = isMe ? '#4a9eff' : ((TEAM && run.pvpMode && !sameTeam(p.id)) ? '#ff6a6a' : '#4adb9a');
         if (window.SBPix && SBPix.on()) drawPlayerPixel(p, isMe, teamCol, rarC);
@@ -5925,18 +6122,29 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
 
     // ---------- 待機室 ----------
     function showWaitMsg(t) { const m = el('waitMsg'); if (m) m.textContent = t; }
+    let waitTimerOn = false, waitSince = Date.now();
     function renderWait() {
         const w = el('waitRoom'); w.style.display = 'flex';
         el('waitTitle').textContent = stage.icon + ' ' + stage.name + ' [' + DIFF.name + ']';
         el('waitCode').textContent = room ? ('ルームID: ' + room.id) : '';
         el('waitMembers').innerHTML = room ? room.members.map((m, i) => '<div class="mem">' + (TEAM ? (i % 2 === 0 ? '🔵 ' : '🔴 ') : '') + (m.id === room.hostId ? '👑 ' : '') + escapeHtml(m.name) + '<small> ' + escapeHtml(m.wname || '') + '</small></div>').join('') : '';
         const startBtn = el('waitStart');
-        startBtn.style.display = isHost ? 'inline-block' : 'none';
+        if (RANK && !waitTimerOn) { waitTimerOn = true; waitSince = Date.now(); setInterval(() => { if (run.phase === 'wait') renderWait(); }, 1000); }
+        startBtn.style.display = (isHost && (!RANK || Date.now() - waitSince > 15000)) ? 'inline-block' : 'none';
+        if (RANK) { showWaitMsg('🎯 ランク戦：ポイントの近い相手を探しています…　人数がそろったら自動で始まります（' + TEAM + 'v' + TEAM + '）' + (isHost && Date.now() - waitSince > 15000 ? '\n待ちきれないときは「出発」で、CPU相手の練習になります（ポイントは動きません）' : '')); return; }
         showWaitMsg(isHost ? (TEAM ? ('チーム戦 ' + TEAM + 'v' + TEAM + '：参加した順に 青・赤・青・赤… と振り分けられます。人数が足りなくても出発できます。1人で「出発」するとボット練習になります（途中参加はできません）') : RAID ? '大討伐戦：最大20人まで参加できます。人数が揃ったら「出発」を押してください（途中参加はできません）' : PVP ? '2〜4人の乱戦です。1人で「出発」すると、ゴースト（他のプレイヤーの分身）との対戦になります（途中参加はできません）' : '準備ができたら「出発」を押してください（途中参加はできません）') : 'ホストの出発を待っています…');
     }
 
     // ---------- 結果 ----------
-    function showResult(win, d) {
+    // ランク戦：確定したポイントを、結果の画面に出す
+    function showRankUpdate() {
+        const box = el('resBody'); if (!box) return;
+        let e = el('rankUpd'); if (!e) { e = document.createElement('div'); e.id = 'rankUpd'; e.style.cssText = 'margin:0 0 10px;padding:10px;border:2px solid #7fb4ff;border-radius:10px;background:rgba(40,80,160,.3);color:#e8f2ff;font-weight:bold;text-align:center'; box.insertBefore(e, box.firstChild); }
+        const u = run.rankUpdate || {};
+        e.innerHTML = u.none ? '🎯 結果が確定できなかったため、ランクポイントは動きませんでした' : ('🎯 ランクポイント ' + (u.delta >= 0 ? '+' : '') + u.delta + '　→　<b>' + u.rank.pts + ' pt</b>（' + u.rank.tier + '）');
+    }
+    function showResult(win, d) { showResult0(win, d); if (run.rankUpdate) showRankUpdate(); }
+    function showResult0(win, d) {
         const o = el('result'); o.style.display = 'flex';
         const loot = run.stats.loot.slice().sort((a, b) => HW.RARITY_ORDER.indexOf(b.rarity) - HW.RARITY_ORDER.indexOf(a.rarity));
         el('resTitle').textContent = run.ghostMode ? (win ? '👻 ゴーストに勝利！' : (d.reason === 'time' ? '⌛ 時間切れ…（残りHPで判定）' : '💀 ゴーストに敗北…')) : (PVP && run.pvpMode) ? (win ? '🏆 勝利！最後の1人' : (d.reason === 'time' ? '⌛ 時間切れ…（総合ダメージ量で判定）' : '💀 敗北…')) : (win ? '🏆 ステージクリア！' : (d.reason === 'time' ? '⌛ 時間切れ…' : '💀 全滅…'));
@@ -5945,6 +6153,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (RUSH_ON) { const rr = run.rushReached | 0; el('resTitle').textContent = win ? '🏆 ボスラッシュ制覇！（' + DIFF.name + '）' : ((d.reason === 'time' ? '⌛ 時間切れ…' : '💀 敗北…') + '　' + (rr > 0 ? rushPd(rr).label + 'までクリア' : 'フェーズ1で敗退') + '（' + DIFF.name + '）'); }
         if (CORR_ON) el('resTitle').textContent = run.escaped ? ('🌀 脱出成功！　地下' + CF.floor + '階（報酬を持ち帰った）') : ((d.reason === 'giveup' ? '🏳 あきらめた' : '💀 力尽きた') + '…　地下' + CF.floor + '階（報酬はすべて失われた）');
         el('resTitle').style.color = win ? '#ffe08a' : '#ff8a8a';
+        if (RANK && run.pvpMode && !run.rankedMatch) el('resTitle').textContent += '　（人数が足りなかったので、練習戦：ポイントは動きません）';
         el('resBody').innerHTML =
             (run.formUnlock ? '<div style="margin:0 0 10px;padding:10px;border:2px solid #c8a0ff;border-radius:10px;background:rgba(90,50,160,.3);color:#f0e0ff;font-weight:bold;text-align:center">🔓 ' + run.formUnlock + '</div>' : '') +
             (run.worldBanner ? '<div style="margin:0 0 10px;padding:10px;border:2px solid #ffc84a;border-radius:10px;background:rgba(120,80,220,.28);color:#fff0c8;font-weight:bold;text-align:center">' + run.worldBanner.t + '<br><span style="font-size:.85em;font-weight:normal">' + run.worldBanner.s + '</span></div>' : '') +
@@ -6039,6 +6248,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             skillSlots.forEach(sk => { if (sk && sk.cdLeft > 0) sk.cdLeft = Math.max(0, sk.cdLeft - dt); });
             if ((skillT -= dt) <= 0) { skillT = 0.1; updateSkillBar(); }
             if (window.InnateRuntime) { startInnatePassives(); InnateRuntime.update(dt); }
+            if (CITY) cityVisUpdate(dt);
             updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }
@@ -6052,7 +6262,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 const vx0 = jump ? 0 : clamp(dx0 / el0, -900, 900), vy0 = jump ? 0 : clamp(dy0 / el0, -900, 900);
                 const fullPix = posSeq % 20 === 0 && !!weapon.pix && (posSeq % 200 === 0 || MYPC_SENT !== (MYPC && MYPC.key)); if (fullPix) MYPC_SENT = MYPC && MYPC.key;      // 絵が大きいので、変わったときと、ときどきだけ全部送る
                 posLast.x = me.x; posLast.y = me.y; posLast.t = nowMs; posSeq++;
-                netSend('pos', { g: me.guardT > 0 ? 1 : 0, ti: (posSeq % 20 === 0) ? ((window.SBAch && SBAch.titleText()) || '') : undefined, wt: (posSeq % 20 === 0) ? weapon.type : undefined, ws: (posSeq % 20 === 0) ? (weapon.size || 1) : undefined, wp: (posSeq % 20 === 0) ? (weapon.pix ? (fullPix ? weapon.pix : { k: MYPC && MYPC.key }) : 0) : undefined, wx: (fullPix && MY_TEXRAW) ? MY_TEXRAW : undefined, wm: (posSeq % 20 === 0) ? (weapon.mythicId || '') : undefined, av: (posSeq % 20 === 0 && MY_AV && window.SBPix && SBPix.avatarString) ? SBPix.avatarString(MY_AV) : undefined, x: Math.round(me.x), y: Math.round(me.y), vx: Math.round(vx0), vy: Math.round(vy0), tp: jump ? 1 : 0, q: posSeq, a: +me.ang.toFixed(2), hp: Math.round(me.hp), mh: me.maxHp, dead: me.dead, st: me.stunT > 0 ? 1 : 0, tt: (CORR_ON || RAID || AMB_ON) ? Math.round(corrTotal()) : 0 });      // 自分のステータス合計：無限回廊に加えて、大討伐戦・待ち伏せでも配る（ボスの強さを、パーティでいちばん高い人に合わせるため）
+                netSend('pos', { g: me.guardT > 0 ? 1 : 0, ti: (posSeq % 20 === 0) ? ((window.SBAch && SBAch.titleText()) || '') : undefined, wt: (posSeq % 20 === 0) ? weapon.type : undefined, ws: (posSeq % 20 === 0) ? (weapon.size || 1) : undefined, wp: (posSeq % 20 === 0) ? (weapon.pix ? (fullPix ? weapon.pix : { k: MYPC && MYPC.key }) : 0) : undefined, wx: (fullPix && MY_TEXRAW) ? MY_TEXRAW : undefined, wm: (posSeq % 20 === 0) ? (weapon.mythicId || '') : undefined, av: (posSeq % 20 === 0 && MY_AV && window.SBPix && SBPix.avatarString) ? SBPix.avatarString(MY_AV) : undefined, x: Math.round(me.x), y: Math.round(me.y), jz: Math.round(me.jz), vx: Math.round(vx0), vy: Math.round(vy0), tp: jump ? 1 : 0, q: posSeq, a: +me.ang.toFixed(2), hp: Math.round(me.hp), mh: me.maxHp, dead: me.dead, st: me.stunT > 0 ? 1 : 0, tt: (CORR_ON || RAID || AMB_ON) ? Math.round(corrTotal()) : 0 });      // 自分のステータス合計：無限回廊に加えて、大討伐戦・待ち伏せでも配る（ボスの強さを、パーティでいちばん高い人に合わせるため）
             }
             if (!isHost) { hitFlushT -= dt; if (hitFlushT <= 0) { hitFlushT = 0.06; flushHits(); } }
             snapT -= dt; if (isHost && room && !(PVP && run.pvpMode) && snapT <= 0) { const sn = makeSnap(); snapT = 1 / (snapBytes > 14000 ? 10 : snapBytes > 8500 ? 13 : SNAP_HZ); netSend('snap', sn); }      // 大きいスナップショットのときは送る回数を減らす（回線が細い人が詰まらないように）

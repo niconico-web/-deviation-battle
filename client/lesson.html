@@ -41,6 +41,9 @@
     #btnDash { right: max(16px, env(safe-area-inset-right)); bottom: 120px; width: 62px; height: 62px; }
     #btnGuard { right: max(88px, env(safe-area-inset-right)); bottom: 120px; width: 62px; height: 62px; background: rgba(60,200,230,.35); }
     #btnUlt { right: max(160px, env(safe-area-inset-right)); bottom: 120px; width: 62px; height: 62px; background: rgba(255,200,40,.35); }
+    #btnJump { right: max(232px, env(safe-area-inset-right)); bottom: 120px; width: 62px; height: 62px; background: rgba(120,230,150,.35); }
+    #btnPulse { right: max(16px, env(safe-area-inset-right)); bottom: 192px; width: 62px; height: 62px; background: rgba(120,200,255,.35); display: none !important; }
+    html.touch #btnPulse.on { display: block !important; }
     @keyframes pulse { to { transform: scale(1.1); } }
     #skillBar { position: fixed; z-index: 9; right: max(12px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4, 58px); gap: 6px; }
     .skill-btn { position: relative; height: 66px; background: rgba(28,34,51,.88); color: #fff; border: 2px solid #3a4870; border-radius: 10px; padding: 2px; font-size: .62rem; display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; cursor: pointer; overflow: hidden; }
@@ -76,6 +79,8 @@
         html.touch #btnDash { width: 52px; height: 52px; right: max(12px, env(safe-area-inset-right)); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 120px); }
         html.touch #btnGuard { width: 52px; height: 52px; right: max(70px, env(safe-area-inset-right)); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 120px); }
         html.touch #btnUlt { width: 52px; height: 52px; right: max(128px, env(safe-area-inset-right)); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 120px); }
+        html.touch #btnJump { width: 52px; height: 52px; right: max(186px, env(safe-area-inset-right)); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 120px); }
+        html.touch #btnPulse { width: 52px; height: 52px; right: max(12px, env(safe-area-inset-right)); bottom: calc(max(4px, env(safe-area-inset-bottom)) + 178px); }
         .panel { padding: 10px 14px; max-height: 94vh; }
         .panel h2 { font-size: 1.05rem; margin: 0 0 4px; }
         .panel button { padding: 7px 14px; font-size: .9rem; margin-top: 6px; }
@@ -109,13 +114,15 @@
 <div id="challengeBar"><div id="challengeName"></div><div class="bar"><div id="challengeFill" class="fill"></div></div></div>
 <div id="announce"></div>
 <div id="lootLog"></div>
-<div class="hint">WASD移動 / マウス or Space 回答 / Shift or 右クリック スキップ / Z X C V 特技 / 1〜4 問題 / Tab 問題表示切替</div>
+<div class="hint">WASD移動 / クリック or J 攻撃 / Space ジャンプ（空中から攻撃すると、叩きつけ・バック撃ち）/ E 索敵パルス（ランク戦）/ Shift or 右クリック スキップ / Z X C V 特技 / 1〜4 問題 / Tab 問題表示切替</div>
 
 <button type="button" id="quizToggle">問題 ▢</button>
 <div id="quiz"><div id="quizQ">読み込み中...</div><div id="quizC"></div></div>
 <button type="button" id="btnDash" class="touch-btn">スキップ</button>
 <button type="button" id="btnGuard" class="touch-btn">🛡 集中</button>
 <button type="button" id="btnUlt" class="touch-btn">⚡0%</button>
+<button type="button" id="btnJump" class="touch-btn">⤴ ジャンプ</button>
+<button type="button" id="btnPulse" class="touch-btn">📡 索敵</button>
 <div id="skillBar"></div>
 
 <div id="waitRoom" class="overlay" style="display:flex">
@@ -174,6 +181,7 @@
 <script src="js/boss-moves.js"></script>
 <script src="js/debug.js"></script>
 <script src="js/blades.js"></script>
+<script src="js/rank-shared.js"></script>
 <script src="js/practice.js"></script>
 </body>
 </html>

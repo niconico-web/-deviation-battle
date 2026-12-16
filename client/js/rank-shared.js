@@ -15,13 +15,23 @@
     const PR = 15;                    // プレイヤーの半径
     const CELL = 420, ROAD = 110;     // 街の1区画の大きさ、道の幅
 
-    // ---- 役割（トリガーのポジション）。数値は全員共通（ランク戦は装備の強さで差が付かない）----
+    // ---- 役割（ポジション）。数値は全員共通（ランク戦は装備の強さで差が付かない）----
+    //  「攻撃を多く、1発は軽く」：どの役割も、攻撃の間隔を短く・1発の威力を低くしてある（1秒あたりの威力は前とほぼ同じ）
+    //  combo: 攻撃ボタンを続けて押すと、段が進む（d＝威力、cd＝次の攻撃までの時間、rg＝届く距離、ar＝斬る範囲、lg＝前に踏み込む距離、fin＝締めの一撃）
     const ROLES = {
-        attacker: { name: "攻撃手", icon: "⚔️", desc: "近づいて斬る。体力が多く、足も速い", hp: 120, speed: 250, kind: "melee",  dmg: 30, range: 82,  arc: 1.15, cd: 0.50, cost: 5,  sight: 560 },
-        shooter:  { name: "射手",   icon: "🔷", desc: "中距離から撃つ。扱いやすい",       hp: 100, speed: 235, kind: "shot",   dmg: 16, range: 520, spd: 640,  cd: 0.38, cost: 6,  sight: 600 },
-        gunner:   { name: "銃手",   icon: "🔫", desc: "弾数で押す。1発は軽い",           hp: 100, speed: 240, kind: "shot",   dmg: 8,  range: 400, spd: 760,  cd: 0.17, cost: 3.5, sight: 580 },
-        sniper:   { name: "狙撃手", icon: "🎯", desc: "遠くから一撃。撃つと位置がばれる", hp: 85,  speed: 215, kind: "shot",   dmg: 52, range: 1500, spd: 1500, cd: 1.7, cost: 22, sight: 700 }
+        attacker: { name: "攻撃手", icon: "⚔️", desc: "4連の斬りコンボ。空中からは叩きつけ", hp: 120, speed: 300, kind: "melee", cost: 3, sight: 560,
+            combo: [{ d: 12, cd: 0.22, rg: 80, ar: 1.3, lg: 16 }, { d: 12, cd: 0.22, rg: 80, ar: 1.3, lg: 16 }, { d: 15, cd: 0.3, rg: 110, ar: 0.5, lg: 30 }, { d: 28, cd: 0.55, rg: 100, ar: 2.2, lg: 10, fin: 1 }] },
+        shooter:  { name: "射手", icon: "🔷", desc: "連射して、3発目で扇に撃つ。空中ではバックしながら撃つ", hp: 100, speed: 285, kind: "shot", spd: 700, range: 540, cost: 2.4, sight: 600,
+            combo: [{ d: 9, cd: 0.2, n: 1 }, { d: 9, cd: 0.2, n: 1 }, { d: 7, cd: 0.42, n: 3, fin: 1 }] },
+        gunner:   { name: "銃手", icon: "🔫", desc: "弾をばらまく連射。1発はとても軽い", hp: 100, speed: 290, kind: "shot", spd: 800, range: 420, cost: 1.2, sight: 580,
+            combo: [{ d: 4.5, cd: 0.09, n: 1 }] },
+        sniper:   { name: "狙撃手", icon: "🎯", desc: "遠くから一撃。撃つと位置がばれる。空中で一瞬止まって撃てる", hp: 85, speed: 260, kind: "shot", spd: 1500, range: 1500, cost: 14, sight: 700,
+            combo: [{ d: 50, cd: 1.4, n: 1 }] }
     };
+    // ---- ジャンプ ----
+    const JUMP = { v0: 540, g: 1600, cost: 6, landLag: 0.16, airMin: 18, airCost: 1.6 };      // airMin：これより高いと「空中」（地上の近接攻撃が当たらない）
+    const QUIZ_ENERGY = 25, QUIZ_STREAK_BONUS = 10, ENERGY_REGEN_HUMAN = 2, ENERGY_REGEN_BOT = 8;
+
     // ---- ガジェット（2つまで。コストの合計が GADGET_CAP 以下）----
     const GADGETS = {
         bagworm: { name: "バッグワーム", icon: "👻", cost: 3, desc: "姿を隠す。レーダーに映らず、近づかれるまで見つからない。攻撃すると解ける" },
@@ -30,7 +40,7 @@
         shield:  { name: "シールド",     icon: "🛡️", cost: 3, desc: "短い間、受けるダメージを大きく減らす" }
     };
     const GADGET_CAP = 5;
-    const ENERGY_MAX = 100;           // トリオン（攻撃やガジェットで減り、少しずつ戻る）
+    const ENERGY_MAX = 100;           // エネルギー（攻撃・ジャンプ・ガジェットで減る。問題に正解するとたまる）
     const RADAR_R = 820;              // レーダーが反応する距離（位置はおおまかにしか分からない）
     const STEALTH_SIGHT = 170;        // 隠れている敵が見えてしまう距離
 
@@ -49,19 +59,20 @@
     }
 
     // ---- 街の生成 ----
-    // n×n 区画。前半の区画だけ作り、後半は 180°回転してコピー（点対称）。
-    function genMap(seed, n) {
-        const r = rng(seed), W = n * CELL + ROAD, H = n * CELL + ROAD, walls = [];      // 外周にも、中と同じ幅の道がある
-        const cellWalls = new Array(n * n);
+    // nx×ny 区画。前半の区画だけ作り、後半は 180°回転してコピー（点対称）。
+    function genMap(seed, nx, ny) {
+        ny = ny || nx;
+        const r = rng(seed), W = nx * CELL + ROAD, H = ny * CELL + ROAD, walls = [];      // 外周にも、中と同じ幅の道がある
+        const cellWalls = new Array(nx * ny);
         const inner = CELL - ROAD;                       // 区画の中の、建物を置ける幅
-        const total = n * n, mid = (total - 1) / 2;
+        const total = nx * ny, mid = (total - 1) / 2;
         for (let k = 0; k < total; k++) {
             if (k > mid) { // 点対称のコピー
                 const src = cellWalls[total - 1 - k] || [];
                 cellWalls[k] = src.map(w => [W - w[0] - w[2], H - w[1] - w[3], w[2], w[3], w[4]]);
                 continue;
             }
-            const cx = (k % n) * CELL + ROAD, cy = Math.floor(k / n) * CELL + ROAD;
+            const cx = (k % nx) * CELL + ROAD, cy = Math.floor(k / nx) * CELL + ROAD;
             const t = (k === mid) ? 0 : r();
             const list = [], M = 18;                      // M：建物と建物のすき間（路地）
             if (t < 0.10) { /* 広場：何も置かない */ }
@@ -73,7 +84,7 @@
             cellWalls[k] = list.map(w => [Math.round(w[0]), Math.round(w[1]), Math.round(w[2]), Math.round(w[3]), w[4]]);
         }
         cellWalls.forEach(l => l.forEach(w => walls.push(w)));
-        return { w: W, h: H, walls: walls, n: n };
+        return { w: W, h: H, walls: walls, nx: nx, ny: ny };
     }
 
     // スポーン位置：左上と右下の角。外周の道にそって、チームの人数ぶんならぶ
@@ -154,5 +165,5 @@
     const TIERS = [{ min: 0, name: "C級", color: "#9aa7b4" }, { min: 1100, name: "B級", color: "#5fb3ff" }, { min: 1300, name: "A級", color: "#ffd166" }, { min: 1500, name: "S級", color: "#ff6b9a" }];
     function tierOf(pts) { let t = TIERS[0]; for (const x of TIERS) if (pts >= x.min) t = x; return t; }
 
-    return { TIERS, tierOf, PR, CELL, ROAD, ROLES, GADGETS, GADGET_CAP, ENERGY_MAX, RADAR_R, STEALTH_SIGHT, validLoadout, rng, genMap, spawns, resolve, blocked, firstHit, zoneRect, ZONE_START, ZONE_END };
+    return { JUMP, QUIZ_ENERGY, QUIZ_STREAK_BONUS, ENERGY_REGEN_HUMAN, ENERGY_REGEN_BOT, TIERS, tierOf, PR, CELL, ROAD, ROLES, GADGETS, GADGET_CAP, ENERGY_MAX, RADAR_R, STEALTH_SIGHT, validLoadout, rng, genMap, spawns, resolve, blocked, firstHit, zoneRect, ZONE_START, ZONE_END };
 });

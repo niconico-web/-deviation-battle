@@ -1027,7 +1027,6 @@
     function loop(timestamp) {
         if (!sectionActive) { rafId = null; return; }
         if (lastFrameTime == null) lastFrameTime = timestamp;
-        if (window.SBRankActive) { lastFrameTime = timestamp; rafId = requestAnimationFrame(loop); return; }      // ランク戦の画面が開いている間は、町を描かない（重くなるため）
         const dt = Math.min(0.1, (timestamp - lastFrameTime) / 1000);
         lastFrameTime = timestamp; frameDt = dt;
 

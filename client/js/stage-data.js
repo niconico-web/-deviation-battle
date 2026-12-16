@@ -567,6 +567,16 @@
         desc: 'オンラインマッチ（チーム戦）。3人×2チーム。相手チームを全滅させたら勝ち。',
         enemies: [E('ボット', '🤖', 'chaser', '#9ab')], boss: { name: 'スパーリングボット', icon: '🤖', color: '#9ab0c0', patterns: ['charge', 'volley', 'slam'] },
         drops: [], bossDrops: [] });
+    // ランク戦（街マップ・索敵戦）：オンラインマッチと同じ戦闘で、建物が並ぶ街で戦う。最初は敵が見えず、レーダーと目視で探す。ポイントの近い人と当たり、勝敗でランクポイントが動く
+    //  rank＝ランク戦／city＝街マップ（practice.js）。部屋の人数がそろって始まった試合だけ、ポイントが動く
+    add({ id: 'pvp_rank_1v1', world: 0, pvp: true, pvpTeam: 1, rank: true, city: true, cityN: [7, 5], bossOnly: true, name: 'ランク戦 1v1', icon: '🎯', ilvl: 1, bg: '#3a4048', bg2: '#22262c',
+        desc: 'ランク戦（1対1）。街で相手を探して倒す。',
+        enemies: [E('ボット', '🤖', 'chaser', '#9ab')], boss: { name: 'スパーリングボット', icon: '🤖', color: '#9ab0c0', patterns: ['charge', 'volley', 'slam'] },
+        drops: [], bossDrops: [] });
+    add({ id: 'pvp_rank_3v3', world: 0, pvp: true, pvpTeam: 3, rank: true, city: true, cityN: [9, 6], bossOnly: true, name: 'ランク戦 3v3', icon: '🎯', ilvl: 1, bg: '#3a4048', bg2: '#22262c',
+        desc: 'ランク戦（3対3）。街でチームの仲間と協力して、相手を探して倒す。',
+        enemies: [E('ボット', '🤖', 'chaser', '#9ab')], boss: { name: 'スパーリングボット', icon: '🤖', color: '#9ab0c0', patterns: ['charge', 'volley', 'slam'] },
+        drops: [], bossDrops: [] });
     add({ id: 'pvp_arena', world: 0, pvp: true, bossOnly: true, name: 'アリーナ', icon: '⚔️', ilvl: 1, bg: '#2a2a3a', bg2: '#1c1c2a',
         desc: 'オンラインマッチ会場。2〜4人の乱戦、最後まで立っていた人の勝ち。',
         enemies: [E('ボット', '🤖', 'chaser', '#9ab')], boss: { name: 'スパーリングボット', icon: '🤖', color: '#9ab0c0', patterns: ['charge', 'volley', 'slam'] },
