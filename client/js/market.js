@@ -139,6 +139,7 @@
             savePlayer(p);
         }
     }
+    window.SBMarketItems = { inventory: inventory, addLocal: addLocal, removeLocal: removeLocal, savePlayer: savePlayer };   // メッセージの添付でも使う
     function hasAll(items) {
         const inv = (function () { const d = window.HW.load(), p = player() || {}; return { weapon: new Set((d.weapons || []).map((x) => x.id)), armor: new Set((d.armors || []).map((x) => x.id)), acc: new Set((d.accs || []).map((x) => x.id)), orb: new Set((p.orbs || []).map((x) => x.id)), material: matApplied() }; })();
         return items.every((it) => inv[it.kind].has(it.data.id));

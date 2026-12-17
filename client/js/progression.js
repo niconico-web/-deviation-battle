@@ -291,7 +291,7 @@
         mm.body.innerHTML = '<div style="font-size:1.1rem"><b>' + esc(st.boss.name) + '</b> が出現した！</div>' +
             '<div style="color:#ffb86a">残り <b data-left></b></div>' +
             '<div style="margin:6px 0;font-size:.85rem;color:#c8d4ee">元になったボス「' + esc(st.boss.name.replace(/ニグス$/, '')) + '」の<b>数倍の強さ</b>。ステータス合計の目安：' + fmt(st.req) + '<br>報酬：🔮混沌の結晶 ／ 🔶昇華の結晶 ／ 武器 ／ 防具 ／ アクセサリー</div>' +
-            '<div style="font-size:.8rem;color:#ffd9a0">※ レベル差が20を超える人とは、一緒に行けません</div>' +
+            '<div style="font-size:.8rem;color:#ffd9a0">※ レベル差が20を超える人とは、一緒に行けません（Lv50以上どうしは制限なし）</div>' +
             '<button style="' + BTN_G + '" data-m="solo">ソロで出発</button><button style="' + BTN + '" data-m="create">部屋を作って募集</button><button style="' + BTN + '" data-m="quick">クイック参加</button>';
         mm.body.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => launchEmg(b.dataset.m, st)));
         tick(); const iv = setInterval(() => { if (!document.body.contains(mm.ov)) { clearInterval(iv); return; } tick(); }, 1000);

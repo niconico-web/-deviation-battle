@@ -38,7 +38,7 @@ let restoreOk = null;
 // quests.json は名前に反して GuildManager が更新するギルドクエストの実データ。
 const STATIC = new Set(["bosses.json", "questions.json", "boss_rewards.json", "boss_questions.json"]);
 // 市場の預かり品、プレイヤー（ランキングの元データ）、ギルド／クエストは早く同期する。
-const FAST = new Set(["bans.json", "market.json", "players.json", "guilds.json", "quests.json", "survival.json", "nations.json", "artifacts.json"]);
+const FAST = new Set(["bans.json", "market.json", "messages.json", "players.json", "guilds.json", "quests.json", "survival.json", "nations.json", "artifacts.json"]);
 const NAME_OK = /^[A-Za-z0-9_.-]+\.json$/;
 const FAST_MS = 3000, SLOW_MS = 15000;
 const GZ = "gz:", GZ_MIN = 100000;      // 10万文字を超えるものは、圧縮して送る

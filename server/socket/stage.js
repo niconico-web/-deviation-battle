@@ -23,6 +23,7 @@
 const Rank = require("../managers/RankManager");
 const RAID_PVP_MIN_LV = 50;      // 大討伐戦・PvPが解放されるレベル
 const MAX_LV_GAP = 20;      // 一緒に行けるレベル差の上限（20を超えて離れていたら不可）
+const LV_GAP_FREE = 50;      // このレベル以上の人どうしは、レベル差の制限なし
 function cleanLv(v) { const n = parseInt(v, 10); return n >= 1 && n <= 100000 ? n : 0; }
 const MAX_MEMBERS = 4;
 const MAX_BY_STAGE = { pvp_rank_1v1: 2, pvp_rank_3v3: 6, pvp_3v3: 6, raid_increase: 20, raid_worm: 20, raid_necro: 20, raid_duality: 20, raid_machine: 20, raid_velzark: 20 };            // 3v3 は6人まで、大討伐戦は20人まで（ほかは4人）
@@ -127,7 +128,7 @@ module.exports = function (io) {
         const lvNew = cleanLv(player && player.lv);
         if (/^(raid_|pvp_)/.test(r.stageId) && lvNew > 0 && lvNew < RAID_PVP_MIN_LV) { socket.emit("stage:error", { message: "大討伐戦とPvPは Lv" + RAID_PVP_MIN_LV + " から解放されます（あなたは Lv" + lvNew + "）" }); return false; }
         if (lvNew > 0) {
-            const clash = r.members.find(m => m.id !== id && m.lv > 0 && Math.abs(m.lv - lvNew) > MAX_LV_GAP);
+            const clash = r.members.find(m => m.id !== id && m.lv > 0 && Math.abs(m.lv - lvNew) > MAX_LV_GAP && !(m.lv >= LV_GAP_FREE && lvNew >= LV_GAP_FREE));
             if (clash) { socket.emit("stage:error", { message: "レベル差が" + MAX_LV_GAP + "を超える人とは、一緒にステージへ行けません（あなた Lv" + lvNew + " ／ " + clash.name + " Lv" + clash.lv + "）" }); return false; }
         }
         r.members = r.members.filter(m => m.id !== id); // 同一プレイヤーの二重参加を防ぐ
