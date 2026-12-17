@@ -928,6 +928,14 @@
         });
         EMG.push(e);
     });
+    // 村長のメインミッションのステージは、推奨ステータス合計を 1/4 にする（敵の強さもこの値に合わせる）。
+    //  緊急ステージは上で元の値から作っているので、変わらない。倍率を変えたいときは MAIN_REQ_RATE だけ触ればよい。
+    const MAIN_REQ_RATE = 0.25;
+    S.forEach(st => {
+        if (st.pvp || st.raid || st.ambush || st.rush || st.corridor || st.standardOnly || (st.world || 1) > 5) return;
+        st.req = Math.round(st.req * MAIN_REQ_RATE);
+        Object.assign(st, scaleOf(st.req));
+    });
     window.STAGE_DATA = { STAGES: S, ARCH: ARCH, PATTERNS: PATTERNS, DIFFS: DIFFS, RUSH_DIFFS: RUSH_DIFFS, RUSH: RUSH, CORRIDOR: CORRIDOR, scaleOf: scaleOf, ilvlForReq: ilvlForReq, WORLDS: WORLDS, STAT_REQ: STAT_REQ, ILVL_MAX: ILVL_MAX, EMERGENCY: EMG, EMG_MUL: EMG_MUL };
     window.getStageById = function (id) { return S.find(s => s.id === id) || EMG.find(s => s.id === id) || null; };
 })();

@@ -19,7 +19,7 @@
     const ILVL_BASE = 0.4, ILVL_DIV = 40;      // 装備のレベル（ilvl）が高いほどコストも高い：× (ILVL_BASE + ilvl ÷ ILVL_DIV)（ilvl1 で×0.43、ilvl46 で×1.55）
     const SKILL_COST_DIV = 9;         // スキル：消費エネルギー ÷ この数 がコスト（エネルギー60のスキルで、コスト5）
     const CLASS_FORM_MUL = 1.7, CLASS_GLYPH_MUL = 1.15;    // 職業の専用の「形」を使うと×1.5、専用の「グリフ」を使うと×1.15（職業スキルが強いので、重くしてある）
-    const CAP_BASE = 13, CAP_PER_DOUBLE = 5, CAP_MUL = 0.75;    // 上限 = (CAP_BASE + CAP_PER_DOUBLE × log2(ステータス合計 ÷ 250)) × CAP_MUL（合計が2倍になるごとに +5。合計100万まで、勉強するほど上がり続ける）
+    const CAP_BASE = 13, CAP_PER_DOUBLE = 8, CAP_MUL = 0.75;    // 上限 = (CAP_BASE + CAP_PER_DOUBLE × log2(ステータス合計 ÷ 250)) × CAP_MUL（合計が2倍になるごとに +8×0.75＝+6。合計100万まで、勉強するほど上がり続ける）
     const MIN_RATIO = 0.25;            // 効果の下限（どんなにコスト超過でも、効果は最低でもこの割合は残る）
 
     const num = v => (typeof v === 'number' && isFinite(v)) ? v : 0;

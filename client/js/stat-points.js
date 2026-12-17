@@ -1,15 +1,15 @@
 // stat-points.js ― レベルアップで手に入る「ステータスポイント」を、自由にステータスへ振るしくみ
 //
 //  ・勉強では、ステータスは直接上がらない（経験値だけ増える）。レベルが上がるたびにポイントを手に入れて、好きなステータスに振る
-//  ・Lv L → L+1 のポイント ＝ そのレベルに上がるのにかかった経験値（xpToNextLevel(L)）× STAT_POINT_RATE（0.2）
-//        例：Lv1→2 は 10pt、Lv50→51 は 500pt、Lv99→100 は 990pt（Lv100までの合計 49,500pt）
+//  ・Lv L → L+1 のポイント ＝ そのレベルに上がるのにかかった経験値（xpToNextLevel(L)）× STAT_POINT_RATE（0.4）
+//        例：Lv1→2 は 20pt、Lv50→51 は 1,000pt、Lv99→100 は 1,980pt（Lv100までの合計 99,000pt）
 //  ・Lv100が上限。それ以降は経験値が PLUS_STEP_XP（5000）たまるごとに「+1」（Lv100 +N）。+1ごとに 1,000pt
 //  ・すでに育っているキャラには、あとから遡ってポイントはあげない（今までの勉強で、ステータスはもう上がっているため）。
 //    これから上がるレベルぶんから、ポイントがもらえる
 //  ・ポイントの記録は、プレイヤーごとに別のキー（sbStatPts:<id>）に保存する（buildPlayerが知らない項目を捨ててしまうため）
 (function () {
     'use strict';
-    const RATE = 0.2, PLUS_POINTS = 0, EXT_PER_STEP = 5;      // Lv100以降の1ステップ（経験値 PLUS_STEP_XP）につき、ステータスポイントは増えず、Extendポイントが5
+    const RATE = 0.4, PLUS_POINTS = 0, EXT_PER_STEP = 5;      // Lv100以降の1ステップ（経験値 PLUS_STEP_XP）につき、ステータスポイントは増えず、Extendポイントが5
     const EXT_UNLOCK_LV = 100;      // Extendは、Lv100になってから使える。ポイントも、Lv100になってから「改めて」もらい始める
     const KEYS = ['maxHp', 'atk', 'def', 'speed', 'special'];
     const LABEL = { maxHp: 'HP', atk: '攻撃', def: '防御', speed: '素早さ', special: '特殊', dex: '技量' };
