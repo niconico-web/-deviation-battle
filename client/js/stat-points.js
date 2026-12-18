@@ -54,6 +54,8 @@
     }
     // 技量：武器作成・強化の失敗率、採取で手に入る素材のレア度、「技量」を参照する武器（刀・双剣・銃・弓）の威力に効く。基礎値50。ポイントを振って上げる
     const dex = (p) => { const r = p && load(p); return 50 + (r && r.dex ? r.dex : 0); };
+    // 技量に振ったポイントの合計（基礎値50は含めない）。「ステータス合計」には、この分だけを足す（他のステータスに振った分と同じ扱い）
+    const dexBonus = (p) => { const r = p && load(p); return r && r.dex ? r.dex : 0; };
 
     // ---------- 振り分け ----------
     function persist(p) {
@@ -140,5 +142,5 @@
     hook();
     if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { hook(); try { const p = typeof getPlayerData === 'function' ? getPlayerData() : null; if (p) { sync(p); refreshBtn(p); } } catch (e) { /* 初期表示に失敗しても続行 */ } });
 
-    window.SBPoints = { sync: sync, points: points, epoints: epoints, extUnlocked: extUnlocked, EXT_UNLOCK_LV: EXT_UNLOCK_LV, spendExt: spendExt, record: (p) => load(p), dex: dex, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
+    window.SBPoints = { sync: sync, points: points, epoints: epoints, extUnlocked: extUnlocked, EXT_UNLOCK_LV: EXT_UNLOCK_LV, spendExt: spendExt, record: (p) => load(p), dex: dex, dexBonus: dexBonus, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
 })();

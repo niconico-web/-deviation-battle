@@ -592,6 +592,10 @@ function updateStatus(player) {
             "</div>";
     }
 
+    // 技量（ステータスポイントで上げる。基礎値50）と、コスト上限の基準になる「ステータス合計」
+    let dexValue = 50, statTotalValue = 250;
+    try { if (window.SBPoints && SBPoints.dex) dexValue = Math.floor(SBPoints.dex(player)); } catch (e) { /* 既定の50 */ }
+    try { if (window.SBCost && SBCost.totalOf) statTotalValue = Math.floor(SBCost.totalOf(player)); } catch (e) { /* 既定の250 */ }
     document.getElementById("status").innerHTML =
         "<h2>" + I18N.status + "</h2>" +
         "<p><strong>" + I18N.playerNameLabel + "</strong><span id='playerNameText'></span> <button type='button' id='renameBtn' class='btn btn-secondary' style='padding:2px 8px;font-size:.8rem'>✏️ 名前を変更</button></p>" +
@@ -604,6 +608,8 @@ function updateStatus(player) {
         "<p>" + I18N.def + I18N.colon + battleStats.def + "</p>" +
         "<p>" + I18N.speed + I18N.colon + battleStats.speed + "</p>" +
         "<p>特殊" + I18N.colon + (battleStats.special != null ? battleStats.special : battleStats.atk) + "</p>" +
+        "<p>技量" + I18N.colon + dexValue + "</p>" +
+        "<p>ステータス合計" + I18N.colon + statTotalValue + "</p>" +
         "<p>学年" + I18N.colon + player.grade + "（" + getGradeLabel(player.grade) + "）</p><hr>" +
         "<p>" + I18N.totalStudy + formatTime(player.totalStudySeconds || 0) + "</p>" +
         "<hr>" + legacyPrestigeHtml + statReallocationHtml;

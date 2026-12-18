@@ -12,6 +12,8 @@ try { app.use(require("compression")()); } catch (e) { console.warn("[server] co
 app.use(express.json());
 // シーズンの週・解放の判定に使�?サーバ�?�時刻?��端末の時計を�?じっても早まらな�?ように?�?
 app.get("/api/time", (req, res) => { res.set("Cache-Control", "no-store"); res.json({ now: Date.now() }); });
+// お知らせ（投稿は管理者パネルから。socket/admin.js）
+app.get("/api/news", (req, res) => { res.set("Cache-Control", "no-store"); res.json({ items: require("./managers/NewsManager").list() }); });
 // Web Push（サイトを閉じていても届く通知）。勉強終了・緊急ステージの通知。詳細は managers/PushManager.js
 try { require("./managers/PushManager").init(app); } catch (e) { console.warn("[server] PushManager を読み込めませんでした（通知は無効）:", e.message); }
 const server = http.createServer(app);

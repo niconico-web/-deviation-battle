@@ -24,7 +24,8 @@
 
     const num = v => (typeof v === 'number' && isFinite(v)) ? v : 0;
     function totalOf(p) {      // ステータス合計（体力・攻撃・防御・速さ・特殊）。practice.js の corrTotal と同じ
-        try { const b = global.getStatsFromPlayer(p); return Math.max(250, num(b.maxHp) + num(b.atk) + num(b.def) + num(b.speed) + num(b.special)); } catch (e) { return 250; }
+        try { const b = global.getStatsFromPlayer(p); let dx = 0; try { if (global.SBPoints && global.SBPoints.dexBonus) dx = num(global.SBPoints.dexBonus(p)); } catch (e) { /* 技量が取れなければ0 */ }
+  return Math.max(250, num(b.maxHp) + num(b.atk) + num(b.def) + num(b.speed) + num(b.special) + dx); } catch (e) { return 250; }
     }
     function capOf(total) { return Math.round((CAP_BASE + CAP_PER_DOUBLE * Math.log2(Math.max(250, total) / 250)) * CAP_MUL); }
     const lvMul = it => ILVL_BASE + Math.min(60, Math.max(1, it.ilvl | 0 || 1)) / ILVL_DIV;

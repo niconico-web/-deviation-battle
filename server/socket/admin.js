@@ -6,6 +6,7 @@
 // ============================================================
 const crypto = require('crypto');
 const Ban = require('../managers/BanManager');
+const News = require('../managers/NewsManager');
 const PlayerDataManager = require('../managers/PlayerDataManager');
 
 const ADMIN_KEY = String(process.env.ADMIN_KEY || '');
@@ -85,6 +86,8 @@ module.exports = function (io) {
                 rows: rows.slice(0, 30).map(p => ({ id: p.id, name: String(p.name || ''), level: p.level || 1, studyMinutes: Math.floor((p.totalStudySeconds || 0) / 60), pvpWins: p.pvpWins || 0, banned: !!Ban.isBanned(p.id) }))
             };
         }));
+        socket.on('admin:newsSave', guard((m) => News.save(m)));
+        socket.on('admin:newsDelete', guard((m) => News.remove(String(m.id || ''))));
         socket.on('admin:bans', guard(() => ({ ok: true, rows: Ban.list() })));
         socket.on('admin:ban', guard((m) => {
             const a = Ban.acct(m.id); if (!a) return { ok: false, reason: 'bad_id' };

@@ -4737,7 +4737,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ================= 無限回廊 =================
     //  迷路の階層（ランダム生成）を下へ下へ。敵の強さ＝「自分のステータス合計」×「階層で上がる倍率」。
     //  宝箱（ミミックの罠あり）／ボス部屋の入口（行かなくてもよい）／下への階段。ソロ専用。
-    function corrTotal() { return Math.max(250, (base.maxHp || 0) + (base.atk || 0) + (base.def || 0) + (base.speed || 0) + (base.special || 0)); }
+    function corrTotal() { return Math.max(250, (base.maxHp || 0) + (base.atk || 0) + (base.def || 0) + (base.speed || 0) + (base.special || 0) + Math.max(0, (dexVal || 50) - 50)); }      // 技量に振った分も合計に入れる（cost.js の totalOf と同じ）
     // 敵の強さの基準：マルチのときは、パーティ全員のステータス合計の平均（各自の合計は pos で配られる）
     function corrPartyTotal() {
         const arr = [corrTotal()]; Object.keys(allies).forEach(id => { if (allies[id].tt > 0) arr.push(allies[id].tt); });
