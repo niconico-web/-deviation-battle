@@ -2470,11 +2470,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     //   wave=剣気（前方の長い範囲に追撃。値は届く距離の倍率）/ quake=その場に衝撃波（値は半径）/ heal=当てるたび最大HPの割合を回復 / xs=弾が増える本数 / homing=弾が追尾
     const MYTHIC_COMBO = {
         legend_unbreakable: [{ m: 1, cd: 1 }],      // 不壊：1回の攻撃で7本のレーザー。コンボは無し
-        legend_eater: [{ m: 1.1, dir: 1, r: 1.1, a: 1.3, heal: 0.008 }, { m: 1.1, dir: -1, r: 1.1, a: 1.3, lunge: 20, heal: 0.008 }, { m: 1.3, dir: 1, r: 1.15, lunge: 30, quake: 120, heal: 0.01, blades: { mode: 'spiral', n: 2, hits: 2, sz: 1, sp: 1, cap: 2 }, bm: 0.3 }, { m: 2.6, dir: -1, r: 1.4, a: 1.6, cd: 1.8, kn: 3, lunge: 36, fin: true, quake: 170, wave: 2.0, heal: 0.02, blades: { mode: 'boomerang', n: 2, hits: 2, sz: 1.2, sp: 1, cap: 2 }, bm: 0.4 }],      // 喰らう：叩きつけるたびに体力を奪い、渦を巻く牙とブーメランの顎が追撃する
-        legend_necromance: [{ m: 1.0, dir: 1, a: 1.3, heal: 0.006, blades: { mode: 'orbit', n: 1, hits: 2, sz: 1, sp: 1, cap: 3 }, bm: 0.25 }, { m: 1.0, dir: -1, r: 1.05, a: 1.3, heal: 0.006, blades: { mode: 'orbit', n: 2, hits: 2, sz: 1, sp: 1, cap: 4 }, bm: 0.25 }, { m: 1.2, dir: 1, r: 1.1, lunge: 16, heal: 0.008, wave: 1.4, blades: { mode: 'spiral', n: 2, hits: 2, sz: 1, sp: 1, cap: 4 }, bm: 0.28 }, { m: 2.5, dir: -1, r: 1.35, a: 1.6, cd: 1.8, kn: 3, lunge: 34, fin: true, quake: 160, wave: 2.0, heal: 0.02, blades: { mode: 'rain', n: 4, hits: 2, sz: 1.2, sp: 1, cap: 4 }, bm: 0.3 }],      // 死霊：魂の刃が舞い、体力を吸う
-        legend_relainbar: [{ m: 1.0, dir: 1, blades: { mode: 'boomerang', n: 1, hits: 2, sz: 1, sp: 1, cap: 2 }, bm: 0.3 }, { m: 1.0, dir: -1, r: 1.05, blades: { mode: 'boomerang', n: 2, hits: 2, sz: 1, sp: 1, cap: 3 }, bm: 0.3 }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, wave: 1.5, blades: { mode: 'strike', n: 3, hits: 2, sz: 1, sp: 1, cap: 4 }, bm: 0.28 }, { m: 2.4, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 30, fin: true, quake: 140, wave: 2.2, blades: { mode: 'rain', n: 5, hits: 2, sz: 1.2, sp: 1, cap: 5 }, bm: 0.3, blades2: { mode: 'orbit', n: 3, hits: 3, sz: 1, sp: 1, cap: 6 }, bm2: 0.1 }],      // 機神：機兵が飛び出して、遠くの敵まで追撃する
-        legend_fusion: [{ m: 1.0, dir: 1, blades: { mode: 'strike', n: 1, hits: 2, sz: 1, sp: 1, cap: 2 }, bm: 0.3 }, { m: 1.0, dir: -1, r: 1.05, blades: { mode: 'orbit', n: 2, hits: 2, sz: 1, sp: 1, cap: 3 }, bm: 0.28 }, { m: 1.15, dir: 1, r: 1.1, lunge: 40, wave: 1.5, blades: { mode: 'strike', n: 3, hits: 2, sz: 1, sp: 1, cap: 4 }, bm: 0.28 }, { m: 2.6, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 36, fin: true, quake: 150, wave: 2.2, blades: { mode: 'rain', n: 5, hits: 2, sz: 1.2, sp: 1, cap: 5 }, bm: 0.3, blades2: { mode: 'orbit', n: 3, hits: 3, sz: 1, sp: 1, cap: 6 }, bm2: 0.1 }],      // 融合：光と魔の刃を交互に振るい、3段目は一瞬で詰め寄り、4段目は刃の雨
-        legend_increase: [{ m: 1.0, dir: 1, blades: { mode: 'strike', n: 1, hits: 2, sz: 1, sp: 1, cap: 2 }, bm: 0.25 }, { m: 1.0, dir: -1, r: 1.05, blades: { mode: 'strike', n: 2, hits: 2, sz: 1, sp: 1, cap: 2 }, bm: 0.25 }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, blades: { mode: 'sweep', n: 2, hits: 2, sz: 1, sp: 1, cap: 2 }, bm: 0.28 }, { m: 2.4, r: 1.35, a: 1.5, cd: 1.8, kn: 3, lunge: 32, dir: -1, fin: true, quake: 150, blades: { mode: 'rain', n: 4, hits: 2, sz: 1.2, sp: 1, cap: 2 }, bm: 0.3, blades2: { mode: 'orbit', n: 3, hits: 3, sz: 1, sp: 1, cap: 6 }, bm2: 0.1 }],      // 増殖：斬るたびに分身の剣が増える（1本→2本→X字→剣の雨）
+        legend_eater: [{ m: 1.1, dir: 1, r: 1.1, a: 1.3, heal: 0.008, pull: 140 }, { m: 1.1, dir: -1, r: 1.1, a: 1.3, lunge: 20, heal: 0.008, pull: 140 }, { m: 1.3, dir: 1, r: 1.15, lunge: 30, pull: 200, quake: 130, heal: 0.012 }, { m: 2.6, dir: -1, r: 1.4, a: 1.6, cd: 1.8, kn: 3, lunge: 36, fin: true, pull: 280, quake: 190, wave: 2.0, heal: 0.03 }],      // 喰らう：敵を引き寄せて大顎で噛み砕き、噛むたびに体力を奪う（4段目は大きく引き寄せて丸ごと噛み砕く）
+        legend_necromance: [{ m: 1.0, dir: 1, a: 1.3, heal: 0.006, shots: { n: 1, spread: 0, m: 0.55, c: '#a070ff', r: 11, spd: 400, life: 1.5, homing: true, pierce: 1, leech: 0.004 } }, { m: 1.0, dir: -1, r: 1.05, a: 1.3, heal: 0.006, shots: { n: 2, spread: 0.6, m: 0.5, c: '#a070ff', r: 11, spd: 400, life: 1.5, homing: true, pierce: 1, leech: 0.004 } }, { m: 1.2, dir: 1, r: 1.1, lunge: 16, heal: 0.008, wave: 1.4, shots: { n: 3, spread: 1.0, m: 0.5, c: '#a070ff', r: 11, spd: 400, life: 1.5, homing: true, pierce: 1, leech: 0.004 } }, { m: 2.5, dir: -1, r: 1.35, a: 1.6, cd: 1.8, kn: 3, lunge: 34, fin: true, quake: 160, wave: 2.0, heal: 0.02, shots: { n: 6, spread: 6.28, m: 0.7, c: '#c9a8ff', r: 13, spd: 380, life: 1.7, homing: true, pierce: 2, leech: 0.006 } }],      // 死霊：鎌を振るたびに魂が飛んで敵を追いかけ、当たるたびに体力を吸う（4段目は魂が全方位へ散る）
+        legend_relainbar: [{ m: 1.0, dir: 1, shots: { n: 2, spread: 0.45, m: 0.45, c: '#7fd8ff', r: 9, spd: 620, life: 1.3, homing: true, pierce: 1 } }, { m: 1.0, dir: -1, r: 1.05, shots: { n: 3, spread: 0.8, m: 0.45, c: '#7fd8ff', r: 9, spd: 620, life: 1.3, homing: true, pierce: 1 } }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, wave: 1.5, shots: { n: 4, spread: 1.1, m: 0.5, c: '#7fd8ff', r: 9, spd: 620, life: 1.3, homing: true, pierce: 1 } }, { m: 2.4, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 30, fin: true, quake: 140, wave: 2.2, shots: { n: 8, spread: 2.6, m: 0.6, c: '#bff0ff', r: 10, spd: 680, life: 1.4, homing: true, pierce: 1 } }],      // 機神：斬ると同時に、追尾ミサイルが連続で飛び出す（2発→3発→4発→8発の一斉射撃）
+        legend_fusion: [{ m: 1.0, dir: 1, heal: 0.01, wave: 1.4, wc: '#ffe9a0' }, { m: 1.0, dir: -1, r: 1.05, wave: 1.4, wc: '#ff3a5a', shots: { n: 2, spread: 0.5, m: 0.6, c: '#ff3a5a', r: 11, spd: 560, life: 1.0, pierce: 1 } }, { m: 1.15, dir: 1, r: 1.1, lunge: 40, wave: 1.5, wc: '#ffe9a0', heal: 0.01, shots: { n: 4, spread: 1.2, m: 0.55, c: '#ffe9a0', c2: '#ff3a5a', r: 11, spd: 560, life: 1.0, pierce: 1 } }, { m: 2.6, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 36, fin: true, quake: 150, wave: 2.2, wc: '#ffffff', heal: 0.02, shots: { n: 8, spread: 6.28, m: 0.7, c: '#ffe9a0', c2: '#ff3a5a', r: 12, spd: 520, life: 1.1, pierce: 1 } }],      // 融合：光の斬撃（体力回復）と魔の斬撃（赤い弾）を交互に放ち、3段目は踏み込んで両方の弾を撃ち、4段目は光と魔の弾が全方位へ飛ぶ
+        legend_increase: [{ m: 1.0, dir: 1, shots: { n: 1, spread: 0, m: 0.55, c: '#5be37a', r: 12, spd: 440, life: 1.0, homing: true, split: 1 } }, { m: 1.0, dir: -1, r: 1.05, shots: { n: 2, spread: 0.5, m: 0.5, c: '#5be37a', r: 12, spd: 440, life: 1.0, homing: true, split: 1 } }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, shots: { n: 3, spread: 0.9, m: 0.5, c: '#5be37a', r: 12, spd: 440, life: 1.0, homing: true, split: 1 } }, { m: 2.4, r: 1.35, a: 1.5, cd: 1.8, kn: 3, lunge: 32, dir: -1, fin: true, quake: 150, shots: { n: 5, spread: 1.6, m: 0.75, c: '#8dff9a', r: 15, spd: 400, life: 1.1, homing: true, split: 2 } }],      // 増殖：斬るたびに緑のスライムが飛び、当たると2つに分裂してさらに増える（1個→2個→3個→5個。4段目は2回分裂する）
         legend_duality: [{ m: 1.0, dir: 1 }, { m: 1.0, dir: -1, r: 1.05 }, { m: 1.15, dir: 1, r: 1.1, lunge: 14 }, { m: 3.4, r: 1.35, a: 1.5, cd: 1.8, kn: 3, lunge: 32, dir: -1, fin: true, quake: 170, wave: 1.9 }],      // 双界：炎と氷のX字斬りを3回、4段目は紫に光る大斬撃（衝撃波つき）
         eternal_serenity: [{ m: 1.1, dir: 1, keeper: 1 }, { m: 1.1, r: 1.1, dir: -1, keeper: 1 }, { m: 1.3, r: 1.2, dir: 1, wave: 1.7, keeper: 2 }, { m: 1.3, r: 1.2, dir: -1, wave: 1.9, lunge: 20, keeper: 2 }, { m: 3.4, r: 1.6, a: 1.6, cd: 1.7, kn: 3, lunge: 40, dir: 1, fin: true, quake: 150, wave: 2.4, keeper: 5 }],      // keeper=ゲートキーパーの剣を飛ばす本数
         twin_sirius: [{ m: 0.8, dir: 1 }, { m: 0.8, dir: -1 }, { m: 0.85, dir: 1, r: 1.05 }, { m: 0.85, dir: -1, r: 1.05 }, { m: 0.9, dir: 1, r: 1.1, lunge: 16 }, { m: 2.8, r: 1.35, a: 1.4, cd: 2.0, kn: 3, lunge: 36, dir: -1, fin: true, quake: 110 }],
@@ -2499,13 +2499,33 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         for (let i = 0; i < n; i++) sent.push(fireKeeperSword(me.x + Math.cos(ang) * 18, me.y + Math.sin(ang) * 18, ang + (n > 1 ? (i - (n - 1) / 2) * (cs.fin ? 0.3 : 0.18) : 0), 0.7 * cs.m, { fin: cs.fin }));
         if (sent.length) netSend('shot', { s: sent });
     }
+    // 神話の通常攻撃の弾：色・追尾・貫通・分裂（split）・体力吸収（leech）を指定できる。他の人の画面にも同じ弾が見える
+    function fireMythicShot(x, y, a, mult, o) {
+        const sp = o.spd || 480, life = o.life || 1.1;
+        const s = { x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: o.r || 10, life: life, pierce: o.pierce || 0, hit: {}, homing: !!o.homing, aoe: 0, c: o.c || '#ffffff', m: mult, fin: 0, cs: 1, vol: 0, kd: 0, split: o.split || 0, leech: o.leech || 0 };
+        myShots.push(s);
+        return { x: Math.round(x), y: Math.round(y), vx: Math.round(s.vx), vy: Math.round(s.vy), r: s.r, life: +life.toFixed(2), pierce: s.pierce, aoe: 0, c: s.c, kd: 0 };
+    }
+    function fireMythicShots(cs, ang) {
+        const S = cs.shots, n = Math.min(10, S.n | 0), sent = [];
+        if (myShots.length > 90) return;
+        for (let i = 0; i < n; i++) {
+            const a = ang + (S.spread >= 6 ? i / n * Math.PI * 2 : (n > 1 ? (i - (n - 1) / 2) * (S.spread / (n - 1)) : 0));
+            sent.push(fireMythicShot(me.x + Math.cos(a) * 18, me.y + Math.sin(a) * 18, a, S.m || 0.5, Object.assign({}, S, { c: (S.c2 && i % 2 === 1) ? S.c2 : S.c })));
+        }
+        if (sent.length) netSend('shot', { s: sent });
+    }
     function mythicExtras(cs, d, ang) {
         let n = 0;
+        if (cs.pull) enemies.forEach(e => {      // 喰らう：敵を手前へ引き寄せてから噛み砕く
+            if (e.hp > 0 && e.act !== false && !e.boss && !e.pvp && !e.isAlly) { const d0 = dist(e.x, e.y, me.x, me.y); if (d0 < cs.pull + e.r && d0 > 40) { const k = Math.min(d0 - 30, 70) / d0; e.x += (me.x - e.x) * k; e.y += (me.y - e.y) * k; } }
+        });
+        if (cs.shots) fireMythicShots(cs, ang);
         [[cs.blades, cs.bm], [cs.blades2, cs.bm2]].forEach(q => { const B = q[0]; if (B) addMyBlades({ mode: B.mode, n: B.n, hits: B.hits, cap: B.cap, sz: B.sz, sp: B.sp, bm: q[1], a: ang, x: me.x, y: me.y, fin: cs.fin ? 1 : 0, col: cs.col }); });      // 剣が分身して攻撃する（最大2組）
         if (cs.keeper) fireKeeperSwords(cs, ang);
         if (cs.wave) {
             const len = d.rng * cs.wave, x2 = me.x + Math.cos(ang) * len, y2 = me.y + Math.sin(ang) * len;
-            const wd = { k: 'line', x: me.x, y: me.y, a: ang, rng: len, w: 36 * (cs.fin ? 1.6 : 1), fin: cs.fin ? 1 : 0, c: d.c }; spawnAtkFx(wd); netSend('atk', wd);
+            const wd = { k: 'line', x: me.x, y: me.y, a: ang, rng: len, w: 36 * (cs.fin ? 1.6 : 1), fin: cs.fin ? 1 : 0, c: cs.wc || d.c }; spawnAtkFx(wd); netSend('atk', wd);
             enemies.forEach(e => { if (e.hp > 0 && e.act !== false && distSeg(e.x, e.y, me.x, me.y, x2, y2) < 26 + e.r) { const h = strike(e, 0.7 * cs.m, 60); hitFeel(e, { fin: !!cs.fin, i: 1, ult: true }, h); n++; } });
         }
         if (cs.quake) {
@@ -3562,6 +3582,15 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                         }
                         pvpProj = false;
                         if (s.aoe) { boomMine(s.x, s.y, s.aoe); s.aoe = 0; }     // 魔導砲：着弾点で爆発（周囲の敵にも当たる）
+                        if (s.leech) addHp(me.maxHp * s.leech);      // 死霊：魂が当たるたびに体力を吸う
+                        if (s.split > 0 && myShots.length < 90) {      // 増殖：当たったスライムは2つに分裂して飛ぶ
+                            const kids = [];
+                            for (let q = 0; q < 2; q++) {
+                                const ka = Math.random() * 6.283, ksp = 420, k2 = { x: s.x, y: s.y, vx: Math.cos(ka) * ksp, vy: Math.sin(ka) * ksp, r: Math.max(6, s.r - 2), life: 0.7, pierce: 0, hit: { [e.id]: 1 }, homing: true, aoe: 0, c: s.c, m: (s.m || 0.5) * 0.6, fin: 0, cs: 1, vol: 0, kd: 0, split: s.split - 1, leech: 0 };
+                                myShots.push(k2); kids.push({ x: Math.round(k2.x), y: Math.round(k2.y), vx: Math.round(k2.vx), vy: Math.round(k2.vy), r: k2.r, life: 0.7, pierce: 0, aoe: 0, c: k2.c, kd: 0 });
+                            }
+                            netSend('shot', { s: kids }); s.split = 0;
+                        }
                         if (s.pierce-- <= 0) { dead = true; break; }
                     }
                 }
