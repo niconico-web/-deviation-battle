@@ -34,7 +34,7 @@
         const s = window.socket; if (!s || !s.connected) return res({ ok: false, reason: 'offline' });
         s.timeout(10000).emit(event, payload || {}, (err, r) => res(err ? { ok: false, reason: 'timeout' } : r));
     });
-    const REASONS = { offline: 'サーバーに接続できません', timeout: '応答がありません', bad_key: '合言葉が違います', locked: '失敗が続いたため、しばらくロックされています（15分）', disabled: 'サーバーで管理者機能が有効になっていません（ADMIN_KEY が未設定）', forbidden: '管理者としてログインしていません', bad_id: 'プレイヤーIDが正しくありません', not_banned: 'BANされていません', invalid: 'プレイヤーIDが正しくありません', bad_item: '出せないアイテムです', box_full: '相手の受信箱がいっぱいです', rate_limit: '操作が速すぎます', too_many: 'BANの件数が上限です', server_error: 'サーバーでエラーが起きました' };
+    const REASONS = { offline: 'サーバーに接続できません', timeout: '応答がありません', bad_key: '合言葉が違います', locked: '失敗が続いたため、しばらくロックされています（15分）', disabled: 'サーバーで管理者機能が有効になっていません（ADMIN_KEY が未設定）', forbidden: '管理者としてログインしていません', bad_id: 'プレイヤーIDが正しくありません', not_banned: 'BANされていません', invalid: 'プレイヤーIDが正しくありません', bad_item: '出せないアイテムです', box_full: '相手の受信箱がいっぱいです', rate_limit: '操作が速すぎます', too_many: 'BANの件数が上限です', empty: 'タイトルと本文を入力してください', bad_period: '終了日は開始日より後にしてください', not_found: 'そのお知らせはもうありません', server_error: 'サーバーでエラーが起きました' };
     const why = (r) => REASONS[r && r.reason] || ('エラー（' + (r && r.reason) + '）');
 
     function openPanel() {
@@ -60,7 +60,7 @@
         }
         function toolsView() {
             body.innerHTML = '<div style="display:flex;gap:6px"><input type="search" data-q placeholder="プレイヤー名 または ID" maxlength="30" style="' + INP + 'flex:1"><button type="button" data-search style="' + BTN + '">検索</button></div>' +
-                '<div data-results style="margin-top:8px"></div><hr style="border:0;border-top:1px solid #3a4470;margin:12px 0"><div data-give></div><hr style="border:0;border-top:1px solid #3a4470;margin:12px 0"><div style="display:flex;justify-content:space-between;align-items:center"><b>🚫 BAN中のプレイヤー</b><button type="button" data-reload style="' + BTN + '">更新</button></div><div data-bans style="margin-top:6px"></div>';
+                '<div data-results style="margin-top:8px"></div><hr style="border:0;border-top:1px solid #3a4470;margin:12px 0"><div data-news></div><hr style="border:0;border-top:1px solid #3a4470;margin:12px 0"><div data-give></div><hr style="border:0;border-top:1px solid #3a4470;margin:12px 0"><div style="display:flex;justify-content:space-between;align-items:center"><b>🚫 BAN中のプレイヤー</b><button type="button" data-reload style="' + BTN + '">更新</button></div><div data-bans style="margin-top:6px"></div>';
             const q = $('[data-q]', body);
             const search = async () => {
                 const box = $('[data-results]', body); box.textContent = '検索中…';
@@ -100,6 +100,7 @@
             $('[data-search]', body).addEventListener('click', search); q.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
             $('[data-reload]', body).addEventListener('click', loadBans);
             search(); loadBans();
+            if (window.SBNews) window.SBNews.mountAdmin($('[data-news]', body), call, setMsg, why);
             if (window.SBAdminItems) window.SBAdminItems.mount($('[data-give]', body), call, setMsg, why);
         }
         // すでにログイン済みか確かめる（管理者パネルを開き直したとき用）
