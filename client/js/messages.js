@@ -25,6 +25,7 @@
             if (it.kind === 'coins') return '💰 コイン ×' + d.count.toLocaleString('ja-JP');
             if (it.kind === 'crystal') return '💎 ' + CRYSTAL[d.key] + ' ×' + d.count;
             if (it.kind === 'special') { const s = window.HW.SPECIAL_ITEMS[d.key]; return s.icon + ' ' + s.name + ' ×' + d.count; }
+            if (it.kind === 'mythic') { const mm = window.HW.MYTHICS[d.mythicId]; return '🎁 神話武器 ' + (mm ? mm.name : d.mythicId); }
             if (it.kind === 'material') return '🧪 ' + (d.name || d.mat) + ' ×' + d.count;
             if (it.kind === 'orb') return '🔮 ' + d.tier.replace('tier', 'ティア') + 'オーブ（' + d.statType + ' +' + Math.round(d.bonus * 100) + '%）';
             const r = window.HW.RARITIES[d.rarity];
@@ -39,7 +40,8 @@
         const d = H.load(), p = player();
         items.forEach((i) => {
             const x = i.data;
-            if (i.kind === 'special') { d.items = d.items || {}; d.items[x.key] = H.itemCount(d, x.key) + x.count; }
+            if (i.kind === 'mythic') H.giveMythic(d, x.mythicId);      // 神話武器（運営の配布。すでに持っていたら何も起きない）
+            else if (i.kind === 'special') { d.items = d.items || {}; d.items[x.key] = H.itemCount(d, x.key) + x.count; }
             else if (i.kind === 'coins' && p) p.coins = (p.coins || 0) + x.count;
             else if (i.kind === 'crystal' && p) { p.craftCurrency = p.craftCurrency || {}; p.craftCurrency[x.key] = (p.craftCurrency[x.key] || 0) + x.count; }
         });

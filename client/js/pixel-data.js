@@ -373,6 +373,28 @@
             '.......wr.......', '......awrr......', '......abrk......', '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....',
             '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....', '.....bbwrkk.....', '.....bbwrkk.....', 'ww...abwrrk...rr', 'awwwkgGggGkkrrkr', '.awwwgGwwGgrrkr.',
             '..aaw.kGggGk.rk.', '...a...khhk...k.', '.......hHHh.....', '.......hwhh.....', '.......hHHh.....', '.......hhHh.....', '......GgggG.....', '.......gwwg.....'] },
+        xmas_bag: { grip: 19, rows: [
+            '...rr..rr...',
+            '....rrrr....',
+            '....kwwk....',
+            '...kwwwwk...',
+            '..kwwwwwwk..',
+            '.kwwwwwwwwk.',
+            '.kwwawwwwck.',
+            'kwwwawwwwwck',
+            'kwwawwwwwwck',
+            'kwwwwwgwwwck',
+            'kwwwwwGwwwck',
+            'kwwwwwwwwwck',
+            '.kwwwwwwwck.',
+            '..kcccccck..',
+            '...kkkkkk...',
+            '....hHHh....',
+            '....hHHh....',
+            '....hHHh....',
+            '....hHHh....',
+            '...GggggG...',
+            '....gGGg....'] },
         yggdrasil: { grip: 15, rows: [
             '..a.a..a.a..', '.aaa.aaaaaa.', 'aabaaabbbaaa', '.aabbbwwbbaa', '..abbwwwwba.', '..aabwwwbaa.', '.a.aabwbaa.a', '..a..hbh..a.', '.....hhh....', '....hHhh....', '.....hhH....', '....hhhh....', '.....hHh....', '....hhhh....', '.....hhh....', '.....hHh....', '....hhhh....', '.....hhH....', '.....hHh....', '....GgggG...', '.....hhh....', '.....hHh....', '......g.....'] }
     };

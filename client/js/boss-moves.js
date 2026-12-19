@@ -60,6 +60,7 @@
             case 'cone': case 'line': case 'ring': case 'donut': case 'at': return s.t + s.tele + (s.rep || 0) * (s.gap || 0.3);
             case 'rain': return s.t + s.tele + s.n * (s.gap || 0.15);
             case 'warn': return s.t + s.tele;
+            case 'bag': return s.t + s.tele + Math.max(0, (s.n || 1) - 1) * (s.gap || 0.3);      // 袋を投げる：最後の袋が落ちるまで
             case 'beams': case 'beamfan': case 'beamAt': case 'blast': return s.t + s.tele + (s.rep || 0) * (s.gap || 0.3);
             case 'dash': case 'leap': case 'spiral': case 'pull': return s.t + s.dur;
             default: return s.t;
@@ -1044,6 +1045,19 @@
             g[2].forEach(kind => { const id = MAKE[kind](dm); if (S.moves.indexOf(id) < 0) S.moves.push(id); });
         });
     })();
+
+    // ===== クリスマスイベント：黒須　三太郎（袋を投げて戦う。袋の中身は、弾幕・手下・拾えるプレゼント・爆発する箱）=====
+    //  bag(t, n, tele, dm, o)：n個の袋を投げる。tele 秒後に落ちて、中身が飛び出す。o.kind＝danmaku/minion/gift/box（省略は ランダム）
+    const bag = (t, n, tele, dm, o) => Object.assign({ t: t, k: 'bag', n: n, tele: tele, dm: dm, gap: 0.3, r: 110 }, o);
+    set('xmas_santa', [
+        def('xs_bag3', '袋投げ', [bag(0, 3, 1.0, 0.8)], { rec: 0.7 }),
+        def('xs_scatter', '袋のばらまき', [bag(0, 6, 1.1, 0.7, { gap: 0.22 }), rad(1.0, 14, 230, 0.6, { c: '#ff6a5a' })], { rec: 0.8 }),
+        def('xs_box', 'プレゼント箱の爆弾', [bag(0, 4, 1.0, 1.4, { kind: 'box', r: 150, gap: 0.35 })], { rec: 0.8 }),
+        def('xs_gift', 'サンタの贈り物', [bag(0, 2, 0.9, 0, { kind: 'gift' }), fan(0.6, 7, 11, 340, 0.7, { c: '#ffd84a' })], { rec: 0.6 }),
+        def('xs_sleigh', 'トナカイ召集', [summon(0, 4), rad(0.6, 16, 240, 0.7, { c: '#9ad0ff' }), spiral(1.2, 2.2, 230, 0.7, { arms: 3 })], { rec: 0.9 }),
+        def('xs_sweep', '袋ぶん回し', [cone(0, 260, 120, 0.8, 1.6), ring(0.9, 190, 0.8, 1.4), donut(1.8, 420, 200, 0.9, 1.3)], { rec: 0.7 })
+    ], def('xs_trap', '大きな袋に閉じ込める', [at(0, 115, 1.2, 0.9, STUN)]),
+    { ult: def('xs_ult', '聖夜の大袋・ぶちまけ', [bag(0, 8, 1.1, 1.0, { gap: 0.25 }), rain(0.8, 12, 95, 1.0, 1.1, { gap: 0.12 }), rad(2.0, 24, 250, 0.8, { c: '#ffffff' }), bag(2.6, 6, 1.0, 1.0, { gap: 0.3 }), ring(3.6, 300, 1.0, 1.6), donut(4.6, 700, 300, 1.0, 1.5)], { ult: true, rec: 1.2 }), ultAt: [0.8, 0.55, 0.3] });
 
     window.BOSS_MOVES = { MOVES: MOVES, SETS: SETS, STUN_SECONDS: 3.0, STUN_IMMUNE: 3.5, raid: { extend: raidExtend, ult: raidUlt, empower: raidEmpower, PATTERNS: RAID_PATTERNS } };
 })();

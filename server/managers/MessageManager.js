@@ -48,6 +48,7 @@ function cleanItem(raw, admin) {
     if (kind === 'coins') { const n = intIn(d.count, max); return admin && n ? { kind: kind, data: { id: d.id, count: n } } : null; }
     if (!admin) return Market.validateItem({ kind: kind, data: d });
     if (kind === 'material') { const n = intIn(d.count, max); return n && /^[a-z0-9_]{2,40}$/.test(d.mat) ? { kind: kind, data: { id: d.id, mat: d.mat, count: n, name: clean(d.name || d.mat, 20) } } : null; }
+    if (kind === 'mythic') return /^[a-z_]{3,40}$/.test(String(d.mythicId)) ? { kind: kind, data: { id: d.id, mythicId: d.mythicId } } : null;      // 神話武器（運営の配布だけ。受け取ると、その神話武器が1本もらえる）
     return ['weapon', 'armor', 'acc', 'orb'].includes(kind) ? { kind: kind, data: d } : null;
 }
 

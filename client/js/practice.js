@@ -23,6 +23,11 @@
         location.href = 'index.html';
         return;
     }
+    if (stage.xmas && !(launch && launch.xmasToken)) {      // クリスマスイベント：ロビーで受け付けを済ませていないと入れない（期間外もここで弾かれる）
+        alert('クリスマスイベントは開催期間中に、町のバナーから挑戦してください。町に戻ります。');
+        location.href = 'index.html';
+        return;
+    }
     const hack = HW.load();
     const weapon = HW.getEquipped(hack);
     const MYPC = (weapon && weapon.pix && window.SBPix && SBPix.prepCustom) ? SBPix.prepCustom(HW.cleanPix(weapon.pix)) : null;      // 自分で描いた武器のドット絵
@@ -60,7 +65,7 @@
     const sameTeam = (id) => !!TEAM && teamMap[id] !== undefined && teamMap[id] === teamMap[myId];
     let WORLD_W = CITY ? ((stage.cityN || [7, 5])[0] * 420 + 110) : PVP ? 1500 : (RAID ? (stage.id === 'raid_worm' ? 4000 : 2800) : (RUSH_ON ? 1700 : 2400)), WORLD_H = CITY ? ((stage.cityN || [7, 5])[1] * 420 + 110) : PVP ? 1000 : (RAID ? 1800 : (RUSH_ON ? 1100 : 1600));   // ボスラッシュは弾幕が避けやすい広さに。無限回廊は階層ごとに変わる
     const MAX_PARTY = 4;
-    const TIME_LIMIT = PVP ? 180 : (RAID ? RAID_TIME_MIN * 60 : (CORR_ON ? Infinity : (RUSH_ON ? 99 * 60 : (AMB_ON ? 14 * 60 : (stage.standardOnly ? 25 * 60 : 9 * 60)))));   // 大討伐戦は RAID_TIME_MIN 分。ボスラッシュは全体ではなく「1フェーズごと」の制限時間（難易度で決まる）。無限回廊は無制限   // 時間切れ（スタンダードワールドは長丁場）
+    const TIME_LIMIT = PVP ? 180 : (stage.xmas ? 15 * 60 : RAID ? RAID_TIME_MIN * 60 : (CORR_ON ? Infinity : (RUSH_ON ? 99 * 60 : (AMB_ON ? 14 * 60 : (stage.standardOnly ? 25 * 60 : 9 * 60)))));   // 大討伐戦は RAID_TIME_MIN 分。ボスラッシュは全体ではなく「1フェーズごと」の制限時間（難易度で決まる）。無限回廊は無制限   // 時間切れ（スタンダードワールドは長丁場）
     const KILLS_BASE = 75;               // ボス出現に必要な討伐数（1人）。敵が弱く数が多いぶん、以前（45）より多め
     const ENEMY_CAP_BASE = 50;           // 同時に出る敵の数の上限（以前は30）
     const MOB_HP_MUL = 0.6, MOB_DMG_MUL = 0.85, MOB_GROUP_MUL = 1.5;   // 雑魚の体力・攻撃は下げ、1グループの数を増やす（爽快感のため。精鋭とボスは変えない）
@@ -1327,6 +1332,18 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             case 'fan': { const n = Math.round(s.n * (en ? 1.3 : 1)); for (let i = 0; i < n; i++) bullet(e.x, e.y, ang + (i - (n - 1) / 2) * s.sp, s.spd, dmg, 8, 3.4, s.c || bdef(e).color); break; }
             case 'rad': { const n = Math.round(s.n * (en ? 1.3 : 1)), off = rnd(0, 6.28); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + i * Math.PI * 2 / n, s.spd, dmg, 8, 4, s.c || bdef(e).color); break; }
             case 'spiral': m.act = { k: 'spiral', el: 0, dur: s.dur, spd: s.spd, arms: s.arms || 2, acc: 0, spin: rnd(0, 6.28), dmg: dmg, c: s.c || null }; break;
+            case 'bag': {      // 黒須　三太郎：袋を投げる。落ちた場所で、中身（弾幕／手下／拾えるプレゼント／爆発する箱）が飛び出す
+                const al = alivePlayersPos(); if (!al.length) break;
+                const n = Math.round((s.n || 1) * (en ? 1.3 : 1));
+                for (let i = 0; i < n; i++) {
+                    const p = al[Math.floor(Math.random() * al.length)];
+                    const x = clamp(p.x + (i === 0 ? 0 : rnd(-300, 300)), 60, WORLD_W - 60), y = clamp(p.y + (i === 0 ? 0 : rnd(-240, 240)), 60, WORLD_H - 60);
+                    const delay = (s.tele || 1.0) * tm + i * (s.gap || 0.3), kind = (s.kind && s.kind !== 'rand') ? s.kind : bagKind();
+                    telegraph(x, y, s.r || 110, delay, kind === 'gift' ? 0 : dmg, kind === 'gift' ? '#7affb0' : c, { bag: { kind: kind, dm: dmg } });
+                    fx.push({ k: 'bagfly', sx: e.x, sy: e.y - 30, x: x, y: y, t: delay, life: delay });
+                }
+                break;
+            }
             case 'summon': {
                 const def = stage.enemies[0], n = Math.round(s.n * (en ? 1.4 : 1));
                 for (let i = 0; i < n; i++) { const mm = spawnEnemy(def, e.x + rnd(-120, 120), e.y + rnd(-120, 120), false); mm.hp = mm.maxHp = Math.round(mm.maxHp * 0.7); }
@@ -2235,11 +2252,12 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     //  通常の必殺技（ULT_TYPES）と同じ型（slash/quake/lance/volley/storm/nova）で、回数・威力が大きく、さらに次の効果が付く：
     //   heal=終わりに最大HPの割合を回復 / guard=終わりに結界（秒）/ exec=HP30%以下のザコを即座に倒す級の大ダメージ / lastMult=最後の一撃の倍率 / finale=最後の大爆発 {radius,mult}
     const MYTHIC_ULT = {
-        legend_eater: { name: '世界喰らい・大顎', st: 'seq', phases: [{ st: 'quake', waves: 5, gap: 170, radius: 260, kn: 360, mult: 1.8 }, { st: 'bladedance', n: 8, dur: 2.8, mult: 0.3 }, { st: 'nova', radius: 340, waves: 2, wind: 450, mult: 2.2 }], finale: { radius: 460, mult: 8 }, heal: 0.25 },      // 地割れ→剣舞→大崩壊、最後に大爆発
-        legend_necromance: { name: '魂の理・断絶', st: 'seq', phases: [{ st: 'quake', waves: 4, gap: 190, radius: 250, kn: 300, mult: 1.6 }, { st: 'bladedance', n: 10, dur: 3.0, mult: 0.3 }, { st: 'nova', radius: 330, waves: 2, wind: 450, mult: 2.0 }], finale: { radius: 440, mult: 7.5 }, heal: 0.2 },      // 地割れ→魂の刃の舞→大崩壊、最後に大爆発
-        legend_relainbar: { name: '機神の裁き・全弾発射', st: 'seq', phases: [{ st: 'bladedance', n: 14, dur: 3.2, mult: 0.3 }, { st: 'nova', radius: 340, waves: 3, wind: 450, mult: 1.6 }], finale: { radius: 440, mult: 7.5 }, guard: 3 },      // 機兵の群れ→ミサイルの雨、最後に大爆発（終わりに結界）
-        legend_fusion: { name: '天魔融合・断罪の双翼', st: 'seq', phases: [{ st: 'bladedance', n: 12, dur: 2.6, mult: 0.32 }, { st: 'quake', waves: 4, gap: 190, radius: 260, kn: 300, mult: 1.6 }, { st: 'nova', radius: 360, waves: 2, wind: 450, mult: 2.0 }], finale: { radius: 460, mult: 8 } },      // 光と魔の刃の舞→地割れ→大崩壊、最後に大爆発（天使と悪魔の融合）
-        legend_increase: { name: '増殖の宴・無限分裂', st: 'seq', phases: [{ st: 'bladedance', n: 12, dur: 3.6, mult: 0.3 }, { st: 'nova', radius: 320, waves: 3, wind: 450, mult: 1.5 }], finale: { radius: 420, mult: 7 }, heal: 0.15 },      // 剣が増えて舞い、最後に大きな爆発
+        legend_eater: { name: '世界喰らい・大顎', st: 'seq', phases: [{ st: 'maw', n: 6, gap: 260, radius: 520, mult: 1.3 }, { st: 'quake', waves: 5, gap: 170, radius: 260, kn: 360, mult: 1.8 }, { st: 'bladedance', n: 8, dur: 2.8, mult: 0.3 }, { st: 'nova', radius: 340, waves: 2, wind: 450, mult: 2.2 }], finale: { radius: 460, mult: 8 }, heal: 0.25 },      // 周りの敵を引きずり込んで6回噛み砕く→地割れ→剣舞→大崩壊、最後に大爆発
+        legend_necromance: { name: '魂の理・断絶', st: 'seq', phases: [{ st: 'summon', mk: 'wraith', art: 'wraith', n: 6, life: 16, mult: 0.8, heal: 0.003, c: '#a070ff', r: 14, spd: 270, cd: 0.6, text: '💀 死霊の軍勢！' }, { st: 'quake', waves: 4, gap: 190, radius: 250, kn: 300, mult: 1.6 }, { st: 'bladedance', n: 10, dur: 3.0, mult: 0.3 }, { st: 'nova', radius: 330, waves: 2, wind: 450, mult: 2.0 }], finale: { radius: 440, mult: 7.5 }, heal: 0.2 },      // 死霊の軍勢→地割れ→魂の刃の舞→大崩壊、最後に大爆発
+        legend_relainbar: { name: '機神の裁き・全弾発射', st: 'seq', phases: [{ st: 'summon', mk: 'machine', art: 'machine', n: 4, life: 18, mult: 0.9, c: '#7fd8ff', r: 16, spd: 220, cd: 0.6, text: '🤖 機兵、展開！' }, { st: 'barrage', n: 20, gap: 170, radius: 150, mult: 1.5, c2: '#bff0ff' }, { st: 'nova', radius: 340, waves: 2, wind: 450, mult: 1.6 }], finale: { radius: 460, mult: 8 }, guard: 3 },      // 機兵を4体呼び、予測ミサイルを20発撃ち込み、大崩壊と大爆発で締める（終わりに結界）
+        legend_fusion: { name: '天魔融合・断罪の双翼', st: 'seq', phases: [{ st: 'barrage', n: 12, gap: 140, radius: 130, mult: 1.2, c2: '#ff3a5a' }, { st: 'bladedance', n: 12, dur: 2.6, mult: 0.32 }, { st: 'quake', waves: 4, gap: 190, radius: 260, kn: 300, mult: 1.6 }, { st: 'nova', radius: 360, waves: 2, wind: 450, mult: 2.0 }], finale: { radius: 460, mult: 8 } },      // 光と魔の予測弾12発→刃の舞→地割れ→大崩壊、最後に大爆発
+        legend_increase: { name: '増殖の宴・無限分裂', st: 'seq', phases: [{ st: 'summon', mk: 'slime', art: 'slime', n: 8, life: 16, mult: 0.7, split: 3, c: '#5be37a', r: 14, spd: 280, cd: 0.55, king: { r: 28, mult: 1.6, life: 20, split: 4, c: '#8dff9a', spd: 200 }, text: '🟢 増殖！' }, { st: 'bladedance', n: 12, dur: 3.6, mult: 0.3 }, { st: 'nova', radius: 320, waves: 3, wind: 450, mult: 1.5 }], finale: { radius: 420, mult: 7 }, heal: 0.15 },      // スライムの大群と王スライムを呼び、剣が増えて舞い、最後に大爆発
+        xmas_bag: { name: '聖夜の大袋・ぶちまけ', st: 'seq', phases: [{ st: 'summon', mk: 'elf', art: 'elf', n: 5, life: 14, mult: 0.7, c: '#ff7a7a', r: 12, spd: 280, cd: 0.55, text: '🧝 小人たち！' }, { st: 'bags', n: 16, gap: 150, mult: 1.2, radius: 105 }], finale: { radius: 460, mult: 8 }, heal: 0.2 },      // 小人を呼び、大量の袋を敵の頭上へ降らせてあたり一面に中身をぶちまけ、最後に大爆発
         legend_duality: { name: '双界終焉・紅蓮と氷獄', st: 'duality', R: 520, w: 70, n: 16, gap: 150, step: 0.30, mult: 1.25, finale: { radius: 440, mult: 7 } },      // 赤と青の光刃が逆向きに全周を薙ぎ払い、最後に紫の大爆発（ツイン・エレメンタルの大技を、自分のまわりに）
         legend_unbreakable: { name: '不壊の怒り・全方位照射', st: 'unbreak', R: 620, w: 54, n: 22, step: 0.37, gap: 120, mult: 0.8 },      // 不壊の悪魔の大技（壁から大量のビームを撃ち切り、逆回転でもう一度）を、自分のまわりの広い範囲に放つ
         eternal_serenity: { name: '万象開門・千剣', st: 'keeper', swordMult: 1.5, beamMult: 2.8, R: 430 },      // ゲートキーパーの大技（g1_ult）をプレイヤー側で再現
@@ -2266,7 +2284,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function ultHit(e, mult, kb, fin) { mult *= 1 + A('ultAtk'); if (curUlt && curUlt.exec && !e.boss && e.maxHp && e.hp / e.maxHp < 0.3) mult *= 3; const h = strike(e, mult, kb || 0); hitFeel(e, { fin: !!fin, i: 1, ult: true }, h); return h; }
     function ultDur(U) {
         if (U.st === 'seq') return U.phases.reduce((a, Q) => a + ultDur(Q), 0) - 0.15 * (U.phases.length - 1);
-        return U.st === 'bladedance' ? (U.dur || 3.2) + 0.5 : U.st === 'duality' ? 0.9 + U.n * U.gap / 1000 + 1.4 : U.st === 'unbreak' ? 7.0 : U.st === 'keeper' ? 5.0 : U.st === 'meteor' ? (U.wind + U.n * U.gap) / 1000 + 1.0 : U.st === 'cross' ? U.n * U.gap / 1000 + 0.5 : U.st === 'slash' ? U.n * U.gap / 1000 + 0.3 : U.st === 'quake' ? U.waves * U.gap / 1000 + 0.4 : U.st === 'lance' ? U.rep * U.gap / 1000 + 0.4 : U.st === 'volley' ? U.n * U.gap / 1000 + 0.3 : (U.wind || 400) / 1000 + (U.n ? U.n * U.gap / 1000 : U.waves * 0.25) + 0.3;
+        return U.st === 'summon' ? 0.9 : U.st === 'barrage' ? U.n * U.gap / 1000 + 1.5 : U.st === 'maw' ? U.n * U.gap / 1000 + 0.9 : U.st === 'bags' ? U.n * U.gap / 1000 + 1.7 : U.st === 'bladedance' ? (U.dur || 3.2) + 0.5 : U.st === 'duality' ? 0.9 + U.n * U.gap / 1000 + 1.4 : U.st === 'unbreak' ? 7.0 : U.st === 'keeper' ? 5.0 : U.st === 'meteor' ? (U.wind + U.n * U.gap) / 1000 + 1.0 : U.st === 'cross' ? U.n * U.gap / 1000 + 0.5 : U.st === 'slash' ? U.n * U.gap / 1000 + 0.3 : U.st === 'quake' ? U.waves * U.gap / 1000 + 0.4 : U.st === 'lance' ? U.rep * U.gap / 1000 + 0.4 : U.st === 'volley' ? U.n * U.gap / 1000 + 0.3 : (U.wind || 400) / 1000 + (U.n ? U.n * U.gap / 1000 : U.waves * 0.25) + 0.3;
     }
     function ultBody(U, ang0, col, dur) {
         if (U.st === 'slash') {
@@ -2378,6 +2396,34 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 netSend('atk', { k: 'ring', x: cx, y: cy, a: 0, rad: F.radius, c: '#c06aff', fin: 1 });
                 enemies.forEach(e => { if (e.hp > 0 && e.act !== false && dist(cx, cy, e.x, e.y) < F.radius + e.r) ultHit(e, F.mult, 360, true); });
             });
+        } else if (U.st === 'summon') {      // ミニオンを呼ぶ（増殖スライム・機兵・死霊・小人）
+            summonMythic(U, ang0);
+            if (U.king) summonMythic(Object.assign({}, U, U.king, { n: 1 }), ang0);
+            popups.push({ x: me.x, y: me.y - 44, t: 1.0, text: U.text || '👥 召喚！', c: col, big: true });
+        } else if (U.st === 'barrage') {      // 予測ミサイルの一斉射撃：敵の動きを先読みして、大きな爆発を次々に起こす
+            fx.push({ k: 'pring', x: me.x, y: me.y, r: 0, max: 140, t: 0.5, life: 0.5, c: col }); netSend('atk', { k: 'ring', x: Math.round(me.x), y: Math.round(me.y), a: 0, rad: 140, c: col, fin: 0 });
+            for (let i = 0; i < U.n; i++) ultLater(400 + i * U.gap, () => {
+                const ts = ultTargets(1000); if (!ts.length) return;
+                const e = ts[Math.floor(Math.random() * ts.length)], a0 = Math.random() * Math.PI * 2, c = (U.c2 && i % 2) ? U.c2 : col;
+                const q = fireMissile(me.x + Math.cos(a0) * 24, me.y + Math.sin(a0) * 24, e, { spd: 600, rad: U.radius, m: U.mult, c: c, a0: a0, turn: 6.5, quiet: true, ult: true });
+                if (q) netSend('shot', { s: [q] });
+            });
+        } else if (U.st === 'maw') {      // 世界喰らい・大顎：周りの敵を引きずり込んで、何度も噛み砕く
+            fx.push({ k: 'pring', x: me.x, y: me.y, r: 0, max: U.radius, t: 0.6, life: 0.6, c: col }); netSend('atk', { k: 'ring', x: Math.round(me.x), y: Math.round(me.y), a: 0, rad: U.radius, c: col, fin: 0 });
+            for (let i = 0; i < U.n; i++) ultLater(300 + i * U.gap, () => {
+                const last = i === U.n - 1, R = (150 + i * 14) * (last ? 1.5 : 1);
+                enemies.forEach(e => { if (e.hp > 0 && e.act !== false && !e.boss && !e.pvp) { const d0 = dist(e.x, e.y, me.x, me.y); if (d0 < U.radius + e.r && d0 > 50) { const k = Math.min(d0 - 40, 180) / d0; e.x += (me.x - e.x) * k; e.y += (me.y - e.y) * k; } } });
+                fx.push({ k: 'pring', x: me.x, y: me.y, r: 0, max: R, t: 0.3, life: 0.3, c: '#ffd9a0', fill: true }); netSend('atk', { k: 'ring', x: Math.round(me.x), y: Math.round(me.y), a: 0, rad: Math.round(R), c: col, fin: 1 });
+                enemies.forEach(e => { if (e.hp > 0 && e.act !== false && dist(me.x, me.y, e.x, e.y) < R + e.r) ultHit(e, U.mult * (last ? 2.2 : 1), 60, last); });
+                addHp(me.maxHp * 0.012); addShake(last ? 6 : 3, 0.15);
+            });
+        } else if (U.st === 'bags') {      // 聖夜の大袋・ぶちまけ：大量の袋を、敵の頭上へ降らせる
+            popups.push({ x: me.x, y: me.y - 44, t: 1.0, text: '🎁 ぶちまけ！', c: col, big: true });
+            for (let i = 0; i < U.n; i++) ultLater(300 + i * U.gap, () => {
+                const ts = ultTargets(900), e = ts.length ? ts[Math.floor(Math.random() * ts.length)] : null;
+                const x = e ? e.x + (e.evx || 0) * 0.5 : me.x + (Math.random() - 0.5) * 600, y = e ? e.y + (e.evy || 0) * 0.5 : me.y + (Math.random() - 0.5) * 400;
+                xmasBagDrop(clamp(x, 30, WORLD_W - 30), clamp(y, 30, WORLD_H - 30), { m: U.mult, fin: i === U.n - 1, ult: true, rad: U.radius || 100 });
+            });
         } else if (U.st === 'keeper') {      // ゲートキーパーの大技：周囲に12の門を開き、剣の雨とビームを降らせる（時間の流れは boss-moves.js の g1_ult と同じ）
             const cx = me.x, cy = me.y, R = U.R || 430, gates = [], off = Math.random() * 6.28;
             const aimAt = (gx, gy) => { const ts = ultTargets(900); let best = null, bd = 1e9; ts.forEach(e => { const dd = dist(gx, gy, e.x, e.y); if (dd < bd) { bd = dd; best = e; } }); return best ? Math.atan2(best.y - gy, best.x - gx) : Math.atan2(cy - gy, cx - gx); };
@@ -2417,7 +2463,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if ((me.ult || 0) < ULT_MAX) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '必殺ゲージ ' + Math.floor(me.ult || 0) + '%', c: '#ffe08a' }); return; }
         const U = ultDef(), col = FXCOL || HW.rarityOf(weapon).color; me.ult = 0; curUlt = U; me.ultDefAt = Date.now() + 6000;      // 必殺技のあと6秒は、必殺技防御力（Extend）が効く
         const dur = ultDur(U);
-        const lockT = (U.st === 'keeper' || U.st === 'unbreak' || U.st === 'duality' || U.st === 'bladedance') ? 1.0 : dur, godT = U.st === 'keeper' ? 2.2 : (U.st === 'unbreak' ? 2.6 : (U.st === 'duality' ? dur : dur));      // ゲートキーパーの大技は、門が働いている間も動ける（動けないのは最初の1秒だけ）
+        const lockT = (U.st === 'keeper' || U.st === 'unbreak' || U.st === 'duality' || U.st === 'bladedance' || (U.st === 'seq' && U.phases.some(Q => Q.st === 'barrage' || Q.st === 'bags'))) ? 1.0 : dur, godT = U.st === 'keeper' ? 2.2 : (U.st === 'unbreak' ? 2.6 : (U.st === 'duality' ? dur : dur));      // ゲートキーパーの大技は、門が働いている間も動ける（動けないのは最初の1秒だけ）
         me.ultT = lockT; me.invHard = Math.max(me.invHard || 0, godT); me.inv = Math.max(me.inv, godT); me.dashT = 0; me.ang = aimAngle();
         ultFlashT = 0.3; addShake(4, 0.25); announce('⚡ ' + U.name, 1500);
         if (window.SBSound) SBSound.sfx('ult');
@@ -2471,10 +2517,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     const MYTHIC_COMBO = {
         legend_unbreakable: [{ m: 1, cd: 1 }],      // 不壊：1回の攻撃で7本のレーザー。コンボは無し
         legend_eater: [{ m: 1.1, dir: 1, r: 1.1, a: 1.3, heal: 0.008, pull: 140 }, { m: 1.1, dir: -1, r: 1.1, a: 1.3, lunge: 20, heal: 0.008, pull: 140 }, { m: 1.3, dir: 1, r: 1.15, lunge: 30, pull: 200, quake: 130, heal: 0.012 }, { m: 2.6, dir: -1, r: 1.4, a: 1.6, cd: 1.8, kn: 3, lunge: 36, fin: true, pull: 280, quake: 190, wave: 2.0, heal: 0.03 }],      // 喰らう：敵を引き寄せて大顎で噛み砕き、噛むたびに体力を奪う（4段目は大きく引き寄せて丸ごと噛み砕く）
-        legend_necromance: [{ m: 1.0, dir: 1, a: 1.3, heal: 0.006, shots: { n: 1, spread: 0, m: 0.55, c: '#a070ff', r: 11, spd: 400, life: 1.5, homing: true, pierce: 1, leech: 0.004 } }, { m: 1.0, dir: -1, r: 1.05, a: 1.3, heal: 0.006, shots: { n: 2, spread: 0.6, m: 0.5, c: '#a070ff', r: 11, spd: 400, life: 1.5, homing: true, pierce: 1, leech: 0.004 } }, { m: 1.2, dir: 1, r: 1.1, lunge: 16, heal: 0.008, wave: 1.4, shots: { n: 3, spread: 1.0, m: 0.5, c: '#a070ff', r: 11, spd: 400, life: 1.5, homing: true, pierce: 1, leech: 0.004 } }, { m: 2.5, dir: -1, r: 1.35, a: 1.6, cd: 1.8, kn: 3, lunge: 34, fin: true, quake: 160, wave: 2.0, heal: 0.02, shots: { n: 6, spread: 6.28, m: 0.7, c: '#c9a8ff', r: 13, spd: 380, life: 1.7, homing: true, pierce: 2, leech: 0.006 } }],      // 死霊：鎌を振るたびに魂が飛んで敵を追いかけ、当たるたびに体力を吸う（4段目は魂が全方位へ散る）
-        legend_relainbar: [{ m: 1.0, dir: 1, shots: { n: 2, spread: 0.45, m: 0.45, c: '#7fd8ff', r: 9, spd: 620, life: 1.3, homing: true, pierce: 1 } }, { m: 1.0, dir: -1, r: 1.05, shots: { n: 3, spread: 0.8, m: 0.45, c: '#7fd8ff', r: 9, spd: 620, life: 1.3, homing: true, pierce: 1 } }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, wave: 1.5, shots: { n: 4, spread: 1.1, m: 0.5, c: '#7fd8ff', r: 9, spd: 620, life: 1.3, homing: true, pierce: 1 } }, { m: 2.4, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 30, fin: true, quake: 140, wave: 2.2, shots: { n: 8, spread: 2.6, m: 0.6, c: '#bff0ff', r: 10, spd: 680, life: 1.4, homing: true, pierce: 1 } }],      // 機神：斬ると同時に、追尾ミサイルが連続で飛び出す（2発→3発→4発→8発の一斉射撃）
-        legend_fusion: [{ m: 1.0, dir: 1, heal: 0.01, wave: 1.4, wc: '#ffe9a0' }, { m: 1.0, dir: -1, r: 1.05, wave: 1.4, wc: '#ff3a5a', shots: { n: 2, spread: 0.5, m: 0.6, c: '#ff3a5a', r: 11, spd: 560, life: 1.0, pierce: 1 } }, { m: 1.15, dir: 1, r: 1.1, lunge: 40, wave: 1.5, wc: '#ffe9a0', heal: 0.01, shots: { n: 4, spread: 1.2, m: 0.55, c: '#ffe9a0', c2: '#ff3a5a', r: 11, spd: 560, life: 1.0, pierce: 1 } }, { m: 2.6, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 36, fin: true, quake: 150, wave: 2.2, wc: '#ffffff', heal: 0.02, shots: { n: 8, spread: 6.28, m: 0.7, c: '#ffe9a0', c2: '#ff3a5a', r: 12, spd: 520, life: 1.1, pierce: 1 } }],      // 融合：光の斬撃（体力回復）と魔の斬撃（赤い弾）を交互に放ち、3段目は踏み込んで両方の弾を撃ち、4段目は光と魔の弾が全方位へ飛ぶ
-        legend_increase: [{ m: 1.0, dir: 1, shots: { n: 1, spread: 0, m: 0.55, c: '#5be37a', r: 12, spd: 440, life: 1.0, homing: true, split: 1 } }, { m: 1.0, dir: -1, r: 1.05, shots: { n: 2, spread: 0.5, m: 0.5, c: '#5be37a', r: 12, spd: 440, life: 1.0, homing: true, split: 1 } }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, shots: { n: 3, spread: 0.9, m: 0.5, c: '#5be37a', r: 12, spd: 440, life: 1.0, homing: true, split: 1 } }, { m: 2.4, r: 1.35, a: 1.5, cd: 1.8, kn: 3, lunge: 32, dir: -1, fin: true, quake: 150, shots: { n: 5, spread: 1.6, m: 0.75, c: '#8dff9a', r: 15, spd: 400, life: 1.1, homing: true, split: 2 } }],      // 増殖：斬るたびに緑のスライムが飛び、当たると2つに分裂してさらに増える（1個→2個→3個→5個。4段目は2回分裂する）
+        legend_necromance: [{ m: 1.0, dir: 1, a: 1.3, heal: 0.006, sum: { mk: 'wraith', art: 'wraith', life: 10, mult: 0.55, heal: 0.004, c: '#a070ff', r: 13, spd: 260, cd: 0.7, n: 1 } }, { m: 1.0, dir: -1, r: 1.05, a: 1.3, heal: 0.006, sum: { mk: 'wraith', art: 'wraith', life: 10, mult: 0.55, heal: 0.004, c: '#a070ff', r: 13, spd: 260, cd: 0.7, n: 1 } }, { m: 1.2, dir: 1, r: 1.1, lunge: 16, heal: 0.008, wave: 1.4, sum: { mk: 'wraith', art: 'wraith', life: 10, mult: 0.55, heal: 0.004, c: '#a070ff', r: 13, spd: 260, cd: 0.7, n: 2 } }, { m: 2.5, dir: -1, r: 1.35, a: 1.6, cd: 1.8, kn: 3, lunge: 34, fin: true, quake: 160, wave: 2.0, heal: 0.02, sum: { mk: 'wraith', art: 'wraith', life: 14, mult: 0.55, heal: 0.004, c: '#a070ff', r: 13, spd: 260, cd: 0.7, n: 3 } }],      // 死霊：振るたびに死霊のミニオンが現れて敵を襲い、当たるたびに体力を吸う（1体→1体→2体→4段目は3体）
+        legend_relainbar: [{ m: 1.0, dir: 1, msl: { n: 1, rad: 120, m: 1.6, spd: 560, c: '#7fd8ff' } }, { m: 1.0, dir: -1, r: 1.05, msl: { n: 2, rad: 120, m: 1.3, spd: 560, c: '#7fd8ff' } }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, wave: 1.5, msl: { n: 2, rad: 150, m: 1.8, spd: 580, c: '#7fd8ff' } }, { m: 2.4, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 30, fin: true, quake: 140, wave: 2.2, msl: { n: 5, rad: 170, m: 1.9, spd: 620, c: '#bff0ff', turn: 6.5 } }],      // 機神：斬ると同時に、敵の動きを先読みした予測ミサイルが飛び、大きな爆発を起こす（1発→2発→2発→4段目は5発の全弾発射）
+        legend_fusion: [{ m: 1.0, dir: 1, heal: 0.01, wave: 1.4, wc: '#ffe9a0' }, { m: 1.0, dir: -1, r: 1.05, wave: 1.4, wc: '#ff3a5a', msl: { n: 1, rad: 110, m: 1.5, spd: 540, c: '#ff3a5a' } }, { m: 1.15, dir: 1, r: 1.1, lunge: 40, wave: 1.5, wc: '#ffe9a0', heal: 0.01, msl: { n: 2, rad: 120, m: 1.5, spd: 560, c: '#ffe9a0', c2: '#ff3a5a' } }, { m: 2.6, dir: -1, r: 1.3, a: 1.5, cd: 1.8, kn: 3, lunge: 36, fin: true, quake: 150, wc: '#ffffff', wave: 2.2, heal: 0.02, msl: { n: 4, rad: 150, m: 1.7, spd: 600, c: '#ffe9a0', c2: '#ff3a5a', turn: 6.5 } }],      // 融合：光の斬撃（体力回復）と魔の斬撃を交互に放ち、魔の斬撃・踏み込み・4段目から「断罪の予測弾」（光と魔の予測ミサイル）が飛ぶ
+        legend_increase: [{ m: 1.0, dir: 1, sum: { mk: 'slime', art: 'slime', life: 9, mult: 0.5, split: 2, c: '#5be37a', r: 13, spd: 250, cd: 0.7, n: 1 } }, { m: 1.0, dir: -1, r: 1.05, sum: { mk: 'slime', art: 'slime', life: 9, mult: 0.5, split: 2, c: '#5be37a', r: 13, spd: 250, cd: 0.7, n: 2 } }, { m: 1.1, dir: 1, r: 1.1, lunge: 14, sum: { mk: 'slime', art: 'slime', life: 9, mult: 0.5, split: 2, c: '#5be37a', r: 13, spd: 250, cd: 0.7, n: 3 } }, { m: 2.4, r: 1.35, a: 1.5, cd: 1.8, kn: 3, lunge: 32, dir: -1, fin: true, quake: 150, sum: [{ mk: 'slime', art: 'slime', life: 9, mult: 0.5, split: 2, c: '#5be37a', r: 13, spd: 250, cd: 0.7, n: 3 }, { mk: 'slime', art: 'slime', life: 14, mult: 1.2, split: 3, c: '#8dff9a', r: 24, spd: 210, cd: 0.9, n: 1 }] }],      // 増殖：斬るたびにスライムのミニオンが生まれ、攻撃するたびに分裂して増える（1体→2体→3体→4段目は王スライムも）
+        xmas_bag: [{ m: 1.0, dir: 1, bags: 1 }, { m: 1.0, dir: -1, bags: 2 }, { m: 1.1, dir: 1, bags: 3, rad: 100 }, { m: 1.6, dir: -1, bags: 5, rad: 110, cd: 1.7, fin: true }],      // 白くて大きいプレゼント袋：敵の頭上から袋を降らせる（1個→2個→3個→5個）。中身は、ミニオン・弾幕・斬撃・継続ダメージゾーンのどれか
         legend_duality: [{ m: 1.0, dir: 1 }, { m: 1.0, dir: -1, r: 1.05 }, { m: 1.15, dir: 1, r: 1.1, lunge: 14 }, { m: 3.4, r: 1.35, a: 1.5, cd: 1.8, kn: 3, lunge: 32, dir: -1, fin: true, quake: 170, wave: 1.9 }],      // 双界：炎と氷のX字斬りを3回、4段目は紫に光る大斬撃（衝撃波つき）
         eternal_serenity: [{ m: 1.1, dir: 1, keeper: 1 }, { m: 1.1, r: 1.1, dir: -1, keeper: 1 }, { m: 1.3, r: 1.2, dir: 1, wave: 1.7, keeper: 2 }, { m: 1.3, r: 1.2, dir: -1, wave: 1.9, lunge: 20, keeper: 2 }, { m: 3.4, r: 1.6, a: 1.6, cd: 1.7, kn: 3, lunge: 40, dir: 1, fin: true, quake: 150, wave: 2.4, keeper: 5 }],      // keeper=ゲートキーパーの剣を飛ばす本数
         twin_sirius: [{ m: 0.8, dir: 1 }, { m: 0.8, dir: -1 }, { m: 0.85, dir: 1, r: 1.05 }, { m: 0.85, dir: -1, r: 1.05 }, { m: 0.9, dir: 1, r: 1.1, lunge: 16 }, { m: 2.8, r: 1.35, a: 1.4, cd: 2.0, kn: 3, lunge: 36, dir: -1, fin: true, quake: 110 }],
@@ -2521,6 +2568,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (e.hp > 0 && e.act !== false && !e.boss && !e.pvp && !e.isAlly) { const d0 = dist(e.x, e.y, me.x, me.y); if (d0 < cs.pull + e.r && d0 > 40) { const k = Math.min(d0 - 30, 70) / d0; e.x += (me.x - e.x) * k; e.y += (me.y - e.y) * k; } }
         });
         if (cs.shots) fireMythicShots(cs, ang);
+        if (cs.msl) fireMissileVolley(cs, ang);      // 予測ミサイル
+        if (cs.sum) summonMythic(cs.sum, ang);      // ミニオン召喚
         [[cs.blades, cs.bm], [cs.blades2, cs.bm2]].forEach(q => { const B = q[0]; if (B) addMyBlades({ mode: B.mode, n: B.n, hits: B.hits, cap: B.cap, sz: B.sz, sp: B.sp, bm: q[1], a: ang, x: me.x, y: me.y, fin: cs.fin ? 1 : 0, col: cs.col }); });      // 剣が分身して攻撃する（最大2組）
         if (cs.keeper) fireKeeperSwords(cs, ang);
         if (cs.wave) {
@@ -2534,6 +2583,235 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             addShake(cs.fin ? 4 : 2, 0.12);
         }
         if (cs.heal && n > 0) addHp(me.maxHp * cs.heal);
+    }
+    // ================= 神話の武器：ミニオン召喚・予測ミサイル・プレゼント袋 =================
+    //  ・ミニオン（mk）：minions に入れて updateMythMinion が動かす。slime＝攻撃のたびに分裂（増殖）／machine＝機兵／wraith＝死霊（当てるたび体力吸収）／elf＝聖夜の小人
+    //  ・予測ミサイル（msl）：敵の動きから着弾点を先読みして飛び、当たるか着弾点に着くと大きな爆発を起こす
+    //  ・プレゼント袋（xmas_bag）：敵の頭上から袋が降り、中身（ミニオン・弾幕・斬撃・継続ダメージゾーン）が飛び出す
+    const MM_CAP = 22;
+    let mmSeq = 0;
+    function trackEnemyVel(dt) {      // 敵の速度を、見えている位置の変化から求める（予測ミサイルの先読み用）
+        if (!(dt > 0)) return;
+        for (const e of enemies) {
+            if (e._lx != null) {
+                const vx = clamp((e.x - e._lx) / dt, -900, 900), vy = clamp((e.y - e._ly) / dt, -900, 900);
+                e.evx = (e.evx || 0) * 0.75 + vx * 0.25; e.evy = (e.evy || 0) * 0.75 + vy * 0.25;
+            }
+            e._lx = e.x; e._ly = e.y;
+        }
+    }
+    function predictPoint(sx, sy, spd, e) {      // 速さ spd の弾が、等速で動いている敵 e に当たる場所（迎撃点を二次方程式で解く。解けないときは敵のいまの位置）
+        const vx = e.evx || 0, vy = e.evy || 0, dx = e.x - sx, dy = e.y - sy;
+        const a = vx * vx + vy * vy - spd * spd, b = 2 * (dx * vx + dy * vy), c = dx * dx + dy * dy;
+        let tt = 0;
+        if (Math.abs(a) < 1e-6) { if (Math.abs(b) > 1e-6) tt = -c / b; }
+        else { const D = b * b - 4 * a * c; if (D >= 0) { const q = Math.sqrt(D), t1 = (-b - q) / (2 * a), t2 = (-b + q) / (2 * a); tt = Math.min(t1 > 0 ? t1 : Infinity, t2 > 0 ? t2 : Infinity); if (!isFinite(tt)) tt = 0; } }
+        tt = clamp(tt, 0, 2.0);      // 先読みは最大2秒まで（速すぎる敵や、遠すぎる敵に振り回されない）
+        return { x: clamp(e.x + vx * tt, 20, WORLD_W - 20), y: clamp(e.y + vy * tt, 20, WORLD_H - 20) };
+    }
+    function spawnMythMinion(S) {
+        if (minions.length >= MM_CAP) return null;
+        const life = S.life || 9;
+        const m = { id: myId + '_mm' + (mmSeq++), sid: 'myth', idx: mmSeq, kind: 'chaser', art: S.art || 'slime', mk: S.mk || 'slime', x: S.x, y: S.y, r: S.r || 13, t: life, max: life, atkT: 0.4, cc: 0, spd: S.spd || 240, atkCd: S.cd || 0.7, base: 0, hasDmg: true, eff: [], fx: [], c: S.c || '#5be37a', face: 0, lunge: 0, mult: S.mult || 0.5, split: S.split || 0, heal: S.heal || 0 };
+        minions.push(m);
+        fx.push({ k: 'ring', x: m.x, y: m.y, r: 0, max: 40, t: 0.35, life: 0.35, c: m.c, fill: true });
+        return m;
+    }
+    function summonMythic(S, ang, ox, oy) {      // S は1つの指定か、指定の配列。自分（または ox,oy）のまわりに扇状に呼び出す
+        const list = Array.isArray(S) ? S : [S], cx = ox != null ? ox : me.x, cy = oy != null ? oy : me.y;
+        list.forEach(sp => {
+            const n = Math.max(1, Math.min(sp.n | 0 || 1, MM_CAP - minions.length));
+            for (let i = 0; i < n; i++) {
+                const a = ang + (i - (n - 1) / 2) * 0.75, d = ox != null ? rnd(0, 40) : 54;
+                spawnMythMinion(Object.assign({}, sp, { x: clamp(cx + Math.cos(a) * d + rnd(-8, 8), 12, WORLD_W - 12), y: clamp(cy + Math.sin(a) * d + rnd(-8, 8), 12, WORLD_H - 12) }));
+            }
+        });
+    }
+    function updateMythMinion(m, dt) {
+        m.t -= dt; m.lunge = Math.max(0, m.lunge - dt); m.atkT -= dt;
+        let tgt = null, bd = 760;
+        enemies.forEach(e => { if (e.hp > 0 && e.act !== false) { const d = dist(m.x, m.y, e.x, e.y) - e.r; if (d < bd) { bd = d; tgt = e; } } });
+        let tx, ty, stop;
+        if (tgt) { tx = tgt.x; ty = tgt.y; stop = m.r + tgt.r * 0.6; }
+        else { const an = performance.now() / 1000 * 0.9 + m.idx * 2.399; tx = me.x + Math.cos(an) * 90; ty = me.y + Math.sin(an) * 90; stop = 4; }
+        const dx = tx - m.x, dy = ty - m.y, d = Math.hypot(dx, dy) || 1;
+        if (d > stop) { const step = Math.min(d - stop, m.spd * dt * (d > 400 && !tgt ? 2 : 1)); m.x += dx / d * step; m.y += dy / d * step; }
+        m.x = clamp(m.x, 10, WORLD_W - 10); m.y = clamp(m.y, 10, WORLD_H - 10); m.face = Math.atan2(dy, dx);
+        if (tgt && m.atkT <= 0 && dist(m.x, m.y, tgt.x, tgt.y) <= m.r + tgt.r + 26) {
+            m.atkT = m.atkCd; m.lunge = 0.15;
+            pvpProj = true; const h = strike(tgt, m.mult, 30); pvpProj = false;
+            hitFeel(tgt, { fin: false, i: 0, ult: true }, h);
+            if (m.heal) addHp(me.maxHp * m.heal);
+            fx.push({ k: 'ring', x: tgt.x, y: tgt.y, r: 0, max: 30, t: 0.2, life: 0.2, c: m.c });
+            if (m.split > 0 && minions.length < MM_CAP && Math.random() < 0.6) {      // 増殖：攻撃するたびに、半分の確率でもう1体増える
+                spawnMythMinion({ mk: m.mk, art: m.art, x: m.x + rnd(-14, 14), y: m.y + rnd(-14, 14), r: Math.max(8, m.r * 0.85), life: Math.max(4, m.max * 0.7), mult: m.mult * 0.8, spd: m.spd, cd: m.atkCd, c: m.c, split: m.split - 1, heal: m.heal });
+            }
+        }
+    }
+    function fireMissile(x, y, tgt, o) {      // 予測ミサイル：敵の動きを先読みして、着弾点へ飛ぶ
+        if (myShots.length > 90) return null;
+        const spd = o.spd || 560, p = predictPoint(x, y, spd, tgt), a = (o.a0 != null) ? o.a0 : Math.atan2(p.y - y, p.x - x), t = dist(x, y, p.x, p.y) / spd, col = o.c || '#7fd8ff';
+        const s = { x: x, y: y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: o.r || 9, life: Math.max(1.2, t * 1.6 + 1.0), pierce: 0, hit: {}, homing: false, aoe: 0, c: col, m: o.m || 1, fin: 0, cs: 1, vol: 0, kd: 0,
+            msl: { tgt: tgt, spd: spd, rad: o.rad || 130, turn: o.turn || 5.5, m: o.m || 1, c: col, ult: !!o.ult } };
+        myShots.push(s);
+        if (!o.quiet) { const tt = Math.min(1.2, t + 0.2); fx.push({ k: 'ring', x: p.x, y: p.y, r: 0, max: Math.min(60, (o.rad || 130) * 0.5), t: tt, life: tt, c: col }); }
+        return { x: Math.round(x), y: Math.round(y), vx: Math.round(s.vx), vy: Math.round(s.vy), r: s.r, life: +Math.min(1.2, t + 0.1).toFixed(2), pierce: 0, aoe: 0, c: col, kd: 0 };
+    }
+    function mslSteer(s, dt) {
+        const M = s.msl; let tg = M.tgt;
+        if (!tg || tg.hp <= 0) { tg = nearestEnemy(s.x, s.y, 520); M.tgt = tg; }
+        if (fx.length < 220 && Math.random() < 0.5) fx.push({ k: 'puff', x: s.x, y: s.y, t: 0.25, life: 0.25, c: '#cfd8e8' });
+        if (!tg) return;
+        const sp = Math.hypot(s.vx, s.vy) || M.spd, p = predictPoint(s.x, s.y, sp, tg), a = Math.atan2(s.vy, s.vx), ta = Math.atan2(p.y - s.y, p.x - s.x);
+        const da = Math.atan2(Math.sin(ta - a), Math.cos(ta - a)), na = a + clamp(da, -M.turn * dt, M.turn * dt);
+        s.vx = Math.cos(na) * sp; s.vy = Math.sin(na) * sp;
+        if (dist(s.x, s.y, p.x, p.y) < 24) s.life = 0;      // 着弾点に着いた：爆発する
+    }
+    function mslBoom(s) {
+        const M = s.msl; if (!M || M.done) return; M.done = 1;
+        const R = M.rad * (1 + A('aoePct'));
+        fx.push({ k: 'pring', x: s.x, y: s.y, r: 0, max: R, t: 0.35, life: 0.35, c: M.c, fill: true });
+        fx.push({ k: 'pring', x: s.x, y: s.y, r: 0, max: R * 0.55, t: 0.25, life: 0.25, c: '#ffffff', fill: true });
+        netSend('atk', { k: 'ring', x: Math.round(s.x), y: Math.round(s.y), a: 0, rad: Math.round(R), c: M.c, fin: 1 });
+        enemies.forEach(e => {
+            if (e.hp > 0 && e.act !== false && dist(s.x, s.y, e.x, e.y) < R + e.r) {
+                if (M.ult) ultHit(e, M.m, 220, true);
+                else { const h = strike(e, M.m, 220); hitFeel(e, { fin: true, i: 1, ult: true }, h); }
+            }
+        });
+        addShake(3.5, 0.14);
+    }
+    function fireMissileVolley(cs, ang) {      // 通常攻撃の予測ミサイル：近い敵から順に狙う（敵が少なければ同じ敵に重ねる）
+        const M = cs.msl, n = Math.min(8, M.n | 0), sent = [];
+        const list = enemies.filter(e => e.hp > 0 && e.act !== false && dist(me.x, me.y, e.x, e.y) < 900).sort((a, b) => dist(me.x, me.y, a.x, a.y) - dist(me.x, me.y, b.x, b.y));
+        for (let i = 0; i < n; i++) {
+            const tg = list.length ? list[i % list.length] : { x: me.x + Math.cos(ang) * 440, y: me.y + Math.sin(ang) * 440, evx: 0, evy: 0, hp: 1, r: 10 };
+            const side = n > 1 ? (i - (n - 1) / 2) * 0.55 : 0;
+            const q = fireMissile(me.x + Math.cos(ang + side) * 22, me.y + Math.sin(ang + side) * 22, tg, { spd: M.spd, rad: M.rad, m: (M.m || 1) * FREQ_DMG, c: (M.c2 && i % 2) ? M.c2 : M.c, a0: ang + side * 1.6 + (i % 2 ? 0.2 : -0.2), turn: M.turn });
+            if (q) sent.push(q);
+        }
+        if (sent.length) netSend('shot', { s: sent });
+    }
+    // ---- プレゼント袋（聖夜の袋）----
+    function xmasBagDrop(x, y, o) {
+        const fall = o.fall || 0.5, R = (o.rad || 100) * (1 + A('aoePct')), fin = !!o.fin;
+        fx.push({ k: 'bagfall', x: x, y: y, t: fall, life: fall, big: fin ? 1 : 0 });
+        fx.push({ k: 'ring', x: x, y: y, r: 0, max: R, t: fall, life: fall, c: '#bfe6ff' });
+        ultLater(fall * 1000, () => {
+            fx.push({ k: 'pring', x: x, y: y, r: 0, max: R, t: 0.3, life: 0.3, c: '#ffffff', fill: true });
+            netSend('atk', { k: 'ring', x: Math.round(x), y: Math.round(y), a: 0, rad: Math.round(R), c: '#bfe6ff', fin: 0 });
+            const hitE = (e, mult, kb) => { if (o.ult) return ultHit(e, mult, kb, fin); const h = strike(e, mult, kb); hitFeel(e, { fin: fin, i: 1, ult: true }, h); return h; };
+            let n = 0;
+            enemies.forEach(e => { if (e.hp > 0 && e.act !== false && dist(x, y, e.x, e.y) < R + e.r) { hitE(e, o.m * 0.9, 90); n++; } });
+            if (n > 0 && !o.ult && me.comboAt !== me.ultGainAt) { me.ultGainAt = me.comboAt; ultGain(fin ? 8 : 2.5); }      // 必殺ゲージ：1振りにつき1回だけ溜まる
+            addShake(fin ? 4 : 1.5, 0.1);
+            const roll = Math.random() * 100, kind = o.kind || (roll < 28 ? 'minion' : roll < 58 ? 'danmaku' : roll < 80 ? 'slash' : 'zone');
+            if (kind === 'minion') {      // 小人が飛び出す
+                summonMythic({ mk: 'elf', art: 'elf', n: fin ? 3 : 1, life: 8, mult: 0.55 * o.m / 0.6, c: '#ff7a7a', r: 11, spd: 270, cd: 0.6 }, 0, x, y);
+                popups.push({ x: x, y: y - 30, t: 0.8, text: '🧝 小人！', c: '#ff9a9a' });
+            } else if (kind === 'danmaku') {      // 弾幕が飛び出す
+                if (myShots.length < 70) {
+                    const nn = fin ? 16 : 10, off = Math.random() * 6.28, sent = [];
+                    for (let i = 0; i < nn; i++) sent.push(fireMythicShot(x, y, off + i * Math.PI * 2 / nn, 0.5 * o.m / 0.6, { c: i % 2 ? '#ff7a7a' : '#7aff9a', r: 8, spd: 360, life: 1.2, pierce: 1 }));
+                    netSend('shot', { s: sent.slice(0, 12) });
+                }
+                popups.push({ x: x, y: y - 30, t: 0.8, text: '🎊 弾幕！', c: '#ffe08a' });
+            } else if (kind === 'slash') {      // 十字の斬撃が走る
+                const base = Math.random() * Math.PI, len = 300 * (fin ? 1.4 : 1), w = 30;
+                [base, base + Math.PI / 2].forEach(a => {
+                    const x1 = x - Math.cos(a) * len / 2, y1 = y - Math.sin(a) * len / 2, x2 = x + Math.cos(a) * len / 2, y2 = y + Math.sin(a) * len / 2, d = { k: 'line', x: x1, y: y1, a: a, rng: len, w: w, fin: 1, c: '#ffffff' };
+                    spawnAtkFx(d); netSend('atk', d);
+                    enemies.forEach(q => { if (q.hp > 0 && q.act !== false && distSeg(q.x, q.y, x1, y1, x2, y2) < w / 2 + q.r) hitE(q, o.m * 0.8, 100); });
+                });
+                popups.push({ x: x, y: y - 30, t: 0.8, text: '✨ 斬撃！', c: '#ffffff' });
+            } else {      // 継続ダメージゾーン（雪の結晶の領域）
+                if (domains.length < 8) spawnDomain({ id: myId + '_bz' + (mmSeq++), sid: 'bagzone' + mmSeq, x: x, y: y, r: R * 1.1, t: 4.5, max: 4.5, own: true, tick: 0.5, tk: 0.2, cc: 0, base: weapon.dmg * P.atkMul * 0.35 * o.m / 0.6, hasDmg: true, eff: [], fx: [], c: '#bfe6ff' });
+                popups.push({ x: x, y: y - 30, t: 0.8, text: '❄ ゾーン！', c: '#bfe6ff' });
+            }
+        });
+    }
+    function xmasBagAttack(cs, ang) {      // 通常攻撃：近い敵の頭上へ袋を降らせる（1個→2個→3個→5個）
+        const n = Math.min(8, cs.bags | 1);
+        const list = enemies.filter(e => e.hp > 0 && e.act !== false && dist(me.x, me.y, e.x, e.y) < 760).sort((a, b) => dist(me.x, me.y, a.x, a.y) - dist(me.x, me.y, b.x, b.y));
+        mySwing({ k: 'cone', dir: cs.dir || 1, fin: cs.fin ? 1 : 0 });
+        if (window.SBSound) SBSound.sfx('swing');
+        for (let i = 0; i < n; i++) {
+            const e = list.length ? list[i % list.length] : null, jit = (e && i >= list.length) ? 70 : 0;
+            let x, y;
+            if (e) { x = e.x + (e.evx || 0) * 0.55 + rnd(-jit, jit); y = e.y + (e.evy || 0) * 0.55 + rnd(-jit, jit); }
+            else { const a = ang + (i - (n - 1) / 2) * 0.5; x = me.x + Math.cos(a) * 240; y = me.y + Math.sin(a) * 240; }
+            const px = clamp(x, 30, WORLD_W - 30), py = clamp(y, 30, WORLD_H - 30), last = i === n - 1;
+            ultLater(i * 90, () => xmasBagDrop(px, py, { m: cs.m * 1.2, fin: !!cs.fin && last, rad: cs.rad || 95 }));
+        }
+    }
+    // ---- 黒須　三太郎（クリスマスイベントのボス）：袋の中身と、拾えるプレゼント ----
+    let gifts = [];
+    function bagKind() { const r = Math.random() * 100; return r < 36 ? 'danmaku' : r < 58 ? 'minion' : r < 80 ? 'gift' : 'box'; }
+    function spawnGifts(x, y, n) {
+        const kinds = ['heal', 'energy', 'ult', 'haste'];
+        for (let i = 0; i < n; i++) gifts.push({ x: clamp(x + rnd(-70, 70), 40, WORLD_W - 40), y: clamp(y + rnd(-70, 70), 40, WORLD_H - 40), k: kinds[Math.floor(Math.random() * kinds.length)], t: 14 });
+        fx.push({ k: 'ring', x: x, y: y, r: 0, max: 90, t: 0.5, life: 0.5, c: '#ffe08a', fill: true });
+    }
+    function takeGift(g) {
+        if (g.k === 'heal') { addHp(me.maxHp * 0.18); popups.push({ x: me.x, y: me.y - 40, t: 1.0, text: '🍰 回復', c: '#8affb0', big: true }); }
+        else if (g.k === 'energy') { me.energy = ENERGY_MAX; updateEnergyUI(); popups.push({ x: me.x, y: me.y - 40, t: 1.0, text: '🔋 エネルギー満タン', c: '#9df0ff', big: true }); }
+        else if (g.k === 'ult') { ultGain(35); popups.push({ x: me.x, y: me.y - 40, t: 1.0, text: '⚡ 必殺ゲージ+35', c: '#ffd84a', big: true }); }
+        else { me.haste = Math.max(me.haste || 0, 8); popups.push({ x: me.x, y: me.y - 40, t: 1.0, text: '👟 攻撃速度UP', c: '#9df0ff', big: true }); }
+        fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 50, t: 0.3, life: 0.3, c: '#ffe08a' });
+    }
+    function updateGifts(dt) {
+        if (!gifts.length) return;
+        gifts = gifts.filter(g => { g.t -= dt; if (g.t <= 0) return false; if (!me.dead && dist(me.x, me.y, g.x, g.y) < 34 + me.r) { takeGift(g); return false; } return true; });
+    }
+    function drawGifts() {
+        const tn = performance.now() / 1000;
+        gifts.forEach(g => {
+            if (g.t < 4 && Math.floor(tn * 6) % 2) return;      // 消える前は点滅
+            const bob = Math.sin(tn * 4 + g.x * 0.03) * 3, col = g.k === 'heal' ? '#ff8aa0' : g.k === 'energy' ? '#7ad8ff' : g.k === 'ult' ? '#ffd84a' : '#9aff9a';
+            ctx.save(); ctx.translate(g.x, g.y + bob);
+            ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(0, 14 - bob, 14, 5, 0, 0, 7); ctx.fill();
+            ctx.fillStyle = col; ctx.fillRect(-11, -9, 22, 20); ctx.fillStyle = '#ffffff'; ctx.fillRect(-2, -9, 4, 20); ctx.fillRect(-11, 0, 22, 4);
+            ctx.fillStyle = '#d83a3a'; ctx.beginPath(); ctx.arc(-4, -12, 4, 0, 7); ctx.arc(4, -12, 4, 0, 7); ctx.fill();
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.strokeRect(-11, -9, 22, 20);
+            ctx.restore();
+        });
+    }
+    function bagBurst(t) {      // 三太郎の袋が地面に落ちた：中身が飛び出す（ホストだけ）
+        const B = t.bag, x = t.x, y = t.y, dm = B.dm || 0;
+        if (B.kind === 'danmaku') {
+            const n = 16, off = Math.random() * 6.28;
+            for (let i = 0; i < n; i++) bullet(x, y, off + i * Math.PI * 2 / n, 230, dm * 0.7, 8, 4, i % 2 ? '#ff6a5a' : '#6aff8a');
+            setTimeout(() => { if (run.phase === 'run') for (let i = 0; i < n; i++) bullet(x, y, off + (i + 0.5) * Math.PI * 2 / n, 170, dm * 0.7, 8, 4, i % 2 ? '#ffd84a' : '#8ad8ff'); }, 450);
+        } else if (B.kind === 'minion') {
+            const def = stage.enemies[Math.floor(Math.random() * stage.enemies.length)];
+            for (let i = 0; i < 3 && enemies.length < 30; i++) { const mm = spawnEnemy(def, clamp(x + rnd(-60, 60), 40, WORLD_W - 40), clamp(y + rnd(-60, 60), 40, WORLD_H - 40), false); mm.hp = mm.maxHp = Math.round(mm.maxHp * 0.6); }
+            fx.push({ k: 'ring', x: x, y: y, r: 0, max: 80, t: 0.4, life: 0.4, c: '#ff9a9a', fill: true });
+        } else if (B.kind === 'gift') {
+            spawnGifts(x, y, 3);
+        } else if (B.kind === 'box') {      // プレゼント箱：開けると周りが爆発
+            for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 + Math.random(), d = 130 + Math.random() * 60; telegraph(clamp(x + Math.cos(a) * d, 40, WORLD_W - 40), clamp(y + Math.sin(a) * d, 40, WORLD_H - 40), 90, 0.8 + i * 0.12, dm * 0.8, '#ffd84a'); }
+        }
+    }
+    function drawBagShape(x, y, sz, rot) {      // 白くて大きな袋
+        ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0);
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#8fa4bd'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, 0, sz * 0.72, sz * 0.85, 0, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#e4edf7'; ctx.beginPath(); ctx.ellipse(sz * 0.2, sz * 0.15, sz * 0.4, sz * 0.55, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(-sz * 0.3, -sz * 0.7); ctx.lineTo(0, -sz * 1.05); ctx.lineTo(sz * 0.3, -sz * 0.7); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#d83a3a'; ctx.fillRect(-sz * 0.34, -sz * 0.76, sz * 0.68, sz * 0.14);
+        ctx.beginPath(); ctx.arc(-sz * 0.2, -sz * 0.86, sz * 0.14, 0, 7); ctx.arc(sz * 0.2, -sz * 0.86, sz * 0.14, 0, 7); ctx.fill();
+        ctx.restore();
+    }
+    function drawBagFx(f) {
+        const k = 1 - f.t / f.life;
+        if (f.k === 'bagfall') {      // 頭上から降ってくる袋
+            const sz = f.big ? 30 : 22, y = f.y - (1 - k) * 280;
+            ctx.save(); ctx.globalAlpha = 0.25 + 0.4 * k; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(f.x, f.y + 6, sz * (0.3 + 0.7 * k), sz * 0.22 * (0.3 + 0.7 * k), 0, 0, 7); ctx.fill(); ctx.restore();
+            drawBagShape(f.x, y, sz, 0.2 * Math.sin(k * 12));
+        } else {      // 三太郎が投げた袋（放物線）
+            const x = f.sx + (f.x - f.sx) * k, y = f.sy + (f.y - f.sy) * k - Math.sin(k * Math.PI) * 170;
+            drawBagShape(x, y, 20, k * 9);
+        }
     }
     function nextComboStep() {
         const steps = (weapon.mythicId && MYTHIC_COMBO[weapon.mythicId]) || MOTION_COMBO || COMBO_STYLES[comboStyle()], t = performance.now() / 1000;
@@ -2612,6 +2890,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const ang = aimAngle(); me.ang = ang;
         const cdv = P.cd * FREQ_CD / (me.haste > 0 ? 1.4 : 1);
         const cs = nextComboStep(); cs.m = (cs.m || 1) * FREQ_DMG; me.atkCd = cdv * (cs.cd || 1);      // 手数を増やして、1発は軽く
+        if (weapon.mythicId === 'xmas_bag') { xmasBagAttack(cs, ang); return; }      // 白くて大きいプレゼント袋：袋を降らせる
         if (cs.units) { placedAttack(cs, ang); return; }      // 配置で作った通常攻撃（近接と遠距離を、置いたとおりに出す）
         const TK = cs.shape || T.kind, TS = (cs.shape && cs.shape !== T.kind) ? SHAPE_DEF[cs.shape] : T;
         if (airborne() && TK !== 'proj' && !me.jdive) {      // 空中から近接攻撃：叩きつけ（急降下して、着地点に衝撃波）
@@ -2624,7 +2903,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const d = { k: TK, x: me.x, y: me.y, a: ang, rng: P.range * (cs.r || 1), arc: (TS.arc || 0) * (cs.a || 1), rad: ((cs.shape && cs.shape !== T.kind) ? TS.radius : (P.radius || T.radius)) * (cs.r || 1), w: (TS.width || 0) * (cs.w || 1), c: cs.col || FXCOL || HW.rarityOf(weapon).color, cs: cs.i, dir: cs.dir || 1, fin: cs.fin ? 1 : 0 };
         spawnAtkFx(d); netSend('atk', d); mySwing(d);
         if (window.SBSound) SBSound.sfx('swing');
-        if (cs.wave || cs.quake || cs.heal || cs.keeper || cs.blades || cs.blades2) mythicExtras(cs, d, ang);
+        if (cs.wave || cs.quake || cs.heal || cs.keeper || cs.blades || cs.blades2 || cs.shots || cs.pull || cs.msl || cs.sum) mythicExtras(cs, d, ang);      // （以前は shots・pull が条件に入っておらず、一部の段で弾や引き寄せが出ていなかった）
         if (T.sup === 'heal' || T.sup === 'buff' || T.sup === 'all') supportPulse(T);
         // デュアルウェポン：3回に1回、もう一つの武器で追撃（攻撃力70%）
         if (AB('dual_weapon') && ((me.atkN = (me.atkN || 0) + 1) % 3) === 0) {
@@ -3275,6 +3554,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             auraT -= dt;
             if (auraT <= 0) { auraT = 0.4; const auraFx = minions[0].fx; if (auraFx && auraFx.length) applyAuraFx(auraFx); }
             minions.forEach(m => {
+                if (m.mk) { updateMythMinion(m, dt); return; }      // 神話武器のミニオン
                 if (m.kind && m.kind !== 'chaser') { updateDeploy(m, dt); return; }      // 地雷・砲台・トーテム・ドローン
                 m.t -= dt; m.lunge = Math.max(0, m.lunge - dt);
                 let tgt = null, bd = 650;
@@ -3311,7 +3591,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             rm.l.forEach(q => { const px = q.tx + q.vx * age, py = q.ty + q.vy * age; q.x += (px - q.x) * kR; q.y += (py - q.y) * kR; if (q.lunge > 0) q.lunge -= dt; });
         });
     }
-    const DEP_CODE = { chaser: 0, mine: 1, turret: 2, totem: 3, drone: 4 }, DEP_NAME = ['chaser', 'mine', 'turret', 'totem', 'drone'], ART_CODE = { skeleton: 1, beast: 2 }, ART_NAME = [null, 'skeleton', 'beast'];
+    const DEP_CODE = { chaser: 0, mine: 1, turret: 2, totem: 3, drone: 4 }, DEP_NAME = ['chaser', 'mine', 'turret', 'totem', 'drone'], ART_CODE = { skeleton: 1, beast: 2, slime: 3, machine: 4, wraith: 5, elf: 6 }, ART_NAME = [null, 'skeleton', 'beast', 'slime', 'machine', 'wraith', 'elf'], ART_ARCH = { beast: 'charger', skeleton: 'tank', machine: 'tank', wraith: 'ranged', elf: 'swarm', slime: 'chaser' };
     function drawMinionBody(x, y, r, c, face, frac, hostile, lunge, kind, art) {
         const tn = performance.now() / 1000, bob = Math.sin(tn * 6 + x * 0.05) * 2;
         const ox = Math.cos(face) * (lunge ? 8 : 0), oy = Math.sin(face) * (lunge ? 8 : 0);
@@ -3328,7 +3608,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             return;
         }
         if (window.SBPix && SBPix.on() && SBPix.drawEnemy) {      // ドット絵のミニオン（召喚した相棒）
-            SBPix.drawEnemy(ctx, x + ox, y + oy, r, art === 'beast' ? 'charger' : (art === 'skeleton' ? 'tank' : 'chaser'), art === 'skeleton' ? '#e8e4d0' : col, { left: Math.cos(face) < 0, seed: x * 0.1, now: performance.now() });
+            SBPix.drawEnemy(ctx, x + ox, y + oy, r, ART_ARCH[art] || 'chaser', art === 'skeleton' ? '#e8e4d0' : col, { left: Math.cos(face) < 0, seed: x * 0.1, now: performance.now() });
             if (frac < 1) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; const n = Math.max(1, Math.round(16 * Math.max(0, frac))); for (let i = 0; i < n; i++) { const an = -Math.PI / 2 + i / 16 * Math.PI * 2; ctx.fillRect(Math.round((x + ox + Math.cos(an) * (r + 6)) / 2) * 2 - 1, Math.round((y + oy + Math.sin(an) * (r + 6)) / 2) * 2 - 1, 3, 3); } }
             return;
         }
@@ -3561,9 +3841,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function drawBlades() { if (window.SBBlades) { myBlades.forEach(b => SBBlades.draw(ctx, b)); ghostBlades.forEach(b => SBBlades.draw(ctx, b)); } }
 
     function updateShots(dt) {
-        updateGhostShots(dt); updateBlades(dt);
+        updateGhostShots(dt); updateBlades(dt); trackEnemyVel(dt);
         for (let i = myShots.length - 1; i >= 0; i--) {
             const s = myShots[i];
+            if (s.msl) mslSteer(s, dt);
             if (s.homing) { const n = nearestEnemy(s.x, s.y, 360); if (n) { const sp = Math.hypot(s.vx, s.vy); const a = Math.atan2(s.vy, s.vx), ta = Math.atan2(n.y - s.y, n.x - s.x); let da = ta - a; da = Math.atan2(Math.sin(da), Math.cos(da)); const na = a + clamp(da, -4 * dt, 4 * dt); s.vx = Math.cos(na) * sp; s.vy = Math.sin(na) * sp; } }
             s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
             let dead = s.life <= 0 || s.x < 0 || s.y < 0 || s.x > WORLD_W || s.y > WORLD_H;
@@ -3574,6 +3855,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 for (const e of enemies) {
                     if (e.hp <= 0 || s.hit[e.id]) continue;
                     if (dist(s.x, s.y, e.x, e.y) < s.r + e.r) {
+                        if (s.msl) { dead = true; break; }      // 予測ミサイル：当たったら、その場で爆発
                         s.hit[e.id] = 1; pvpProj = true;
                         if (s.skill) skillHit(e, s.skill.base, s.skill.hasDmg, s.skill.eff, Math.atan2(s.vy, s.vx));
                         else {      // 通常攻撃の弾：当たった手応えと、必殺ゲージ（1回の射撃につき1回だけ溜まる。散弾でも増えすぎない）
@@ -3595,7 +3877,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                     }
                 }
             }
-            if (dead) myShots.splice(i, 1);
+            if (dead) { if (s.msl) mslBoom(s); myShots.splice(i, 1); }
         }
     }
 
@@ -3624,6 +3906,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             const t = telegraphs[i]; t.t -= dt;
             if (t.t <= 0) {
                 boomAt(t.x, t.y, t.r, t.dmg, t.c, { sh: t.sh, a: t.a, arc: t.arc, ri: t.ri, w: t.w, stun: t.stun });
+                if (t.bag) bagBurst(t);      // 三太郎の袋：落ちた場所で中身が飛び出す
                 if (t.rep > 0) { t.rep--; t.t = t.max = t.gap || 0.3; t.live = true; } else telegraphs.splice(i, 1);
             }
         }
@@ -4409,7 +4692,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (me.stg >= STIGMA_MAX && !me.dead) { me.stg = 0; me.hp = 0; me.dead = true; me.reviveT = 0; me.stunT = 0; me.orb = null; announce('☠ スティグマが13個…　死神に魂を刈り取られた', 2600); }
         }
     }
+    function fmtTA(sec) { const ms = Math.floor(sec * 10) / 10, m = Math.floor(ms / 60), s = (ms - m * 60).toFixed(1); return m + ':' + (s < 10 ? '0' : '') + s; }
     function gmHudText() {
+        if (stage.xmas && run.phase === 'run') return '🎄 タイムアタック ' + fmtTA(run.time) + (run.bossSpawned ? '　黒須　三太郎を倒せ！　緑の袋→プレゼントが拾える' : '');
         if (!run.bossSpawned && !AMB_ON) return '';
         if (GMK === 'stigma') return '☠ スティグマ ' + (me.stg || 0) + ' / ' + STIGMA_MAX + '　次の刻印まで ' + Math.max(0, Math.ceil(G.sT == null ? STIGMA_EVERY : G.sT)) + '秒';
         if (GMK === 'pressure' && G.cT > 0) return '♨ 圧力爆発まで ' + Math.ceil(G.cT) + '秒　安全弁 あと ' + (G.vl || 0);
@@ -4450,6 +4735,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function startBoss() {
         if (PVP && run.ghostMode) { startGhost(); return; }      // アリーナにひとりで入った：ゴースト戦
         run.bossSpawned = true; G = {};
+        if (stage.xmas) xmasBegin();      // タイムアタック：サーバー側の計測もここから始める
         if (window.SBSound) { SBSound.sfx('boss'); SBSound.bgm(RAID ? 'raid' : (RUSH_ON ? 'rush' : 'boss'), stage.id + ':boss'); }      // ボスの曲（ステージごとに違う）
         enemies.forEach(e => { if (!e.boss) { e.hp = 0; fx.push({ k: 'puff', x: e.x, y: e.y, t: 0.3, life: 0.3, c: '#aaa' }); } });
         enemies = enemies.filter(e => e.hp > 0);
@@ -5323,7 +5609,29 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
         HW.save(h);
         try { if (window.SBAch) { if (PVP && !run.ghostMode) SBAch.report('pvp', win ? 1 : 0, weapon.type); if (RUSH_ON && win && diffIdx === RUSHD_EXTREME) SBAch.report('rushEx', 1, weapon.type); if (win && !PVP && !CORR_ON) SBAch.report('clear', stage.id); SBAch.evaluate(); } } catch (e) { /* 実績の記録に失敗してもゲームは続ける */ }
+        if (win && stage.xmas && !DBG) { try { xmasSubmit(); } catch (e) { /* 登録に失敗してもリザルトは出す */ } }
         showResult(win, d || {});
+    }
+    function xmasNote(html, ms) {
+        let d = document.getElementById('xmasNote');
+        if (!d) { d = document.createElement('div'); d.id = 'xmasNote'; d.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99999;background:rgba(122,29,42,.95);color:#fff;border:2px solid #ffd0d0;border-radius:12px;padding:10px 16px;font-size:.95rem;font-weight:bold;text-align:center;max-width:92vw;box-shadow:0 4px 18px rgba(0,0,0,.5)'; document.body.appendChild(d); }
+        d.innerHTML = html; d.style.display = 'block'; clearTimeout(d._t); d._t = setTimeout(() => { d.style.display = 'none'; }, ms || 9000);
+    }
+    function xmasBegin(retry) {
+        const tok = launch && launch.xmasToken; if (!tok) return;
+        fetch('/api/xmas/begin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: myId, token: tok }) })
+            .then(r => r.json()).then(j => { if (!j || !j.ok) throw new Error('begin'); })
+            .catch(() => { if (!retry) setTimeout(() => xmasBegin(true), 2500); });
+    }
+    function xmasSubmit() {      // クリスマスイベント：クリアタイムをサーバーに登録（ソロのみ）
+        const tok = launch && launch.xmasToken; if (!tok) return;
+        if (partyCount() > 1) { xmasNote('🎄 ランキングはソロ挑戦のみです'); return; }
+        const ms = Math.round(run.time * 1000);
+        fetch('/api/xmas/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: myId, name: myName, wname: weapon.name || '', token: tok, ms: ms }) })
+            .then(r => r.json()).then(j => {
+                if (j && j.ok) xmasNote('🎄 クリアタイム ' + fmtTA(ms / 1000) + '<br>現在 <span style="color:#ffe08a;font-size:1.2em">' + j.rank + '位</span> / ' + j.total + '人' + (j.improved ? '（自己ベスト更新！）' : '（自己ベストは ' + fmtTA(j.best / 1000) + '）'));
+                else xmasNote('⚠ ランキングに登録できませんでした：' + ((j && j.message) || '不明なエラー'));
+            }).catch(() => xmasNote('⚠ ランキングに接続できませんでした'));
     }
 
     // ---------- 描画 ----------
@@ -5363,6 +5671,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         drawDomains();
         enemies.forEach(e => drawEnemy(e));
         drawMinions();
+        drawGifts();
         drawHealer();
         // 敵弾
         eBullets.forEach(b => { if (wmHidden(b.x)) return; if (b.kd === 1) { drawSword(b); return; } if (b.refl === 1) { ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, 0, 7); ctx.stroke(); } if (pxOn && SBPix.drawBullet) { SBPix.drawBullet(ctx, b.x, b.y, b.r, b.c || '#ff6a5a', { vx: b.vx, vy: b.vy }); return; } ctx.fillStyle = b.c || '#ff6a5a'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.4, 0, 7); ctx.fill(); });
@@ -5995,6 +6304,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function drawFx(f) {
         if (f.k === 'gate') { drawGateFx(f); return; }
         if (f.k === 'meteor') { drawMeteorFx(f); return; }
+        if (f.k === 'bagfall' || f.k === 'bagfly') { drawBagFx(f); return; }
         const k = 1 - f.t / f.life;
         ctx.globalAlpha = Math.max(0, 1 - k);
         if (window.SBPix && SBPix.on() && drawFxPixel(f, k)) { ctx.globalAlpha = 1; return; }
@@ -6278,7 +6588,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if ((skillT -= dt) <= 0) { skillT = 0.1; updateSkillBar(); }
             if (window.InnateRuntime) { startInnatePassives(); InnateRuntime.update(dt); }
             if (CITY) cityVisUpdate(dt);
-            updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateHealer(dt); corrUpdate(dt);
+            updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }
             else if (PVP && run.ghostMode) { ghostUpdate(dt); }

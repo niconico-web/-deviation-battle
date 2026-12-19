@@ -14,6 +14,17 @@ app.use(express.json());
 app.get("/api/time", (req, res) => { res.set("Cache-Control", "no-store"); res.json({ now: Date.now() }); });
 // お知らせ（投稿は管理者パネルから。socket/admin.js）
 app.get("/api/news", (req, res) => { res.set("Cache-Control", "no-store"); res.json({ items: require("./managers/NewsManager").list() }); });
+// クリスマスイベント「黒須　三太郎」（開催期間・タイムアタックのランキング・上位5名への報酬）。詳細は managers/XmasEvent.js
+try {
+    const Xmas = require("./managers/XmasEvent"), xHits = new Map();
+    const xLimit = (req, res) => { const k = req.ip + ":" + Math.floor(Date.now() / 60000), n = (xHits.get(k) || 0) + 1; xHits.set(k, n); if (xHits.size > 5000) xHits.clear(); if (n > 40) { res.status(429).json({ ok: false, message: "操作が速すぎます。少し待ってください" }); return true; } return false; };
+    app.get("/api/xmas/status", (req, res) => { res.set("Cache-Control", "no-store"); res.json(Xmas.status()); });
+    app.get("/api/xmas/ranking", (req, res) => { res.set("Cache-Control", "no-store"); if (xLimit(req, res)) return; res.json(Xmas.ranking({ id: req.query.id })); });
+    app.post("/api/xmas/start", (req, res) => { res.set("Cache-Control", "no-store"); if (xLimit(req, res)) return; res.json(Xmas.start(req.body || {})); });
+    app.post("/api/xmas/begin", (req, res) => { res.set("Cache-Control", "no-store"); if (xLimit(req, res)) return; res.json(Xmas.begin(req.body || {})); });
+    app.post("/api/xmas/submit", (req, res) => { res.set("Cache-Control", "no-store"); if (xLimit(req, res)) return; res.json(Xmas.submit(req.body || {})); });
+    Xmas.init();
+} catch (e) { console.warn("[server] XmasEvent を読み込めませんでした（クリスマスイベントは無効）:", e.message); }
 // Web Push（サイトを閉じていても届く通知）。勉強終了・緊急ステージの通知。詳細は managers/PushManager.js
 try { require("./managers/PushManager").init(app); } catch (e) { console.warn("[server] PushManager を読み込めませんでした（通知は無効）:", e.message); }
 const server = http.createServer(app);
