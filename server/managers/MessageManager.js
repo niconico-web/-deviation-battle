@@ -95,6 +95,15 @@ function adminGift(m) {
     save(); return { ok: true, to: to };
 }
 
+// クエスト発注システムからの配布（報酬・受注料・払い戻し）。添付は、サーバーが預かっていた検査済みのもの
+function grant(m) {
+    if (!isPid(m.to)) return fail('invalid');
+    const items = (Array.isArray(m.items) ? m.items : []).map((x) => cleanItem(x, true));
+    if (!items.length || items.some((x) => !x)) return fail('bad_item');
+    const to = PID(m.to).slice(0, 6) + (m.season ? 'S' : '');
+    if (!deliver(to, 'QUEST', clean(m.fromName, 20) || 'クエスト', clean(m.text, MAX_TEXT), items, true)) return fail('box_full');
+    save(); return { ok: true, to: to };
+}
 const find = (m) => isPid(m.playerId) ? (db.boxes[PID(m.playerId)] || []).find((x) => x.id === String(m.id)) : null;
 function inbox(m) { return isPid(m.playerId) ? { ok: true, rows: (db.boxes[PID(m.playerId)] || []).slice().reverse() } : fail('invalid'); }
 function read(m) { const x = find(m); if (!x) return fail('not_found'); if (!x.read) { x.read = true; save(); } return { ok: true }; }
@@ -106,4 +115,4 @@ function remove(m) {
     const key = PID(m.playerId); db.boxes[key] = db.boxes[key].filter((y) => y !== x); save(); return { ok: true };
 }
 
-module.exports = { send, adminGift, inbox, read, claim, claimed, remove };
+module.exports = { send, adminGift, grant, cleanItem: (x) => cleanItem(x, false), inbox, read, claim, claimed, remove };

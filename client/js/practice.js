@@ -15,11 +15,16 @@
     // ---------- 起動パラメータ ----------
     let launch = null;
     try { launch = JSON.parse(localStorage.getItem('sbStageLaunch') || 'null'); } catch (e) { launch = null; }
-    const stage = launch && window.getStageById ? window.getStageById(launch.stageId) : null;
+    const stage = launch && launch.questDef && window.SBQuestStage ? window.SBQuestStage.build(launch.questDef, launch.questMeta) : (launch && window.getStageById ? window.getStageById(launch.stageId) : null);      // クエスト発注：プレイヤーが作ったクエストは、設計図からステージを組み立てる
     try { localStorage.removeItem('studyTimerState'); } catch (e) {}   // ステージに入ったら勉強タイマーは0に戻る（保険）
     const pdata = (typeof getPlayerData === 'function') ? getPlayerData() : null;
     if (!stage || !pdata) {
         alert('ステージ情報かキャラクターデータが見つかりません。町に戻ります。');
+        location.href = 'index.html';
+        return;
+    }
+    if (stage.quest && !(launch && launch.questToken)) {      // クエスト：受注の手続きをしていないと入れない
+        alert('クエストは、町の「クエスト」画面から受注して挑戦してください。町に戻ります。');
         location.href = 'index.html';
         return;
     }
@@ -65,7 +70,7 @@
     const sameTeam = (id) => !!TEAM && teamMap[id] !== undefined && teamMap[id] === teamMap[myId];
     let WORLD_W = CITY ? ((stage.cityN || [7, 5])[0] * 420 + 110) : PVP ? 1500 : (RAID ? (stage.id === 'raid_worm' ? 4000 : 2800) : (RUSH_ON ? 1700 : 2400)), WORLD_H = CITY ? ((stage.cityN || [7, 5])[1] * 420 + 110) : PVP ? 1000 : (RAID ? 1800 : (RUSH_ON ? 1100 : 1600));   // ボスラッシュは弾幕が避けやすい広さに。無限回廊は階層ごとに変わる
     const MAX_PARTY = 4;
-    const TIME_LIMIT = PVP ? 180 : (stage.xmas ? 15 * 60 : RAID ? RAID_TIME_MIN * 60 : (CORR_ON ? Infinity : (RUSH_ON ? 99 * 60 : (AMB_ON ? 14 * 60 : (stage.standardOnly ? 25 * 60 : 9 * 60)))));   // 大討伐戦は RAID_TIME_MIN 分。ボスラッシュは全体ではなく「1フェーズごと」の制限時間（難易度で決まる）。無限回廊は無制限   // 時間切れ（スタンダードワールドは長丁場）
+    const TIME_LIMIT = PVP ? 180 : (stage.xmas ? 15 * 60 : stage.quest ? stage.timeLimit * 60 : RAID ? RAID_TIME_MIN * 60 : (CORR_ON ? Infinity : (RUSH_ON ? 99 * 60 : (AMB_ON ? 14 * 60 : (stage.standardOnly ? 25 * 60 : 9 * 60)))));   // 大討伐戦は RAID_TIME_MIN 分。ボスラッシュは全体ではなく「1フェーズごと」の制限時間（難易度で決まる）。無限回廊は無制限   // 時間切れ（スタンダードワールドは長丁場）
     const KILLS_BASE = 75;               // ボス出現に必要な討伐数（1人）。敵が弱く数が多いぶん、以前（45）より多め
     const ENEMY_CAP_BASE = 50;           // 同時に出る敵の数の上限（以前は30）
     const MOB_HP_MUL = 0.6, MOB_DMG_MUL = 0.85, MOB_GROUP_MUL = 1.5;   // 雑魚の体力・攻撃は下げ、1グループの数を増やす（爽快感のため。精鋭とボスは変えない）
@@ -729,6 +734,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             t: rnd(0, 2), state: 0, st: { burn: 0, burnT: 0, poison: 0, poisonT: 0, slowT: 0, stunT: 0, bleed: 0, bleedT: 0, curseT: 0, weakenT: 0, blindT: 0 },
             kx: 0, ky: 0, aim: 0, fuse: 0, patIdx: 0, enraged: false, air: 0, mv: null };
         if (S) applyShares(e, corrShares());
+        if (def.qHp) { e.hp = e.maxHp = Math.max(1, Math.round(e.maxHp * def.qHp)); }      // クエスト：設計図で決めた、手下のHP・攻撃・ボスの大きさの倍率
+        if (def.qAtk) e.dmg *= def.qAtk;
+        if (def.qSize) e.r *= def.qSize;
         enemies.push(e);
         return e;
     }
@@ -1717,7 +1725,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     function onKillEvent0(ev) {
         killFx(ev);
-        if (stage.pvp || DBG) return;   // アリーナのボットとデバッグ戦闘は戦利品なし
+        if (stage.pvp || DBG || stage.quest) return;   // アリーナのボット・デバッグ戦闘・クエスト（報酬は依頼者が決めたもののみ）は戦利品なし
         if (ev.part || ev.echo) {   // 双子の片方・召喚されたボス・安全弁：コインだけ
             run.stats.kills++; run.stats.coins += Math.round((1 + (ev.ilvl || stage.ilvl) * 0.8) * (ev.echo ? 6 : 3) * (1 + A('goldPct')));
             return;
@@ -3915,6 +3923,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         else if (AMB_ON) { if (run.phase === 'run') ambHost(dt); }
         else if (CORR_ON) { /* 無限回廊の敵は階層を作るときに配置する */ }
         else if (run.phase === 'run' && !run.bossSpawned && stage.bossOnly) startBoss();   // ゲートは雑魚なしで最初からボス戦
+        if (stage.quest && run.bossSpawned && run.phase === 'run') questSpawns();      // クエスト：設計図で決めた時間に、手下が出てくる
         else if (run.phase === 'run' && !run.bossSpawned) {
             spawnT -= dt;
             const cap = ENEMY_CAP_BASE + 8 * (partyCount() - 1);
@@ -4736,6 +4745,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (PVP && run.ghostMode) { startGhost(); return; }      // アリーナにひとりで入った：ゴースト戦
         run.bossSpawned = true; G = {};
         if (stage.xmas) xmasBegin();      // タイムアタック：サーバー側の計測もここから始める
+        if (stage.quest) questBegin();      // クエスト：サーバー側の計測もここから始める
         if (window.SBSound) { SBSound.sfx('boss'); SBSound.bgm(RAID ? 'raid' : (RUSH_ON ? 'rush' : 'boss'), stage.id + ':boss'); }      // ボスの曲（ステージごとに違う）
         enemies.forEach(e => { if (!e.boss) { e.hp = 0; fx.push({ k: 'puff', x: e.x, y: e.y, t: 0.3, life: 0.3, c: '#aaa' }); } });
         enemies = enemies.filter(e => e.hp > 0);
@@ -5577,6 +5587,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (run.escaped) corrCommit();
             else { run.lost = { coins: run.stats.coins, n: run.stats.loot.length, orbs: run.stats.orbs, mats: Object.keys(run.stats.mats).reduce((a, k) => a + run.stats.mats[k], 0), items: Object.assign({}, run.stats.items || {}) }; run.stats.coins = 0; }
         }
+        if (stage.quest) { run.stats.coins = 0; }      // クエスト：コインも戦利品もなし（報酬は依頼者が預けたものが、メッセージ箱に届く）
         const p = getPlayerData();
         if (PVP && run.pvpMode) run.stats.coins += win ? 400 : 120;      // 対人戦：勝てば400、負けても120
         if (PVP && run.ghostMode) run.stats.coins += win ? 200 : 60;      // ゴースト戦：勝てば200、負けても60
@@ -5592,9 +5603,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const diffIdx = DIFFS.indexOf(DIFF);
         if (CORR_ON && !DG) { h.corridorBest = Math.max(h.corridorBest | 0, CF.floor); }      // 名物ダンジョンの階層は、無限回廊の「行ったことのある階層」には数えない
         if (RUSH_ON) { const reached = win ? RUSHD.phases.length : Math.max(0, RS.ph - (RS.st === 2 ? 0 : 1)); h.rushBest = h.rushBest || {}; h.rushBest[diffIdx] = Math.max(h.rushBest[diffIdx] | 0, reached); run.rushReached = reached; }
-        if (win && !PVP && !CORR_ON) { const cd = h.clearedDiff[stage.id] = h.clearedDiff[stage.id] || {}; cd[diffIdx] = (cd[diffIdx] | 0) + 1; }     // どの難易度でクリアしたか（ボスラッシュのエクストリーム解放などに使う）
+        if (win && !PVP && !CORR_ON && !stage.quest) { const cd = h.clearedDiff[stage.id] = h.clearedDiff[stage.id] || {}; cd[diffIdx] = (cd[diffIdx] | 0) + 1; }     // どの難易度でクリアしたか（ボスラッシュのエクストリーム解放などに使う）
         if (win && RUSH_ON && !h.corridorOpen) { h.corridorOpen = true; h.worldNotice = { t: '無限回廊が解放された！', s: '果てしない迷宮が、町のステージゲートに現れた' }; run.worldBanner = { t: '🌀 無限回廊が解放された！', s: 'ステージゲートの「無限回廊」へ。階段を探して、どこまでも下へ' }; }
-        if (win) {
+        if (win && !stage.quest) {
             h.cleared[stage.id] = (h.cleared[stage.id] || 0) + 1;
             const wo = worldOpenedByThisStage(), wg = worldOpenedByGate();
             if (wo && !h[wo.unlock.gateFlag]) { h[wo.unlock.gateFlag] = true; h.worldNotice = { t: wo.unlock.openText, s: wo.unlock.openSub }; run.worldBanner = { t: '🚪 ' + wo.unlock.openText, s: wo.unlock.openSub }; }
@@ -5609,6 +5620,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
         HW.save(h);
         try { if (window.SBAch) { if (PVP && !run.ghostMode) SBAch.report('pvp', win ? 1 : 0, weapon.type); if (RUSH_ON && win && diffIdx === RUSHD_EXTREME) SBAch.report('rushEx', 1, weapon.type); if (win && !PVP && !CORR_ON) SBAch.report('clear', stage.id); SBAch.evaluate(); } } catch (e) { /* 実績の記録に失敗してもゲームは続ける */ }
+        if (win && stage.quest && !DBG) { try { questClear(); } catch (e) { /* 失敗してもリザルトは出す */ } }
         if (win && stage.xmas && !DBG) { try { xmasSubmit(); } catch (e) { /* 登録に失敗してもリザルトは出す */ } }
         showResult(win, d || {});
     }
@@ -5622,6 +5634,34 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         fetch('/api/xmas/begin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: myId, token: tok }) })
             .then(r => r.json()).then(j => { if (!j || !j.ok) throw new Error('begin'); })
             .catch(() => { if (!retry) setTimeout(() => xmasBegin(true), 2500); });
+    }
+    function questBegin(retry) {
+        if (!launch || !launch.questToken) return;
+        fetch('/api/quest/begin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playerId: launch.questPid, token: launch.questToken }) })
+            .then(r => r.json()).then(j => { if (!j || !j.ok) throw new Error('begin'); })
+            .catch(() => { if (!retry) setTimeout(() => questBegin(true), 2500); });
+    }
+    function questClear() {      // クエスト：クリアをサーバーに報告（報酬の支払い・テストクリアの記録）
+        if (!launch || !launch.questToken) return;
+        const ms = Math.round(run.time * 1000);
+        fetch('/api/quest/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ playerId: launch.questPid, token: launch.questToken, ms: ms }) })
+            .then(r => r.json()).then(j => {
+                try { localStorage.setItem('sbQuestLast', JSON.stringify({ at: Date.now(), ok: !!(j && j.ok), type: j && j.type, message: (j && j.message) || '' })); } catch (e) {}
+                xmasNote('📜 ' + (j && j.ok ? j.message : '⚠ クリアを報告できませんでした：' + ((j && j.message) || '不明なエラー')), 12000);
+            }).catch(() => xmasNote('⚠ サーバーに接続できず、クリアを報告できませんでした', 9000));
+    }
+    function questSpawns() {
+        const sp = run.qsp || (run.qsp = (stage.spawns || []).map(s => ({ s: s, next: s.t, left: s.every ? s.count : 1 })));
+        sp.forEach(q => {
+            if (q.left <= 0 || run.time < q.next) return;
+            q.left--; q.next += q.s.every || 1e9;
+            const def = stage.enemies[q.s.mob] || stage.enemies[0], c = alivePlayersPos()[0] || { x: WORLD_W / 2, y: WORLD_H / 2 };
+            for (let i = 0; i < q.s.n && enemies.length < 40; i++) {
+                const a = rnd(0, Math.PI * 2), d = rnd(420, 640), e = spawnEnemy(def, clamp(c.x + Math.cos(a) * d, 40, WORLD_W - 40), clamp(c.y + Math.sin(a) * d, 40, WORLD_H - 40), false);
+                pushOutOfRocks(e, e.r);
+            }
+            announce('👾 ' + def.name + ' が現れた！', 1100);
+        });
     }
     function xmasSubmit() {      // クリスマスイベント：クリアタイムをサーバーに登録（ソロのみ）
         const tok = launch && launch.xmasToken; if (!tok) return;
@@ -6100,10 +6140,12 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (e.arch === 'charger' && e.state === 1 && e.aim != null) { ctx.strokeStyle = 'rgba(255,80,80,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(e.aim) * 340, e.y + Math.sin(e.aim) * 340); ctx.stroke(); }
         if (e.boss && e.state === 1 && e.aim != null) { ctx.strokeStyle = 'rgba(255,80,80,0.7)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(e.aim) * 600, e.y + Math.sin(e.aim) * 600); ctx.stroke(); }
         const pxE = !!(window.SBPix && SBPix.on() && !e.boss && SBPix.hasEnemy(e.arch));      // ドット絵で描く敵
-        const pxB = !!(window.SBPix && SBPix.on() && SBPix.drawBoss && e.boss);      // ドット絵で描くボス
+        const qpx = (e.boss && e.def.qpix && window.SBPix && SBPix.prepTex) ? (e.def._qsp || (e.def._qsp = SBPix.prepTex(e.def.qpix))) : null;      // クエスト：依頼者が描いたボスのドット絵
+        const pxB = !!qpx || !!(window.SBPix && SBPix.on() && SBPix.drawBoss && e.boss);      // ドット絵で描くボス
         const mxf = ((!e.boss || e.mel) && e.ma > 0); if (mxf) { ctx.save(); meleeBodyXf(e); }      // 攻撃モーション中の体の変形（溜め・伸び・のけぞり）
         ctx.fillStyle = fl ? '#fff' : (e.def.color || '#a44'); ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); if (!pxE && !pxB) ctx.fill(); ctx.globalAlpha = 1;
-        if (pxB) SBPix.drawBoss(ctx, e.x, e.y, e.r, e.def.name, e.def.icon, e.def.color, { flash: fl, left: me.x < e.x });
+        if (qpx) { SBPix.drawTex(ctx, qpx, e.x, e.y, 0, Math.max(1, Math.round(e.r * 2 / Math.max(qpx.cols, qpx.rows)))); if (fl) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill(); } }
+        else if (pxB) SBPix.drawBoss(ctx, e.x, e.y, e.r, e.def.name, e.def.icon, e.def.color, { flash: fl, left: me.x < e.x });
         if (pxE) SBPix.drawEnemy(ctx, e.x, e.y, e.r, e.arch, e.def.color || '#a44', { flash: fl, left: me.x < e.x, seed: (e.id | 0) * 1.7, now: performance.now() });
         if (e.boss) { ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 3; ctx.stroke(); }
         if (e.inv) { ctx.strokeStyle = 'rgba(127,255,212,0.9)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 9, 0, 7); ctx.stroke(); }

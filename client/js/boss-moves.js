@@ -1059,5 +1059,5 @@
     ], def('xs_trap', '大きな袋に閉じ込める', [at(0, 115, 1.2, 0.9, STUN)]),
     { ult: def('xs_ult', '聖夜の大袋・ぶちまけ', [bag(0, 8, 1.1, 1.0, { gap: 0.25 }), rain(0.8, 12, 95, 1.0, 1.1, { gap: 0.12 }), rad(2.0, 24, 250, 0.8, { c: '#ffffff' }), bag(2.6, 6, 1.0, 1.0, { gap: 0.3 }), ring(3.6, 300, 1.0, 1.6), donut(4.6, 700, 300, 1.0, 1.5)], { ult: true, rec: 1.2 }), ultAt: [0.8, 0.55, 0.3] });
 
-    window.BOSS_MOVES = { MOVES: MOVES, SETS: SETS, STUN_SECONDS: 3.0, STUN_IMMUNE: 3.5, raid: { extend: raidExtend, ult: raidUlt, empower: raidEmpower, PATTERNS: RAID_PATTERNS } };
+    window.BOSS_MOVES = { define: def, defineSet: set, MOVES: MOVES, SETS: SETS, STUN_SECONDS: 3.0, STUN_IMMUNE: 3.5, raid: { extend: raidExtend, ult: raidUlt, empower: raidEmpower, PATTERNS: RAID_PATTERNS } };
 })();

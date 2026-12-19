@@ -333,7 +333,7 @@ const BANNED_WORDS = [
  * @param {string} name - チェックする名前
  * @returns {object} - { valid: boolean, reason: string }
  */
-function validateName(name) {
+function validateName(name, maxLen) {
     if (!name || typeof name !== 'string') {
         return { valid: false, reason: '名前が無効です' };
     }
@@ -346,7 +346,7 @@ function validateName(name) {
     }
 
     // 長さチェック（長すぎる名前を禁止）
-    if (normalized.length > 20) {
+    if (normalized.length > (maxLen || 20)) {
         return { valid: false, reason: '名前は20文字以内にしてください' };
     }
 
@@ -387,7 +387,7 @@ function validateName(name) {
  * @returns {object} - { valid: boolean, reason: string }
  */
 function validateText(text) {
-    return validateName(text);
+    return validateName(text, 100000);      // 本文は文字数の制限なし（名前の20文字制限をかけると、長いメッセージがすべて弾かれてしまう）
 }
 
 module.exports = {

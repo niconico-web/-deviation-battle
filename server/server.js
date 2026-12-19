@@ -25,6 +25,19 @@ try {
     app.post("/api/xmas/submit", (req, res) => { res.set("Cache-Control", "no-store"); if (xLimit(req, res)) return; res.json(Xmas.submit(req.body || {})); });
     Xmas.init();
 } catch (e) { console.warn("[server] XmasEvent を読み込めませんでした（クリスマスイベントは無効）:", e.message); }
+// クエスト発注システム（プレイヤーが作ったクエストに、報酬つきで挑んでもらう）。詳細は managers/QuestManager.js
+try {
+    const Quest = require("./managers/QuestManager"), qHits = new Map();
+    app.post("/api/quest/:action", (req, res) => {
+        res.set("Cache-Control", "no-store");
+        const fn = Object.prototype.hasOwnProperty.call(Quest.ACTIONS, req.params.action) ? Quest.ACTIONS[req.params.action] : null;
+        if (!fn) return res.status(404).json({ ok: false, message: "不明な操作です" });
+        const k = req.ip + ":" + Math.floor(Date.now() / 60000), n = (qHits.get(k) || 0) + 1; qHits.set(k, n); if (qHits.size > 5000) qHits.clear();
+        if (n > 90) return res.status(429).json({ ok: false, message: "操作が速すぎます。少し待ってください" });
+        try { res.json(fn(req.body && typeof req.body === "object" ? req.body : {})); } catch (e) { console.error("[Quest] " + req.params.action + " failed:", e); res.json({ ok: false, message: "サーバーでエラーが起きました" }); }
+    });
+    Quest.init();
+} catch (e) { console.warn("[server] QuestManager を読み込めませんでした（クエスト発注は無効）:", e.message); }
 // Web Push（サイトを閉じていても届く通知）。勉強終了・緊急ステージの通知。詳細は managers/PushManager.js
 try { require("./managers/PushManager").init(app); } catch (e) { console.warn("[server] PushManager を読み込めませんでした（通知は無効）:", e.message); }
 const server = http.createServer(app);
