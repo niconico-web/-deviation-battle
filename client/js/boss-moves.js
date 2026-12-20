@@ -60,6 +60,9 @@
             case 'cone': case 'line': case 'ring': case 'donut': case 'at': return s.t + s.tele + (s.rep || 0) * (s.gap || 0.3);
             case 'rain': return s.t + s.tele + s.n * (s.gap || 0.15);
             case 'warn': return s.t + s.tele;
+            case 'qarea': return s.t + s.tele + Math.max(0, (s.n || 1) - 1) * (s.gap || 0);      // クエスト：細かい部品
+            case 'qsum': return s.t + (s.tele || 0);
+            case 'qmove': return s.t + (/^(dash|leap)/.test(s.mode) ? s.dur : 0) + (s.land > 0 ? s.tele : 0);
             case 'bag': return s.t + s.tele + Math.max(0, (s.n || 1) - 1) * (s.gap || 0.3);      // 袋を投げる：最後の袋が落ちるまで
             case 'beams': case 'beamfan': case 'beamAt': case 'blast': return s.t + s.tele + (s.rep || 0) * (s.gap || 0.3);
             case 'dash': case 'leap': case 'spiral': case 'pull': return s.t + s.dur;
@@ -79,7 +82,7 @@
     }
     // ステージ(ボス)ごとの技セット。stun は必ず1つ
     // o.ult: 大技（HPが ultAt の割合を切るたびに1回ずつ、激昂中はときどき繰り出す）
-    function set(stageId, moves, stun, o) { SETS[stageId] = { moves: moves, stun: stun, ult: o && o.ult, ultAt: (o && o.ultAt) || [0.7, 0.35] }; }
+    function set(stageId, moves, stun, o) { SETS[stageId] = { moves: moves, stun: stun, ult: o && o.ult, ultAt: (o && o.ultAt) || [0.7, 0.35] }; if (o && o.cdMul) SETS[stageId].cdMul = o.cdMul; if (o && o.stunEvery) SETS[stageId].stunEvery = o.stunEvery; }
 
     // ============================================================
     // 第一世界

@@ -64,9 +64,22 @@ function view(q, me) {
         boss: { name: q.def.boss.name, icon: q.def.boss.icon, hasPix: !!q.def.boss.pix, pix: q.def.boss.pix }, req: q.def.req, hpMul: q.def.hpMul, dmgMul: q.def.dmgMul, timeLimit: q.def.timeLimit, theme: q.def.theme,
         perCoins: perCoins, items: q.items.map((it) => ({ kind: it.kind, data: { name: it.data.name || it.data.baseName || it.data.mat || it.data.tier || it.data.id, rarity: it.data.rarity, tier: it.data.tier, count: it.data.count } })),
         fee: q.fee, hasPass: !!q.pass, total: q.total, taken: q.taken, clears: q.clears, daily: q.daily, dayLeft: q.daily ? Math.max(0, q.daily - (q.day === dayKey() ? q.dayN : 0)) : null,
-        state: q.state, left: Math.max(0, q.total - q.taken), at: q.createdAt, itemsLeft: left };
+        state: q.state, left: Math.max(0, q.total - q.taken), at: q.createdAt, itemsLeft: left,
+        rankBy: q.def.rankBy || 'time', top: rankRows(q).slice(0, 3) };
 }
 const sameWorld = (q, pid) => q.world === world(pid);
+// ---- クエストごとのランキング（依頼者が決めた指標。依頼者本人は載らない）----
+const rankMeta = (q) => Schema.RANKS[q.def.rankBy] || Schema.RANKS.time;
+function rankRows(q) {
+    const R = rankMeta(q), rows = Object.keys(q.rank || {}).map((id) => Object.assign({ id: id }, q.rank[id]));
+    rows.sort((a, b) => (R.lowBest ? a.v - b.v : b.v - a.v) || a.at - b.at);
+    return rows.map((r, i) => ({ rank: i + 1, id: r.id.slice(0, 2) + '****', name: r.name, v: r.v, _id: r.id }));
+}
+function ranking(m) {
+    const q = db.quests[String(m.id)]; if (!q) return fail('クエストが見つかりません', 'not_found');
+    const R = rankMeta(q), id = isPid(m.playerId) ? base(m.playerId) : null, rows = rankRows(q);
+    return { ok: true, metric: q.def.rankBy || 'time', label: R.label, unit: R.unit, total: rows.length, top: rows.slice(0, 20).map((r) => ({ rank: r.rank, id: r.id, name: r.name, v: r.v, me: r._id === id })), me: id ? (rows.find((r) => r._id === id) || null) : null };
+}
 
 // ---- テストプレイ（依頼者が、作ったクエストを自分でクリアして、公開の資格を得る）----
 function test(m) {
@@ -147,7 +160,7 @@ function accept(m) {
         if (q.fee > 0) mail(q.owner + (q.world === 'S' ? 'S' : ''), [coinsItem(q.fee)], '「' + q.def.name + '」の受注料が届きました（受注者：' + clean(m.name, 20) + '）', 'クエスト');
     }
     const token = crypto.randomBytes(12).toString('hex');
-    db.tokens[token] = { type: trial ? 'trial' : 'real', pid: pid, qid: q.id, at: now };
+    db.tokens[token] = { type: trial ? 'trial' : 'real', pid: pid, qid: q.id, at: now, name: clean(m.name, 20) };
     save();
     return { ok: true, token: token, def: q.def, meta: { id: q.id, name: q.def.name, ownerName: q.ownerName, trial: trial, fee: trial ? 0 : q.fee }, fee: trial ? 0 : q.fee, left: q.total - q.taken };
 }
@@ -170,7 +183,18 @@ function clear(m) {
     delete db.tokens[tk];
     if (t.type === 'test') { db.tested[t.pid] = { hash: t.hash, at: now }; save(); return { ok: true, type: 'test', message: 'テストクリア！　このクエストを公開できます' }; }
     const q = db.quests[t.qid];
-    if (t.type === 'trial' || !q) { save(); return { ok: true, type: 'trial', message: '試しのクリアです（報酬はありません）' }; }
+    let rk = null;
+    if (q && base(t.pid) !== q.owner) {      // ランキング（依頼者が決めた指標）。本番でも試しでも、依頼者以外のクリアは記録される
+        const metric = q.def.rankBy || 'time', v = Schema.cleanRankValue(metric, m.stats && m.stats[metric], ms);
+        if (v != null) {
+            q.rank = q.rank || {}; const R = rankMeta(q), old = q.rank[base(t.pid)], better = !old || (R.lowBest ? v < old.v : v > old.v);
+            if (better) q.rank[base(t.pid)] = { v: v, name: t.name || '名無し', at: now };
+            const rows = rankRows(q), place = rows.findIndex((r) => r._id === base(t.pid)) + 1;
+            rk = { metric: metric, label: R.label, unit: R.unit, value: v, best: better ? v : old.v, improved: better, place: place, total: rows.length };
+        }
+    }
+    const rkText = rk ? '　🏆 ランキング ' + rk.place + '位／' + rk.total + '人（' + rk.value + rk.unit + (rk.improved ? '' : '・自己ベスト ' + rk.best + rk.unit) + '）' : '';
+    if (t.type === 'trial' || !q) { save(); return { ok: true, type: 'trial', message: '試しのクリアです（報酬はありません）' + rkText, rank: rk }; }
     // 本番：報酬を払う
     q.clears++;
     const items = [], note = [];
@@ -179,7 +203,7 @@ function clear(m) {
     if (q.items.length) { const it = q.items.shift(); items.push(it); note.push(it.data.name || it.data.baseName || 'アイテム'); }
     if (items.length) mail(t.pid, items, '「' + q.def.name + '」のクリア報酬です（依頼者：' + q.ownerName + '）', 'クエスト');
     save(); sweep();
-    return { ok: true, type: 'real', message: '報酬（' + (note.join('・') || 'なし') + '）をメッセージ箱に送りました' };
+    return { ok: true, type: 'real', message: '報酬（' + (note.join('・') || 'なし') + '）をメッセージ箱に送りました' + rkText, rank: rk };
 }
 
 // ---- 終了・払い戻し ----
@@ -214,5 +238,5 @@ function sweep() {
 
 function init() { flushOutbox(); sweep(); setInterval(() => { try { flushOutbox(); sweep(); } catch (e) { console.error('[Quest] sweep:', e.message); } }, 60 * 1000).unref(); }
 
-const ACTIONS = { test, create, list, mine, accept, begin, clear, close };
+const ACTIONS = { test, create, list, mine, accept, begin, clear, close, ranking };
 module.exports = { init, sweep, ACTIONS, _db: () => db };
