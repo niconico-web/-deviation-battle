@@ -1,5 +1,6 @@
 const PlayerDataManager = require('../managers/PlayerDataManager');
 const Ban = require('../managers/BanManager');
+const Extra = require('../managers/ExtraDataManager');
 
 // 戦力スコアの重み付け
 // ・勉強時間: 1分あたり 1pt
@@ -44,21 +45,31 @@ function getPowerRanking() {
     return rankingCache;
 }
 
-function computePowerRanking() {
-    const players = PlayerDataManager.getAllPlayers();
+const parse = (t) => { try { return JSON.parse(t) || null; } catch (e) { return null; } };
 
-    return players
-        .filter(p => p && p.id && p.name && !Ban.isBanned(p.id))      // BANされたプレイヤーはランキングに出さない
-        .map(p => {
-            const breakdown = calculatePowerScore(p);
-            return {
-                id: p.id,
-                name: p.name,
-                level: p.level || 1,
-                ...breakdown
-            };
-        })
-        .sort((a, b) => b.powerScore - a.powerScore);
+// 1つのIDにつき、スタンダードキャラとシーズンキャラを集める。
+// 引継ぎデータ(sbSeason)には預けている方のキャラも入っているので、本体の保存が無いときはそれを使う
+function charactersOf(id) {
+    const bundle = Extra.getBundle(id);
+    const s = parse(bundle && bundle.items && bundle.items.sbSeason) || {};
+    const slot = (mode) => parse(s.slots && s.slots[mode] && s.slots[mode].player);
+    const std = PlayerDataManager.getPlayer(id) || slot('standard');
+    // シーズンキャラは、今も存在するときだけ載せる（統合後に残った古い保存は出さない）
+    const hasSeason = s.active === 'season' || !!slot('season');
+    const sea = hasSeason ? (PlayerDataManager.getPlayer(id, 'season') || slot('season')) : null;
+    return [{ p: std, season: false }, { p: sea, season: true }];
+}
+
+function computePowerRanking() {
+    const list = [];
+    PlayerDataManager.getAllIds().forEach(id => {
+        if (Ban.isBanned(id)) return;      // BANされたプレイヤーはランキングに出さない
+        charactersOf(id).forEach(({ p, season }) => {
+            if (!p || !p.name) return;
+            list.push({ id: id, name: p.name, level: p.level || 1, season: season, ...calculatePowerScore(p) });
+        });
+    });
+    return list.sort((a, b) => b.powerScore - a.powerScore);
 }
 
 module.exports = function (io) {

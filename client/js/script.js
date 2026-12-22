@@ -995,7 +995,7 @@ function saveSyncMeta(m) { try { localStorage.setItem(SYNC_META_KEY, JSON.string
 function currentSyncHash() {
     let h = 5381, n = 0;
     const feed = (s) => { s = s || ''; n += s.length; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; h = ((h << 5) + h + 7) | 0; };
-    feed(localStorage.getItem('player')); TRANSFER_KEYS.forEach(k => feed(localStorage.getItem(k)));
+    feed(localStorage.getItem('player')); TRANSFER_KEYS.forEach(k => { const v = localStorage.getItem(k); if (v != null || k.indexOf('sbStatPts') !== 0) feed(v); });      // 記録が無い端末は、指紋を変えない
     return (h >>> 0).toString(36) + ':' + n;
 }
 function syncOnline() { return !!(window.socket && window.socket.connected); }
@@ -1022,7 +1022,7 @@ function applyPulled(r) {              // サーバーのデータをこの端�
     const migrated = typeof migratePlayer === 'function' ? migratePlayer(r.player) : r.player;
     try {
         localStorage.setItem('player', JSON.stringify(migrated));
-        TRANSFER_KEYS.forEach(k => { if (r.items && typeof r.items[k] === 'string') localStorage.setItem(k, r.items[k]); else localStorage.removeItem(k); });   // この端末に残っていた別のキャラのデータが混ざらないよう、無いものは消す
+        TRANSFER_KEYS.forEach(k => { if (r.items && typeof r.items[k] === 'string') localStorage.setItem(k, r.items[k]); else if (k.indexOf('sbStatPts') !== 0) localStorage.removeItem(k); });   // この端末に残っていた別のキャラのデータが混ざらないよう、無いものは消す
     } catch (e) { alert('データの反映に失敗しました（保存容量が足りない可能性があります）。'); return false; }
     saveSyncMeta({ id: migrated.id, rev: r.rev || 0, hash: currentSyncHash(), at: Date.now() });
     localStorage.removeItem('pendingSave');
@@ -1130,7 +1130,7 @@ function startAutoSync() {
 }
 
 // ---------- データ引き継ぎ：プレイヤー以外のデータ ----------
-const TRANSFER_KEYS = ['sbHack', 'sb_action_skills', 'sb_action_loadout', 'sb_unlocked_glyphs', 'sbInnate', 'sbBeginner', 'sbSeason', 'sbPvpEvent', 'sbAch'];
+const TRANSFER_KEYS = ['sbHack', 'sb_action_skills', 'sb_action_loadout', 'sb_unlocked_glyphs', 'sbInnate', 'sbBeginner', 'sbSeason', 'sbPvpEvent', 'sbAch', 'sbStatPts', 'sbStatPtsSeason'];
 let lastBundleAt = 0;
 // ページを開いた直後（初期化で保存データが整えられる前）のデータの指紋。同期の「この端末に変更があるか」の判定に使う
 const bootSyncHash = currentSyncHash();

@@ -19,6 +19,7 @@ function setupRankingEventListeners() {
             container.innerHTML = '<p>ランキングを読み込み中...</p>';
         }
         
+        setupSocketHandler();      // サーバーの起動が遅いと受信の準備が漏れるので、毎回ここで確認する
         if (window.socket && window.socket.connected) {
             console.log('[Ranking] Requesting ranking data...');
             window.socket.emit('ranking:get');
@@ -103,12 +104,13 @@ function renderRanking(ranking) {
     `;
 
     ranking.forEach((entry, index) => {
-        const isCurrentUser = entry.id === playerId;
+        const mySeason = !!(window.SeasonSys && window.SeasonSys.isSeasonChar());
+        const isCurrentUser = entry.id === playerId && !!entry.season === mySeason;
         const rankLabel = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `${index + 1}`;
         tableHtml += `
             <tr class="${isCurrentUser ? 'current-user-rank' : ''}">
                 <td>${rankLabel}</td>
-                <td>${escapeHtml(entry.name)}${isCurrentUser ? ' <span style="color:var(--accent-blue);font-size:0.75em;">(自分)</span>' : ''}</td>
+                <td>${entry.season ? '🌟 ' : ''}${escapeHtml(entry.name)}${isCurrentUser ? ' <span style="color:var(--accent-blue);font-size:0.75em;">(自分)</span>' : ''}</td>
                 <td>Lv.${entry.level}</td>
                 <td>${entry.powerScore.toLocaleString()}</td>
                 <td>${entry.studyMinutes}分 / ${entry.pvpWins}勝 / ${entry.bossRunCount}回</td>

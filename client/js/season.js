@@ -387,6 +387,7 @@
         if (!confirm(msg)) return;
         // バックアップ（統合前の2体）
         d.backup = stdRaw && stdRaw.player ? { player: stdRaw.player, hack: stdRaw.hack, at: now(), seasonId: d.seasonId, merged: true, season: { player: seasonRaw.player, hack: seasonRaw.hack } } : null;
+        try { if (window.SBPoints) SBPoints.onMerge(JSON.parse(merged.player), !!(stdRaw && sd)); } catch (e) { console.warn('[Season] points merge failed', e); }
         putLive(merged);
         d.slots = { standard: null, season: null };
         d.active = 'standard'; d.history.push({ seasonId: d.seasonId, mergedAt: now(), mode: 'add' });

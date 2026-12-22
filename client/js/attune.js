@@ -159,11 +159,17 @@
         });
         return SIG;
     }
+    // 万象（全系統のスキル）は、12系統のうち10系統以上を5%ずつ以上注ぎ込んだ武器だけの特別枠
+    const PRISM_TAGS = 10, PRISM_SHARE = 0.05, PRISM_P = 0.2;
+    const prismOk = (pf) => TAG_ORDER.filter(t => pf.share[t] >= PRISM_SHARE).length >= PRISM_TAGS;
     function weightsOf(w) {      // 全スキルの当たりやすさ（確率の降順）
         const pf = profile(w); if (pf.S <= 0) return [];
-        const tv = norm(pf.share), fv = {}; Object.keys(pf.f).forEach(id => { if (FINE[id]) fv[id] = pf.f[id] / pf.S; }); const fn = norm(fv);
-        const out = sigs().map(sg => { let a = cosv(tv, sg.tag); if (sg.fine) a *= (0.55 + 0.45 * cosv(fn, sg.fine)); return { id: id0(sg), a: a, w: Math.pow(Math.max(0, a), SHARP) }; });
+        // どのスキルも系統は3つまでなので、多く注いだ上位3系統で近さを比べる（少しずつ混ざった分で、結果が偏らないように）
+        const top = {}; pf.ranked.slice(0, 3).forEach(t => { if (pf.share[t] > 0) top[t] = pf.share[t]; });
+        const tv = norm(top), fv = {}; Object.keys(pf.f).forEach(id => { if (FINE[id] && top[FINE[id].tag]) fv[id] = pf.f[id] / pf.S; }); const fn = norm(fv);
+        const out = sigs().filter(sg => sg.id !== 'prism').map(sg => { let a = cosv(tv, sg.tag); if (sg.fine) a *= (0.55 + 0.45 * cosv(fn, sg.fine)); return { id: id0(sg), a: a, w: Math.pow(Math.max(0, a), SHARP) }; });
         const sum = out.reduce((x, o) => x + o.w, 0) || 1; out.forEach(o => { o.p = o.w / sum; });
+        if (prismOk(pf)) { out.forEach(o => { o.p *= 1 - PRISM_P; }); out.push({ id: 'prism', a: 1, w: 0, p: PRISM_P }); }
         return out.sort((x, y) => y.p - x.p);
     }
     function id0(sg) { return sg.id; }
@@ -174,7 +180,9 @@
     }
     function ensureSkill(w) {      // 神話の武器にスキルが無ければ抽選する
         if (!w || !w.custom || w.rarity !== 'mythic' || !global.WSkill) return null;
-        if (w.wsk && WSkill.get(w.wsk.id)) return w.wsk.id;
+        // 以前の抽選式で万象になった武器は、条件を満たさなければ1回だけ無料で引き直す
+        const unfair = w.wsk && w.wsk.id === 'prism' && !prismOk(profile(w));
+        if (w.wsk && WSkill.get(w.wsk.id) && !unfair) return w.wsk.id;
         const id = pickSkill(w); if (!id) return null;
         w.wsk = { id: id, at: Date.now(), n: ((w.wsk && w.wsk.n) | 0) + 1 }; return id;
     }

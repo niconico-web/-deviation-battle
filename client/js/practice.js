@@ -3252,7 +3252,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     function castWeaponSkill() {
         if (!wsAvail() || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || me.gch > 0 || run.phase !== 'run') return;
-        wsInit(); if (!weapon.wsk) { try { ATT.ensureSkill(weapon); HW.save(hack); } catch (e) { /* 抽選できなければ使えない */ } }
+        wsInit(); if (!weapon.wsk || weapon.wsk.id === 'prism') { try { ATT.ensureSkill(weapon); HW.save(hack); } catch (e) { /* 抽選できなければ使えない */ } }
         const sk = ATT.skillFor(weapon); if (!sk) return;
         if (WSkill.cdLeft() > 0) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '武器スキル あと' + Math.ceil(WSkill.cdLeft()) + '秒', c: '#c8b0ff' }); return; }
         const lv = ATT.levelOf(weapon), mul = ATT.LV_MUL[lv] || 1;

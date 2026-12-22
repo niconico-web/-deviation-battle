@@ -105,6 +105,11 @@ function getAllPlayers() {
     return Object.keys(playerData).filter(k => !k.endsWith(SEASON_SUFFIX)).map(k => playerData[k]);
 }
 
+// 保存があるIDの一覧（シーズンキャラしか保存されていないIDも含む）
+function getAllIds() {
+    return Array.from(new Set(Object.keys(playerData).map(k => k.endsWith(SEASON_SUFFIX) ? k.slice(0, -SEASON_SUFFIX.length) : k)));
+}
+
 // 起動時ロード
 loadDataFromFile();
 
@@ -112,5 +117,6 @@ module.exports = {
     flushSync,
     savePlayer,
     getPlayer,
-    getAllPlayers
+    getAllPlayers,
+    getAllIds
 };

@@ -18,13 +18,38 @@
     const cap = () => (typeof LEVEL_CAP === 'number' ? LEVEL_CAP : 100);
     const lvCost = (L) => (typeof xpToNextLevel === 'function' ? xpToNextLevel(L) : Math.max(40, L * 50));
     const pointsForLevel = (L) => Math.max(1, Math.round(lvCost(L) * RATE));
-    const keyOf = (p) => 'sbStatPts:' + (p && p.id ? p.id : 'anon');
-    function load(p) {
-        const k = keyOf(p); if (cache[k]) return cache[k];
-        let r = null; try { r = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { r = null; }
-        return (cache[k] = r);
+    // スタンダードキャラとシーズンキャラは同じIDなので、記録は必ず分ける。
+    // MIRROR は端末の連携（同期）で運ぶための固定キー。中の id が合うときだけ使う
+    const MIRROR = { standard: 'sbStatPts', season: 'sbStatPtsSeason' };
+    function season() { try { return JSON.parse(localStorage.getItem('sbSeason') || 'null') || {}; } catch (e) { return {}; } }
+    const modeOf = () => (season().active === 'season' ? 'season' : 'standard');
+    const idOf = (p) => (p && p.id ? String(p.id) : 'anon');
+    const keyOf = (p, mode) => 'sbStatPts:' + idOf(p) + (mode === 'season' ? '~s' : '');
+    const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+    function load(p, mode) {
+        mode = mode || modeOf();
+        const k = keyOf(p, mode); if (cache[k]) return cache[k];
+        const m = read(MIRROR[mode]);
+        let r = m && m.id === idOf(p) ? m : read(k);
+        if (r && mode === 'season' && r.sid && r.sid !== season().seasonId) r = null;      // 前のシーズンのキャラの記録は使わない
+        return r ? (cache[k] = r) : null;
     }
-    function save(p, r) { cache[keyOf(p)] = r; try { localStorage.setItem(keyOf(p), JSON.stringify(r)); } catch (e) { /* 保存できなくても、今回の画面では使える */ } }
+    function save(p, r, mode) {
+        mode = mode || modeOf();
+        r.id = idOf(p); if (mode === 'season') r.sid = season().seasonId;
+        cache[keyOf(p, mode)] = r;
+        try { const v = JSON.stringify(r); localStorage.setItem(keyOf(p, mode), v); localStorage.setItem(MIRROR[mode], v); } catch (e) { /* 保存できなくても、今回の画面では使える */ }
+    }
+    // 以前は2体が同じ記録を使っていたため、シーズンキャラがポイントをもらえなかった。もらえなかった分をまとめて渡す
+    function firstSeasonRecord(p, lv, plus) {
+        const s = season(), old = load(p, 'standard');
+        let std = null; try { std = JSON.parse(s.slots.standard.player); } catch (e) { std = null; }
+        if (!std) return old ? Object.assign({}, old) : null;      // スタンダードがいない：今までの記録はシーズンキャラのもの
+        const stdLv = typeof calcLevel === 'function' ? calcLevel(std.xp || 0) : (std.level || 1);
+        const seen = old ? (old.hi || old.lv) : 0;                 // seen > stdLv なら、その差の分はもう受け取っている
+        let pt = 0; for (let L = 1; L < lv; L++) if (L < stdLv || L >= seen) pt += pointsForLevel(L);
+        return { lv: lv, plus: plus, pt: pt, spent: 0, ept: EXT_PER_STEP * plus, ext: {}, extInit: 1, extV2: 1 };
+    }
     function levelOf(p) { return typeof calcLevel === 'function' ? calcLevel(p.xp || 0) : (p.level || 1); }
     function plusOf(p) { return typeof calcPlus === 'function' ? calcPlus(p.xp || 0) : 0; }
 
@@ -32,6 +57,8 @@
     function sync(p) {
         if (!p) return 0;
         const lv = levelOf(p), plus = plusOf(p); let r = load(p);
+        if (!r && modeOf() === 'season') { r = firstSeasonRecord(p, lv, plus); if (r) { save(p, r); if (r.pt > 0) { notify(r.pt, r.pt, 0); refreshBtn(p); } } }
+        if (r && modeOf() === 'standard' && r.lv > lv) { r.hi = Math.max(r.hi || 0, r.lv); r.lv = lv; save(p, r); }      // シーズンキャラのレベルが混ざった記録を直す
         if (!r) { save(p, { lv: lv, plus: plus, pt: 0, spent: 0, ept: EXT_PER_STEP * plus, ext: {}, extInit: 1, extV2: 1 }); return 0; }      // 初めて見たキャラ：ステータスポイントは今のレベルを起点にする（遡ってはあげない）。Extendは新しい機能なので、これまでのレベル分もあげる
         if (!r.extV2) { const spent = Object.keys(r.ext || {}).reduce((a, k) => a + (r.ext[k] | 0), 0); r.ept = Math.max(0, EXT_PER_STEP * plus - spent); r.ext = r.ext || {}; r.extInit = 1; r.extV2 = 1; r.plus = plus; save(p, r); }      // 以前の方式（レベルごと）から切り替え：Lv100からの分だけにそろえる
         let gain = 0, eg = 0;
@@ -56,6 +83,15 @@
     const dex = (p) => { const r = p && load(p); return 50 + (r && r.dex ? r.dex : 0); };
     // 技量に振ったポイントの合計（基礎値50は含めない）。「ステータス合計」には、この分だけを足す（他のステータスに振った分と同じ扱い）
     const dexBonus = (p) => { const r = p && load(p); return r && r.dex ? r.dex : 0; };
+
+    // シーズン終了の統合：残りポイントをスタンダードに足し、統合で上がったレベルは二重に配らない
+    function onMerge(p, hadStandard) {
+        const sea = load(p, 'season'); if (!sea) return;
+        let r = hadStandard ? load(p, 'standard') : null;
+        if (r) { ['pt', 'spent', 'ept', 'dex'].forEach(k => { r[k] = (r[k] || 0) + (sea[k] || 0); }); r.ext = r.ext || {}; Object.keys(sea.ext || {}).forEach(k => { r.ext[k] = (r.ext[k] || 0) + sea.ext[k]; }); }
+        else r = Object.assign({}, sea);
+        delete r.sid; delete r.hi; r.lv = levelOf(p); r.plus = plusOf(p); save(p, r, 'standard');
+    }
 
     // ---------- 振り分け ----------
     function persist(p) {
@@ -142,5 +178,5 @@
     hook();
     if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', () => { hook(); try { const p = typeof getPlayerData === 'function' ? getPlayerData() : null; if (p) { sync(p); refreshBtn(p); } } catch (e) { /* 初期表示に失敗しても続行 */ } });
 
-    window.SBPoints = { sync: sync, points: points, epoints: epoints, extUnlocked: extUnlocked, EXT_UNLOCK_LV: EXT_UNLOCK_LV, spendExt: spendExt, record: (p) => load(p), dex: dex, dexBonus: dexBonus, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
+    window.SBPoints = { onMerge: onMerge, sync: sync, points: points, epoints: epoints, extUnlocked: extUnlocked, EXT_UNLOCK_LV: EXT_UNLOCK_LV, spendExt: spendExt, record: (p) => load(p), dex: dex, dexBonus: dexBonus, allocate: allocate, openPanel: openPanel, pointsForLevel: pointsForLevel, refreshBtn: refreshBtn, RATE: RATE, PLUS_POINTS: PLUS_POINTS };
 })();
