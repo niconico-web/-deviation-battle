@@ -580,6 +580,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                     };
                 }
                 break;
+            case 'ws':      // 他のプレイヤーの武器スキル：見た目だけ再現する（ダメージは撃った人の画面で決まる）
+                if (d && d.from !== myId && typeof d.k === 'string' && window.WSkill && (wsRate[d.from] = (wsRate[d.from] || 0) + 1) <= 2) { wsInit(); WSkill.castRemote(d.k.slice(0, 48), Number(d.x) || 0, Number(d.y) || 0, clamp(Number(d.a) || 0, -7, 7)); }
+                break;
             case 'cf':      // 他のプレイヤーの職業スキルの動き（設置物・召喚・剣など）を、見た目だけで再現する。ダメージは撃った人の画面で決まる
                 if (d && d.from !== myId && typeof d.k === 'string' && window.ClassForms && ClassForms.castRemote && (cfRate[d.from] = (cfRate[d.from] || 0) + 1) <= 8) ClassForms.castRemote(d.from, d.k.slice(0, 24), { ang: clamp(Number(d.a) || 0, -7, 7), p: { element: typeof d.e === 'string' ? d.e.slice(0, 12) : undefined } });
                 break;
@@ -640,6 +643,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (e.code === 'Tab') { e.preventDefault(); toggleQuiz(); }
         if (e.code === 'KeyB' && !e.repeat) startGuard();
         if (e.code === 'KeyR' && !e.repeat) castUlt();
+        if (e.code === 'KeyF' && !e.repeat) castWeaponSkill();      // 武器スキル（神話のオリジナル武器を装備しているとき）
         if (e.code === 'KeyE' && !e.repeat) doPulse();
         if (e.code === 'Space' && !e.repeat) doJump();
         if (e.code === 'KeyO' && !e.repeat && window.SBPix) { SBPix.lite = !SBPix.lite; liteManual = true; fit(); announce(SBPix.lite ? '⚡ 軽量モード ON（エフェクトを減らします）' : '✨ 軽量モード OFF', 1400); }
@@ -680,6 +684,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     if (CITY) document.getElementById('btnPulse').classList.add('on');      // 索敵パルスのボタンは、街マップ（ランク戦）だけ
     const btnU = document.getElementById('btnUlt');
     if (btnU) btnU.addEventListener('pointerdown', (e) => { e.preventDefault(); castUlt(); });
+    { const bu0 = document.getElementById('btnUlt'); if (bu0 && !document.getElementById('btnWs')) {      // 武器スキルのボタン（神話のオリジナル武器を装備しているときだけ見える）
+        const st0 = document.createElement('style'); st0.textContent = '#btnWs{right:max(88px,env(safe-area-inset-right));bottom:192px;width:62px;height:62px;background:rgba(170,120,255,.38);visibility:hidden}html.touch #btnWs{width:52px;height:52px;right:max(70px,env(safe-area-inset-right));bottom:calc(max(4px,env(safe-area-inset-bottom)) + 178px)}'; document.head.appendChild(st0);
+        const b0 = document.createElement('button'); b0.type = 'button'; b0.id = 'btnWs'; b0.className = 'touch-btn'; b0.textContent = '✨'; bu0.parentNode.insertBefore(b0, bu0.nextSibling);
+        b0.addEventListener('pointerdown', (e) => { e.preventDefault(); castWeaponSkill(); }); } }
     const btnG = document.getElementById('btnGuard');
     if (btnG) { btnG.addEventListener('pointerdown', (e) => { e.preventDefault(); startGuard(); }); ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btnG.addEventListener(ev, cancelGuard)); }
 
@@ -3202,6 +3210,57 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (window.ClassForms) ClassForms.setBridge(bridge);
         if (window.Summoner) Summoner.setup(bridge);      // サモナー：精霊・憑依・ソウル
     }
+
+
+    // ---------- 武器スキル（神話のオリジナル武器の、細属性ユニークスキル：その武器を装備している間だけ使える）----------
+    //  wskill.js のエンジンに、この画面の手（敵・ダメージ・回復・移動）を渡して、キー F／画面のボタンで発動する。
+    //  どのスキルになるかは、素材の細属性の偏りで決まる抽選（attune.js）。クールタイムは武器スキルだけの別枠。
+    let wsReady = false, wsHealAcc = 0, wsFt = -1, wsFc = [];
+    function wsAvail() { return !!(window.WSkill && window.ATT && ATT.skillFor && weapon && weapon.custom && weapon.rarity === 'mythic' && !PVP && !CITY); }
+    function applyWsSt(e, s, h) {
+        if (!e || e.hp <= 0 || !e.st) return; const base = Math.max(1, (h && h.dmg) || (e.maxHp || 100) * 0.004), dd = 1 + A('debuffDur'), dp = 1 + A('debuffPow');
+        if (s.burn) { e.st.burn = Math.max(e.st.burn || 0, base * s.burn * dp); e.st.burnT = Math.max(e.st.burnT || 0, 3 * dd); }
+        if (s.poison) { e.st.poison = Math.max(e.st.poison || 0, base * s.poison * dp); e.st.poisonT = Math.max(e.st.poisonT || 0, 5 * dd); }
+        if (s.bleed) { e.st.bleed = Math.max(e.st.bleed || 0, base * s.bleed * dp); e.st.bleedT = Math.max(e.st.bleedT || 0, 4 * dd); }
+        if (s.slow) e.st.slowT = Math.max(e.st.slowT || 0, 2.5 * dd);
+        if (s.stun && !e.boss) e.st.stunT = Math.max(e.st.stunT || 0, s.stun);
+        if (s.weaken) e.st.weakenT = Math.max(e.st.weakenT || 0, 3);
+        if (s.blind) e.st.blindT = Math.max(e.st.blindT || 0, 2.5);
+        if (s.curse) e.st.curseT = Math.max(e.st.curseT || 0, 6);
+    }
+    function wsInit() {
+        if (wsReady || !window.WSkill) return; wsReady = true;
+        WSkill.bind({
+            me: () => me, foes: () => { if (wsFt !== WSkill.now()) { wsFt = WSkill.now(); wsFc = enemies.filter(e => e.hp > 0 && e.act !== false); } return wsFc; },      // 1フレームに何度も呼ばれるので、1回だけ作る
+            hit: (e, mult, kb, fin) => { const h = strike(e, mult, kb || 0); hitFeel(e, { fin: !!fin, i: 1, ult: true }, h); return h; },
+            status: (e, s, h) => applyWsSt(e, s, h),
+            shake: (a, t) => addShake(a, t), stop: sec => hitStop(sec),
+            heal: f => { if (!(f > 0) || me.dead) return; wsHealAcc += me.maxHp * Math.min(1, f); if (wsHealAcc >= me.maxHp * 0.02) { healMe(wsHealAcc); wsHealAcc = 0; } },      // 小さな回復は、まとめて回復する
+            guard: sec => { me.invHard = Math.max(me.invHard || 0, sec); me.inv = Math.max(me.inv, sec); },
+            haste: sec => { me.haste = Math.max(me.haste || 0, sec); popups.push({ x: me.x, y: me.y - 46, t: 0.9, text: '速度UP', c: '#9df0ff' }); },
+            power: sec => { me.empowerT = Math.max(me.empowerT || 0, sec); popups.push({ x: me.x, y: me.y - 46, t: 0.9, text: '攻撃UP', c: '#ffb347' }); },
+            move: (x, y) => {
+                const tx = clamp(x, 20, WORLD_W - 20), ty = clamp(y, 20, WORLD_H - 20);
+                if (dist(me.x, me.y, tx, ty) > 90) {      // 遠い移動（瞬間移動）：岩・壁の中には出ない
+                    for (const k of rocks) if (dist(tx, ty, k.x, k.y) < k.r + me.r) return;
+                    if (cityHit(tx, ty, me.r)) return; if (CORR_ON && corrSolid(tx, ty)) return; me.x = tx; me.y = ty;
+                } else moveSolid(me, tx - me.x, ty - me.y, me.r);
+            },
+            push: (e, dx, dy) => { if (!e || e.hp <= 0) return; const f = e.boss ? 0.2 : 1; moveSolid(e, dx * f, dy * f, e.r); },
+            world: () => ({ w: WORLD_W, h: WORLD_H }), view: () => ({ x: cam.x - VW / 2, y: cam.y - VH / 2, w: VW, h: VH })
+        });
+    }
+    function castWeaponSkill() {
+        if (!wsAvail() || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || me.gch > 0 || run.phase !== 'run') return;
+        wsInit(); if (!weapon.wsk) { try { ATT.ensureSkill(weapon); HW.save(hack); } catch (e) { /* 抽選できなければ使えない */ } }
+        const sk = ATT.skillFor(weapon); if (!sk) return;
+        if (WSkill.cdLeft() > 0) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '武器スキル あと' + Math.ceil(WSkill.cdLeft()) + '秒', c: '#c8b0ff' }); return; }
+        const lv = ATT.levelOf(weapon), mul = ATT.LV_MUL[lv] || 1;
+        me.ang = aimAngle(); WSkill.cast(sk, { mul: mul }); WSkill.startCd(sk.cd * (1 - 0.06 * (lv - 1)));
+        netSend('ws', { k: sk.id, x: Math.round(me.x), y: Math.round(me.y), a: +me.ang.toFixed(3) });
+        if (window.SBSound) SBSound.sfx('ult');
+    }
+    const wsRate = {}; setInterval(() => { for (const k in wsRate) delete wsRate[k]; }, 1000);
 
     const cfRate = {};      // 他のプレイヤーの職業スキルの再現を、1秒に8回までにする（送られすぎ対策）
     setInterval(() => { for (const k in cfRate) delete cfRate[k]; }, 1000);
@@ -5752,6 +5811,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (window.ClassForms) ClassForms.draw(ctx);       // 職業の専用の形（世界座標）
         if (window.Summoner) Summoner.draw(ctx);           // サモナー：精霊（世界座標）
         if (window.ClassFx) ClassFx.draw(ctx);             // 職業の固有効果のゲージなど
+        if (window.WSkill) WSkill.draw(ctx);               // 武器スキル（世界座標）
         if (window.InnateRuntime && InnateRuntime.active()) { try { InnateRuntime.draw(ctx); } catch (e) { /* 描画の失敗でゲームは止めない */ } }      // 固有能力の描画（隔離環境が作った表示リスト）
         popups.forEach(p => { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.font = (p.big ? 'bold 18px' : 'bold 14px') + ' sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.fillStyle = p.c; ctx.fillText(p.text, p.x, p.y - (0.7 - Math.min(0.7, p.t)) * 30); ctx.globalAlpha = 1; });
         cineDraw();
@@ -6402,6 +6462,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 if (full) { ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText('R 必殺技！', msx, y0 + 18); ctx.fillStyle = '#ffd84a'; ctx.fillText('R 必殺技！', msx, y0 + 18); }
                 const bu = document.getElementById('btnUlt'); if (bu) { const txt = full ? '⚡必殺' : '⚡' + Math.floor(uf * 100) + '%'; if (bu.textContent !== txt) bu.textContent = txt; bu.style.opacity = full ? '1' : '0.55'; }
             }
+            { const wsOn = wsAvail() && !me.dead, bw = document.getElementById('btnWs');      // 武器スキルのクールタイム（足もとの紫のバー・ボタン）
+                if (bw) { bw.style.visibility = wsOn ? 'visible' : 'hidden'; if (wsOn) { const cl = window.WSkill ? WSkill.cdLeft() : 0, txt = cl > 0 ? Math.ceil(cl) + '' : '✨'; if (bw.textContent !== txt) bw.textContent = txt; bw.style.opacity = cl > 0 ? '0.55' : '1'; } }
+                if (wsOn && window.WSkill) { const cl = WSkill.cdLeft(), cm = Math.max(1, WSkill.cdMax()), f = cl > 0 ? 1 - cl / cm : 1, w = 48, x0 = msx - w / 2, y0 = msy + 36; ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x0 - 2, y0 - 2, w + 4, 8); ctx.fillStyle = f >= 1 ? '#d9c2ff' : '#8a62d6'; ctx.fillRect(x0, y0, w * f, 4);
+                    if (f >= 1 && !PVP) { ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText('F 武器スキル', msx, y0 + 18); ctx.fillStyle = '#d9c2ff'; ctx.fillText('F 武器スキル', msx, y0 + 18); } } }
             if (ultFlashT > 0) { ctx.globalAlpha = Math.min(0.5, ultFlashT * 1.6); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, VW, VH); ctx.globalAlpha = 1; }
             if (me.cast && !me.dead) {
                 const f = 1 - me.cast.t / me.cast.max;
@@ -6649,7 +6713,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if ((skillT -= dt) <= 0) { skillT = 0.1; updateSkillBar(); }
             if (window.InnateRuntime) { startInnatePassives(); InnateRuntime.update(dt); }
             if (CITY) cityVisUpdate(dt);
-            updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
+            updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); if (window.WSkill) WSkill.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }
             else if (PVP && run.ghostMode) { ghostUpdate(dt); }

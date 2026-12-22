@@ -355,7 +355,7 @@
             const have = mats(), ids = Object.keys(have).filter(id => have[id] > 0 && matInfo(id)).sort((a, b) => (matInfo(b).rarity | 0) - (matInfo(a).rarity | 0));
             m.body.innerHTML = '<div class="sbl-col" style="flex:1 1 100%"><div style="display:flex;gap:10px;align-items:center"><span id="wkIcon"></span><div><div style="font-weight:bold;color:' + R.color + '">' + esc(w.name) + '</div><div style="font-size:.82rem;color:#9fb3d9">[' + R.label + '] ' + esc((HW.TYPES[w.type] || {}).label || w.type) + '　攻撃力 ' + HW.pctLabel(w) + '</div></div></div>' +
                 '<div class="sbl-sec">成長（' + R.label + 'の上限まで）</div><div style="background:#10131c;border-radius:8px;overflow:hidden;height:16px;border:1px solid #2b3550"><div style="height:100%;width:' + pc + '%;background:linear-gradient(90deg,#3a6ee8,#7fd13b)"></div></div><div style="font-size:.8rem;color:#9fb3d9">経験値 ' + exp + ' / ' + cap + '（' + pc + '%）　付きやすい効果：' + biasChips(w.bias) + '</div>' +
-                '<div class="sbl-sec">特殊効果</div>' + fxList() +
+                '<div class="sbl-sec">特殊効果</div>' + fxList() + (global.ATT ? global.ATT.panelHtml(w, esc) : '') +
                 (w.anvil ? '<div class="sbl-sec">⚠ 金床の作業の途中です</div><button type="button" class="sbl-btn orange" id="wkResume">🔨 金床に戻る</button>' :
                     '<div style="margin-top:8px"><button type="button" class="sbl-btn" id="wkLook">🎨 見た目を描き直す（無料）</button>' + (w.rarity === 'mythic' ? '<button type="button" class="sbl-btn" id="wkMotion" style="background:#ff4fd8;color:#fff">🌟 神話の動きを作る（通常攻撃・必殺技）</button><button type="button" class="sbl-btn" id="wkAtk" style="background:#ff4fd8;color:#fff">🎯 通常攻撃を配置で作る</button>' : '') + (inf.ok ? '<button type="button" class="sbl-btn orange" id="wkRank"' + (inf.ready ? '' : ' disabled style="opacity:.5"') + '>🔨 ' + RC(inf.next).label + 'へ（金床・' + num(inf.cost) + 'コイン）</button>' : '') + '</div>' +
                     (inf.ok && !inf.ready ? '<div style="font-size:.78rem;color:#9fb3d9">成長が上限になると、お金で次のレア度へ進めます。</div>' : '') +
@@ -367,6 +367,11 @@
             const ak = m.body.querySelector('#wkAtk'); if (ak) ak.addEventListener('click', () => openAtk(hack, w, draw));
             const rk = m.body.querySelector('#wkRank'); if (rk) rk.addEventListener('click', () => { if (!rk.disabled) openRankMode(hack, w, draw); });
             const rs = m.body.querySelector('#wkResume'); if (rs) rs.addEventListener('click', () => openAnvil(hack, w, draw));
+            if (global.ATT && w.rarity === 'mythic' && w.wsk && !w.wsk.saved) { w.wsk.saved = 1; HW.save(hack); }      // 抽選で決まった武器スキルを保存
+            const rr = m.body.querySelector('#wkReroll'); if (rr) rr.addEventListener('click', () => {      // 武器スキルの抽選し直し
+                const cost = ATT.REROLL_COST; if (coins() < cost) { alert('コインが足りません（' + num(cost) + ' コイン必要）'); return; }
+                if (!confirm('武器スキルを、いまの細属性の偏りで抽選し直します（' + num(cost) + ' コイン）。いまのスキルは失われます。よろしいですか？')) return;
+                addCoins(-cost); ATT.reroll(w); HW.save(hack); draw(); });
             m.body.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => {
                 const id = b.dataset.f, n = +b.dataset.n; if (!takeMats(Object.fromEntries([[id, n]]))) { alert('素材が足りません。'); return; }
                 const r = HW.feedMaterial(w, matInfo(id), n); if (!r) { alert('いまは素材を与えられません。'); return; }

@@ -1009,6 +1009,7 @@
         Object.keys(used).forEach(id => { const c = Math.max(0, used[id] | 0); if (!c) return; const m = info(id); matTags(m).forEach(t => { bias[t] = Math.min(40, (bias[t] || 0) + c * ((m && m.rarity) || 1)); }); });
         d.kits = Array.isArray(d.kits) ? d.kits : [];
         const kit = { id: uid(), bias: bias, n: kv.n, value: kv.v, at: Date.now() };
+        if (window.ATT) kit.inf = ATT.fromUsed(used, info);      // 細属性の注ぎ込み（attune.js）
         d.kits.push(kit); return kit;
     }
     // ---- 見た目のドット絵・色の検査（自分で描いた絵は、味方にも送るので、形式と大きさを厳しく確認する）----
@@ -1053,6 +1054,7 @@
         const cap = growCap(w), before = w.exp || 0; if (before >= cap) return { gained: 0, full: true };
         const need = Math.ceil((cap - before) / expOfMaterial(m)), use = Math.min(n, Math.max(1, need)), gain = Math.min(cap - before, use * expOfMaterial(m));
         w.exp = before + gain; w.bias = w.bias || {};
+        if (window.ATT) ATT.add(w, m, use);      // 細属性の注ぎ込み（神話のユニークスキルの抽選に効く）
         matTags(m).forEach(t => { w.bias[t] = Math.min(40, (w.bias[t] || 0) + use * ((m && m.rarity) || 1)); });
         applyGrowth(w);
         return { gained: gain, used: use, full: w.exp >= cap };
@@ -1069,6 +1071,7 @@
         const w = { id: uid(), baseId: 'orig_' + type, type: type, rarity: 'normal', prefix: '', baseName: name, name: name, ilvl: ilvl, effects: [], sockets: rint(rar.sockets[0], rar.sockets[1]), source: 'kit', custom: true, v2: true,
             exp: 0, bias: Object.assign({}, kit.bias), createdAt: Date.now() };
         w.orbs = new Array(w.sockets).fill(null); applyGrowth(w);
+        if (kit.inf) w.inf = JSON.parse(JSON.stringify(kit.inf));      // キットに使った素材の細属性を、そのまま引き継ぐ
         const nFx = rint(rar.fx[0], rar.fx[1]), pool = EFFECTS.slice();
         for (let i = 0; i < nFx && pool.length; i++) w.effects.push(rollEffect(takeFxBiased(pool, w.bias), ilvl, 'normal'));
         if (elems.length) w.elems = elems;
@@ -1126,6 +1129,7 @@
         w.rarity = nk; w.exp = 0;
         if (nk === 'mythic' && !w.motion) w.motion = defaultMotion();      // 神話になったら、自分で作れる動き（通常攻撃・必殺技）の初期値が付く
         const minS = rn.sockets[0]; if ((w.sockets | 0) < minS) { w.sockets = minS; w.orbs = Array.isArray(w.orbs) ? w.orbs.slice() : []; while (w.orbs.length < w.sockets) w.orbs.push(null); }
+        if (nk === 'mythic' && window.ATT && ATT.ensureSkill) { try { ATT.ensureSkill(w); } catch (e) { /* 抽選できなくても続ける */ } }      // 神話になった瞬間に、細属性の偏りでユニークスキルを抽選する
         applyGrowth(w); delete w.anvil; return true;
     }
 
