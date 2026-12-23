@@ -54,6 +54,8 @@
 
     // ---------- 定数 ----------
     const PVP = !!stage.pvp;                                  // オンラインマッチ（アクション対戦）
+    // 高速戦テスト：lesson.html?speed=1 でオン、?speed=0 でオフ（対人戦は対象外）
+    const FAST = !PVP && (() => { try { const q = /[?&]speed=([01])/.exec(location.search); if (q) localStorage.setItem('sb_speedTest', q[1]); return localStorage.getItem('sb_speedTest') === '1'; } catch (e) { return false; } })();
     const DBG = (launch && launch.debug && typeof launch.debug === 'object') ? launch.debug : null;   // デバッグ戦闘（debug.js）：報酬・クリア記録なし。god=無敵 / energy=エネルギー無限 / hp=ボスHP倍率 / cores=核の数
     const RUSH_ON = !!stage.rush;                              // ボスラッシュ（フェーズ制のボス連戦）
     const CORR_ON = !!stage.corridor;                          // 無限回廊（迷路のダンジョン）
@@ -809,6 +811,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     // 予告範囲。o で形を指定できる：{ sh:'cone'|'line'|'donut', a:向き, arc:角度, ri:内半径, w:幅, stun:スタン付き, rep/gap:持続ヒット }
     function telegraph(x, y, r, t, dmg, c, o) {
+        if (FAST && !RAID) t = Math.max(0.35, t * 0.7);      // 高速戦：予告から着弾までを短く
         const tg = { id: nextId++, x: x, y: y, r: r, t: t, max: t, dmg: dmg, c: c || '#ff5a5a' };
         if (o) Object.keys(o).forEach(k => { if (o[k] != null && o[k] !== false) tg[k] = o[k]; });
         telegraphs.push(tg);
@@ -842,7 +845,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             const sp = e.spd * slow;
             let mvx = dx / d, mvy = dy / d, los = true;
             if (CORR_ON && CF.on && !e.boss) { const w = corrWaypoint(e, tgt), wd = Math.hypot(w.x - e.x, w.y - e.y) || 1; mvx = (w.x - e.x) / wd; mvy = (w.y - e.y) / wd; los = corrLOS(e.x, e.y, tgt.x, tgt.y); }
-            if (e.boss) { updateBoss(e, dt, tgt, d, ang, slow); }
+            if (e.boss) { updateBoss(e, FAST ? dt * 1.43 : dt, tgt, d, ang, slow); }
             else if (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank') { if (!meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los)) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; } }      // 近づいたら、接触ではなく「攻撃モーション」で攻撃する
             else if (e.arch === 'ranged') {
                 const want = (d > 320 || !los) ? 1 : (d < 200 ? -0.8 : 0);
@@ -1110,7 +1113,50 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         } else if (!wmOn(me.x, me.y, 16)) { me.fallT = (me.fallT || 0) + dt; if (me.fallT > 0.45) wormFall(); }
         else me.fallT = 0;
     }
+    // ---------- 高速戦テスト：ボスごとの固有高速技（ホストだけが動かす） ----------
+    const PI = Math.PI;
+    const at = (e, s, fn) => e.sq.push([s, fn]);
+    const go = (e, x, y) => { e.x = clamp(x, 80, WORLD_W - 80); e.y = clamp(y, 80, WORLD_H - 80); };
+    const to = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+    const circ = (e, x, y, r, w, m, c, o) => telegraph(x, y, r, w, e.dmg * m, c, o);
+    const lane = (e, x, y, a, len, w, wt, m, c) => telegraph(x, y, len, wt, e.dmg * m, c, { sh: 'line', a: a, w: w });
+    const shoot = (e, x, y, a, v, c, r) => bullet(x, y, a, v, e.dmg * 0.4, r || 9, 4, c, 0);
+    const SPD_SIG = {   // [技名, 技の長さ(秒), 中身]
+        meadow: ['王の大玉転がり', 3, (e, p, h) => { let x = e.x, y = e.y, a = to(e, p); for (let i = 0; i < (h ? 5 : 3); i++) { const sx = x, sy = y, sa = a, nx = clamp(sx + Math.cos(sa) * 520, 80, WORLD_W - 80), ny = clamp(sy + Math.sin(sa) * 520, 80, WORLD_H - 80); at(e, i * 0.55, () => { lane(e, sx, sy, sa, 520, 110, 0.5, 1.1, '#8fbf4a'); at(e, 0.5, () => go(e, nx, ny)); }); x = nx; y = ny; a = to({ x: x, y: y }, p) + (i % 2 ? 0.7 : -0.7); } }],      // 跳ね返りながら転がる
+        whisper_forest: ['魔女の四方転移', 3, (e, p) => { const b = rnd(0, PI); for (let i = 0; i < 4; i++) at(e, i * 0.5, () => { const a = b + i * PI / 2; go(e, p.x + Math.cos(a) * 280, p.y + Math.sin(a) * 280); const d = to(e, p); [-0.35, 0, 0.35].forEach(o => at(e, 0.3, () => shoot(e, e.x, e.y, d + o, 520, '#c58bff'))); }); }],
+        sand_ruins: ['砂中追撃', 3.4, (e, p, h) => { for (let i = 0; i < (h ? 8 : 6); i++) at(e, i * 0.28, () => circ(e, p.x, p.y, 85, 0.6, 0.8, '#d9b25a')); at(e, 2.3, () => { const x = p.x, y = p.y; circ(e, x, y, 220, 0.8, 1.6, '#a87a30'); at(e, 0.8, () => go(e, x, y)); }); }],
+        frost_lab: ['絶対零度の収縮', 3, (e, p) => { const x = p.x, y = p.y; [[520, 360], [360, 200], [200, 70]].forEach((r, i) => at(e, i * 0.6, () => circ(e, x, y, r[0], 0.8, 1, '#8fe0ff', { sh: 'donut', ri: r[1] }))); at(e, 1.9, () => circ(e, x, y, 110, 0.7, 1.4, '#ffffff')); }],      // 外側から閉じる輪
+        wasteland: ['楔形突撃陣', 2.6, (e, p, h) => { const a = to(e, p); for (let i = h ? -3 : -2; i <= (h ? 3 : 2); i++) at(e, Math.abs(i) * 0.22, () => { const x = p.x - Math.cos(a) * 600 - Math.sin(a) * i * 160, y = p.y - Math.sin(a) * 600 + Math.cos(a) * i * 160; lane(e, x, y, a - i * 0.09, 1200, 70, 0.8, 1, '#c0603a'); }); at(e, 1.4, () => go(e, p.x, p.y)); }],
+        toxic_swamp: ['大蛇の蛇行', 3, (e, p) => { const a = to(e, p), x = e.x, y = e.y; for (let i = 1; i <= 14; i++) at(e, i * 0.09, () => { const f = i * 75, s = Math.sin(i * 0.9) * 140; circ(e, x + Math.cos(a) * f - Math.sin(a) * s, y + Math.sin(a) * f + Math.cos(a) * s, 80, 0.7, 0.9, '#6abf3a'); }); at(e, 2.1, () => go(e, x + Math.cos(a) * 900, y + Math.sin(a) * 900)); }],
+        rocky_mountain: ['市松崩落', 2.6, (e, p) => { const x = p.x, y = p.y; [0, 1].forEach(k => at(e, k * 1.1, () => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (((i + j + k) & 1) === 0) circ(e, x + i * 130, y + j * 130, 82, 0.95, 1, '#9a8a70'); })); }],      // 安全地帯が入れ替わる
+        thunder_canyon: ['先読み落雷', 3.2, (e, p, h) => { for (let i = 0; i < (h ? 9 : 6); i++) { let ox, oy; at(e, i * 0.35, () => { ox = p.x; oy = p.y; at(e, 0.12, () => { circ(e, p.x + (p.x - ox) * 4, p.y + (p.y - oy) * 4, 90, 0.45, 1, '#ffe84a'); if (i % 3 === 2) circ(e, p.x, p.y, 70, 0.55, 0.8, '#ffe84a'); }); }); } }],      // 移動先に落ちる
+        magma_core: ['旋回業火', 3.2, (e, p, h) => { const a = to(e, p), d = Math.random() < 0.5 ? 1 : -1; for (let i = 0; i < (h ? 9 : 7); i++) at(e, i * 0.3, () => telegraph(e.x, e.y, 620, 0.5, e.dmg, '#ff6a2a', { sh: 'cone', a: a + d * (i * 0.6 - 0.6), arc: 0.75 })); }],
+        deep_sea: ['渦潮の檻', 3, (e, p, h) => { const x = p.x, y = p.y, gap = rnd(0, PI * 2); for (let w = 0; w < (h ? 4 : 3); w++) at(e, w * 0.55, () => { for (let i = 0; i < 24; i++) { const a = i * PI / 12, g = gap + w * 0.7; if (Math.abs(Math.atan2(Math.sin(a - g), Math.cos(a - g))) > 0.45) shoot(e, x + Math.cos(a) * 460, y + Math.sin(a) * 460, a + PI, 260, '#3ab8e0'); } }); }],      // 内側へ迫る弾と抜け穴
+        haunted_graveyard: ['鮮血の十字裂き', 3, (e, p, h) => { for (let i = 0; i < (h ? 4 : 3); i++) at(e, i * 0.75, () => { const x = p.x, y = p.y, b = i % 2 ? 0 : PI / 4; [b, b + PI / 2].forEach(a => lane(e, x - Math.cos(a) * 350, y - Math.sin(a) * 350, a, 700, 75, 0.6, 1, '#d02a4a')); at(e, 0.6, () => go(e, x + 220, y - 220)); }); }],
+        sky_castle: ['天光の回転十字', 3.4, (e, p, h) => { for (let i = 0; i < (h ? 10 : 8); i++) at(e, i * 0.28, () => { for (let k = 0; k < 4; k++) lane(e, e.x, e.y, i * 0.22 + k * PI / 2, 900, 55, 0.55, 0.8, '#fff0a0'); }); }],
+        fallen_church: ['堕天の羽剣', 3, (e, p, h) => { const n = h ? 14 : 10; for (let i = 0; i < n; i++) at(e, i * 0.1, () => { const a = i * PI * 2 / n, x = p.x + Math.cos(a) * 340, y = p.y + Math.sin(a) * 340, d = to({ x: x, y: y }, p); lane(e, x, y, d, 600, 8, 0.8, 0, '#ffd0ff'); at(e, 0.8, () => shoot(e, x, y, d, 780, '#e0a0ff', 11)); }); }],      // 空中に並んで順に飛ぶ
+        abyssal_rift: ['廻る大鎌', 3.4, (e, p) => { const b = to(p, e); for (let i = 0; i < 12; i++) at(e, i * 0.18, () => { const a = b + i * 0.55; go(e, p.x + Math.cos(a) * 260, p.y + Math.sin(a) * 260); if (i % 2) shoot(e, e.x, e.y, to(e, p), 380, '#8a5aff', 16); }); at(e, 2.3, () => { circ(e, e.x, e.y, 330, 0.7, 1.7, '#4a2a80'); }); }],
+        slime_burrow: ['王冠三段跳び', 3, (e, p) => { [100, 150, 220].forEach((r, i) => at(e, i * 0.85, () => { const x = p.x, y = p.y; circ(e, x, y, r, 0.7, 1.1, '#4ad0a0'); at(e, 0.7, () => { go(e, x, y); for (let k = 0; k < 6 + i * 4; k++) shoot(e, x, y, k * PI * 2 / (6 + i * 4), 240, '#7af0c0'); }); })); }],
+        goblin_camp: ['挟撃の号令', 3, (e, p, h) => { for (let w = 0; w < (h ? 3 : 2); w++) at(e, w * 1, () => { const x = p.x, y = p.y, gap = (Math.random() * 7 | 0) - 3; for (let j = -5; j <= 5; j++) if (Math.abs(j - gap) > 1) { const s = w % 2 ? 1 : -1; shoot(e, x + s * 520, y + j * 60, s > 0 ? PI : 0, 360, '#e0a040'); shoot(e, x - s * 640, y + j * 60 + 30, s > 0 ? 0 : PI, 300, '#e06040'); } }); }],
+        haunted_library: ['禁書の頁閉じ', 2.8, (e, p) => { const x = p.x, y = p.y, s = 240; [[-s, -s, 0], [s, -s, PI / 2], [s, s, PI], [-s, s, -PI / 2]].forEach((l, i) => at(e, i * 0.2, () => lane(e, x + l[0], y + l[1], l[2], s * 2, 60, 1.3 - i * 0.2, 1, '#b0905a'))); at(e, 1.4, () => circ(e, x, y, 170, 0.9, 1.5, '#705030')); }],      // 囲んでから中央を潰す
+        clockwork_factory: ['走査レーザー', 3, (e, p, h) => { const x = p.x, y = p.y, g = (Math.random() * 3 | 0) - 1; for (let i = 0; i < 9; i++) at(e, i * 0.17, () => { const lx = x - 560 + i * 140; lane(e, lx, y - 500, PI / 2, 500 + g * 150 - 70, 90, 0.6, 1, '#ff5050'); lane(e, lx, y + g * 150 + 70, PI / 2, 500, 90, 0.6, 1, '#ff5050'); }); }]      // 隙間の高さへ逃げる
+    };
+    function speedMove(e, dt, p) {
+        const s = SPD_SIG[stage.id]; if (!s) return false;
+        e.sq = e.sq || [];
+        const due = []; e.sq = e.sq.filter(q => (q[0] -= dt) > 0 || (due.push(q[1]), false)); due.forEach(f => f());
+        if (e.sbusy > 0) { e.sbusy -= dt; return true; }
+        e.scd = (e.scd === undefined ? 3 : e.scd) - dt;
+        if (e.scd > 0 || !p) return false;
+        const hot = e.hp < e.maxHp / 2;
+        e.sbusy = s[1]; e.scd = hot ? 2.2 : 3.8;
+        popups.push({ x: e.x, y: e.y - e.r - 20, t: 1.2, text: '【' + s[0] + '】', c: '#ff7ab0' });
+        s[2](e, p, hot);
+        return true;
+    }
+
     function updateBoss(e, dt, tgt, d, ang, slow) {
+        if (FAST && speedMove(e, dt, tgt)) return;
         if (e.arch === 'slime') { updateSlime(e, dt, tgt, d, ang, slow); return; }
         if (e.arch === 'heart') { updateHeart(e, dt, tgt, d, ang, slow); return; }
         if (e.arch === 'necro') { updateNecro(e, dt, tgt, d, ang, slow); return; }
@@ -1125,7 +1171,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         // 歩行
         if (e.state === 0 && !bdef(e).stand) { const sp = e.spd * slow * (e.enraged ? 1.3 : 0.8); if (d > 150) { e.x += Math.cos(ang) * sp * dt; e.y += Math.sin(ang) * sp * dt; } }
         // 技セット(boss-moves.js)があるボスは技の合間を短めにして、技そのものの見せ場を増やす
-        const cdMax = (SET ? (e.enraged ? 0.7 : 1.2) * (SET.cdMul || 1) : (e.enraged ? 1.1 : 1.9)) / (DIFF.dmg > 1.5 ? 1.15 : 1);      // SET.cdMul：大討伐戦ボスは技の合間が短い
+        const cdMax = (SET ? (e.enraged ? 0.7 : 1.2) * (SET.cdMul || 1) : (e.enraged ? 1.1 : 1.9)) / (DIFF.dmg > 1.5 ? 1.15 : 1) * (FAST ? 0.6 : 1);      // SET.cdMul：大討伐戦ボスは技の合間が短い
         if (e.state === 0 && e.t > cdMax) {
             if (SET) { const md = pickMove(e); if (md) { startMove(e, md, ang); return; } }
             const pat = pats[e.patIdx % pats.length]; e.patIdx++; e.t = 0;
@@ -3093,13 +3139,14 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
 
     function doDash() {
-        if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || me.dashCd > 0 || run.phase !== 'run') return;
+        if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || (FAST ? me.dashT > 0 || me.dashStock === 0 : me.dashCd > 0) || run.phase !== 'run') return;
         if (window.ClassPerks && !ClassPerks.dashOk()) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
         if (A('noDash') > 0) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
         let mx = input.mx, my = input.my;
         if (!mx && !my) { mx = Math.cos(me.ang); my = Math.sin(me.ang); }
         const l = Math.hypot(mx, my) || 1;
-        me.dashVX = mx / l * 640; me.dashVY = my / l * 640; me.dashT = 0.18; me.dashCd = P.dashCd; me.inv = Math.max(me.inv, 0.22); me.invHard = 0.22;
+        const dv = FAST ? 1100 : 640; me.dashVX = mx / l * dv; me.dashVY = my / l * dv; me.dashT = FAST ? 0.16 : 0.18; me.dashCd = P.dashCd; me.inv = Math.max(me.inv, 0.22); me.invHard = 0.22;
+        if (FAST) { me.dashStock = (me.dashStock === undefined ? 3 : me.dashStock) - 1; me.dashCd = 0; popups.push({ x: me.x, y: me.y - 30, t: 0.5, text: '◆'.repeat(me.dashStock) || '◇', c: '#64d8ff' }); }
         if (window.ClassPerks) ClassPerks.onDash();                                     // 職業パーク：ガンカタ
         fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.25, life: 0.25, c: '#bfe6ff' });
         agg.procs.filter(p => p.on === 'dash').forEach(p => { me.dashBlast = p.v; });
@@ -3880,6 +3927,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             }
         }
         jumpTick(dt);
+        if (FAST && me.dashStock < 3) {                          // ダッシュの回数を回復
+            me.stockT = (me.stockT || 0) + dt;
+            if (me.stockT >= P.dashCd * 0.6) { me.stockT = 0; me.dashStock++; }
+            me.dashCd = me.dashStock > 0 ? 0 : P.dashCd * 0.6 - me.stockT;
+        }
         me.atkCd -= dt; me.dashCd -= dt; me.inv -= dt; if (me.invHard > 0) me.invHard -= dt; if (me.haste > 0) me.haste -= dt; if (me.qslowT > 0) me.qslowT -= dt; if (me.silT > 0) me.silT -= dt; if (me.flash > 0) me.flash -= dt;
         if (me.dead) {
             // 仲間が近くにいると復活する
@@ -3899,9 +3951,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
         input.mx = mx; input.my = my;
         if (window.ClassPerks) { const pf = ClassPerks.moveFilter(mx, my); mx = pf[0]; my = pf[1]; }      // 職業パーク：移動の制限
-        const sp = P.move * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
+        const sp = P.move * (FAST ? 1.3 : 1) * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
         if (me.dashT > 0) {
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
+            if (FAST) fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.2, life: 0.2, c: '#64d8ff' });
             if (me.dashT <= 0 && me.dashBlast) { const v = me.dashBlast; me.dashBlast = 0; fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 130, t: 0.3, life: 0.3, c: '#cfe8ff' }); enemies.forEach(e => { if (e.hp > 0 && dist(e.x, e.y, me.x, me.y) < 140 + e.r) dealHit(e, weapon.dmg * P.atkMul * v, { kx: (e.x - me.x) * 3, ky: (e.y - me.y) * 3 }); }); }
         } else if (!stunned) { moveSolid(me, mx * sp * dt, my * sp * dt, me.r); }
         pushOutOfRocks(me, me.r);
