@@ -1,5 +1,5 @@
-// 戦略：自分のアイテム・プロテクション・アクセサリー・スキルをカードにして、デッキを組む。
-// 保存データは読むだけで、書き換えない。strategy.html の C（カード定義）と DECK を使う。
+// クイズ：自分のアイテム・プロテクション・アクセサリー・スキルをカードにして、デッキを組む。
+// 保存データは読むだけで、書き換えない。quiz-game.html の C（カード定義）と DECK を使う。
 (function () {
     'use strict';
     const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || {}; } catch (e) { return {}; } };
@@ -19,7 +19,7 @@
     top(hw.weapons, wOn).forEach((w) => {
         const v = 3 + rank(w), uq = !!(w.mythicId || (w.orbs || []).some((o) => o && o.uniqueAbility));
         const name = esc((w.prefix ? w.prefix + '＋' : '') + w.baseName + (w.plus > 0 ? '+' + w.plus : ''));
-        add('w_' + w.id, [name, uq ? 3 : 2, 'wpn', 0, 0, `アイテム チャレンジ+${v}` + (uq ? '／固有:チャレンジの射程+2' : ''), { v, uq }], 1, wOn(w));
+        add('w_' + w.id, [name, uq ? 3 : 2, 'wpn', 0, 0, `アイテム クイズ+${v}` + (uq ? '／固有:クイズの射程+2' : ''), { v, uq }], 1, wOn(w));
     });
     const aOn = (a) => Object.values(hw.armorEq || {}).includes(a.id);
     top(hw.armors, aOn).forEach((a) => {
@@ -52,7 +52,7 @@
         });
         return d;
     }
-    let deck = read('sbTacticsDeck');
+    let deck = read('sbQuizDeck');
     const total = () => Object.values(deck).reduce((a, b) => a + b, 0);
     const count = (type) => Object.keys(deck).reduce((n, k) => n + (C[k][2] === type ? deck[k] : 0), 0);
     const valid = () => total() === 20 && count('atk') >= 3 && count('def') >= 3;
@@ -61,7 +61,7 @@
 
     function render() {
         const box = document.getElementById('deck');
-        box.innerHTML = `<p>${total()}/20枚（チャレンジ${count('atk')}・ブロック${count('def')}。それぞれ3枚以上）</p>`;
+        box.innerHTML = `<p>${total()}/20枚（クイズ${count('atk')}・ブロック${count('def')}。それぞれ3枚以上）</p>`;
         own.concat(Object.keys(max).filter((k) => !own.includes(k))).forEach((k) => {
             const n = deck[k] || 0, row = document.createElement('div');
             row.className = 'deckrow';
@@ -74,7 +74,7 @@
         });
         const go = document.createElement('button');
         go.type = 'button'; go.textContent = 'このデッキで対戦する'; go.disabled = !valid();
-        go.onclick = () => { try { localStorage.setItem('sbTacticsDeck', JSON.stringify(deck)); } catch (e) { /* 保存できなくても遊べる */ } document.getElementById('dk').open = false; start(); };
+        go.onclick = () => { try { localStorage.setItem('sbQuizDeck', JSON.stringify(deck)); } catch (e) { /* 保存できなくても遊べる */ } document.getElementById('dk').open = false; start(); };
         box.append(go);
     }
     window.myDeck = () => Object.entries(deck).flatMap(([k, n]) => Array(n).fill(k));

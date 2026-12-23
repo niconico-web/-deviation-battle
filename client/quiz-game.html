@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
-<title>SchoolBattle クイズ戦略体験版</title>
+<title>SchoolBattle クイズ体験版</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
 :root{--bg:#eef1f7;--fg:#1c2440;--card:#fff;--line:#c3cadd;--me:#1f6feb;--cpu:#d2395a;--hi:#ffd45c;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
@@ -20,10 +20,10 @@ textarea{width:100%;box-sizing:border-box}fieldset{border:0;padding:0;margin:10p
 a{color:inherit}#wrap{position:relative}.unit{position:absolute;width:6.66%;aspect-ratio:1;transition:left .18s linear,top .18s linear;pointer-events:none;image-rendering:pixelated;background:center/100% no-repeat}.unit svg{width:100%;height:100%}.unit.walk{animation:hop .18s infinite}@keyframes hop{50%{transform:translateY(-30%) scaleX(.9)}}
 .deckrow{display:flex;gap:8px;align-items:center;margin:4px 0}.deckrow span{flex:1}
 </style></head><body><main>
-<a href="index.html">← SchoolBattleに戻る</a><h1>SchoolBattle クイズ戦略体験版</h1>
+<a href="index.html">← SchoolBattleに戻る</a><h1>SchoolBattle クイズ体験版</h1>
 <label>問題の学年 <select id="grade"></select></label>
 <details id="dk"><summary>🃏 デッキ編成（★は自分の持ち物）</summary><div id="deck"></div></details>
-<details><summary>ルール</summary><p>問題に答えてエネルギーをためる（正解+3、不正解+1、上限10）。黄色のマスから移動先を選ぶと2人が同時に動き、その後カードを選んで同時に使う。処理はブロック→装備→チャレンジ→アクセサリー。相手のHPを0にすれば勝ち。15ターンで決着しなければ残りHPで判定。同じマスを選ぶと2人とも動けない。距離は縦横のマス数の合計。</p></details>
+<details><summary>ルール</summary><p>問題に答えてエネルギーをためる（正解+3、不正解+1、上限10）。黄色のマスから移動先を選ぶと2人が同時に動き、その後カードを選んで同時に使う。処理はブロック→装備→クイズ→アクセサリー。相手のHPを0にすれば勝ち。15ターンで決着しなければ残りHPで判定。同じマスを選ぶと2人とも動けない。距離は縦横のマス数の合計。</p></details>
 <div id="st"></div><div id="wrap"><div id="map"></div><div class="unit" id="u0"></div><div class="unit" id="u1"></div></div><div id="act" aria-live="polite"></div><div id="log"></div>
 <button id="toS">アンケートに答える</button>
 <section id="sv" hidden><h2>アンケート</h2><p>回答は運営が確認します。個人情報は書かないでください。</p><div id="qs"></div><button id="send">回答を送る</button><p id="msg"></p><textarea id="copy" rows="6" hidden></textarea></section>
@@ -33,7 +33,7 @@ a{color:inherit}#wrap{position:relative}.unit{position:absolute;width:6.66%;aspe
 <script src="js/accessories.js"></script>
 <script>
 const $=i=>document.getElementById(i),R=n=>Math.random()*n|0;
-const C={slash:['スラッシュ',2,'atk',1,8,'チャレンジ 射程1'],bow:['アロー',3,'atk',5,0,'チャレンジ 射程5'],guard:['ブロック',1,'def',0,12,'このターン12軽減'],fire:['ファイヤーボール',3,'skl',6,16,'スキル 射程6'],wave:['ウェーブ',4,'skl',3,22,'スキル 周囲3マス'],sword:['アイアンソード',2,'wpn',0,0,'アイテム チャレンジ+5',{v:5}],spear:['サンダースピア',3,'wpn',0,0,'アイテム チャレンジ+3／固有:チャレンジの射程+2',{v:3,uq:1}],mail:['レザーアーマー',2,'arm',0,0,'プロテクション 防御+4',{v:4,slot:'arm_body'}],cloak:['ウィンドクローク',2,'arm',0,0,'プロテクション 防御+1 移動+1',{v:1,move:1,slot:'arm_legs'}],ring:['ヒーリングリング',2,'acc',0,0,'アクセサリー ターン終了時HP+3',{v:3}]};
+const C={slash:['スラッシュ',2,'atk',1,8,'クイズ 射程1'],bow:['アロー',3,'atk',5,0,'クイズ 射程5'],guard:['ブロック',1,'def',0,12,'このターン12軽減'],fire:['ファイヤーボール',3,'skl',6,16,'スキル 射程6'],wave:['ウェーブ',4,'skl',3,22,'スキル 周囲3マス'],sword:['アイアンソード',2,'wpn',0,0,'アイテム クイズ+5',{v:5}],spear:['サンダースピア',3,'wpn',0,0,'アイテム クイズ+3／固有:クイズの射程+2',{v:3,uq:1}],mail:['レザーアーマー',2,'arm',0,0,'プロテクション 防御+4',{v:4,slot:'arm_body'}],cloak:['ウィンドクローク',2,'arm',0,0,'プロテクション 防御+1 移動+1',{v:1,move:1,slot:'arm_legs'}],ring:['ヒーリングリング',2,'acc',0,0,'アクセサリー ターン終了時HP+3',{v:3}]};
 const DECK='slash slash slash guard guard guard fire fire fire wave wave bow bow bow sword spear mail cloak ring ring'.split(' ');
 const mix=a=>{for(let i=a.length;i;){const j=R(i--);[a[i],a[j]]=[a[j],a[i]]}return a};
 const X=c=>(C[c]&&C[c][6])||{};
@@ -44,7 +44,7 @@ const gear=p=>Object.values(p.eq).map(X),uq=p=>!!X(p.eq.wpn).uq;
 const atk=p=>10+(X(p.eq.wpn).v||0),dfn=p=>Object.values(p.eq).reduce((n,c)=>n+(C[c][2]=='arm'?X(c).v:0),0),spd=p=>gear(p).some(x=>x.move)?4:3;
 const dist=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
 const range=(p,c)=>C[c][3]+(C[c][2]=='atk'&&uq(p)?2:0);
-function start(){me=P(3,'あなた',window.myDeck?myDeck():DECK);cpu=P(11,'CPU');for(let i=0;i<5;i++){draw(me);draw(cpu)}turn=0;L=[];next()}
+function start(){me=P(3,'あなた',window.myDeck?myDeck():DECK);cpu=P(11,'相手');for(let i=0;i<5;i++){draw(me);draw(cpu)}turn=0;L=[];next()}
 function next(){turn++;draw(me);draw(cpu);me.block=cpu.block=0;sel=[];phase='quiz';
 Q=makeQ();render()}
 function answer(x){const ok=x===Q.v;me.en=Math.min(10,me.en+(ok?3:1));cpu.en=Math.min(10,cpu.en+(Math.random()<.7?3:1));L=[ok?'正解！ +3':`不正解（答えは${Q.v}） +1`];phase='move';render()}
@@ -95,7 +95,7 @@ a.append(row,hand);
 if(phase=='card')a.append(btn(`決定（消費${cost}）`,resolve));
 if(phase=='end')a.append(btn('もう一度遊ぶ',start));
 $('log').innerHTML=L.map(t=>`<small>${t}</small>`).join('')}
-const SV=[['exp','SchoolBattleを遊んだことは？',['ある','ない']],['which','また遊びたいのは？',['今のアクション','戦略','両方','どちらでもない']],['fun','楽しさは？（5が最高）',['1','2','3','4','5']],['again','体験版をもう一回遊びたい？',['はい','いいえ']],['quiz','クイズはどうだった？',['邪魔だった','ちょうどいい','もっと重要でいい']],['hard','分かりにくかったところ'],['good','一番よかったところ']];
+const SV=[['exp','SchoolBattleを遊んだことは？',['ある','ない']],['which','また遊びたいのは？',['今のアクション','クイズ','両方','どちらでもない']],['fun','楽しさは？（5が最高）',['1','2','3','4','5']],['again','体験版をもう一回遊びたい？',['はい','いいえ']],['quiz','クイズはどうだった？',['邪魔だった','ちょうどいい','もっと重要でいい']],['hard','分かりにくかったところ'],['good','一番よかったところ']];
 const ans={};
 SV.forEach(([k,q,o])=>{const f=document.createElement('fieldset');f.append(q);const r=document.createElement('div');r.className='row';
 if(o)o.forEach(v=>{const b=btn(v,()=>{ans[k]=v;[...r.children].forEach(x=>x.className=x==b?'on':'')});r.append(b)});
@@ -107,9 +107,9 @@ const ask=(ev,data)=>new Promise(r=>socket.timeout(6000).emit(ev,data,(err,res)=
 let player={};try{player=JSON.parse(localStorage.getItem('player'))||{}}catch(e){}
 let myId=player.id;try{myId=myId||localStorage.getItem('sbDeviceId');if(!myId){myId='d'+Math.random().toString(36).slice(2,12);localStorage.setItem('sbDeviceId',myId)}}catch(e){myId=myId||'d'+Math.random().toString(36).slice(2,12)}
 $('send').onclick=async()=>{if(SV.some(([k,,o])=>o&&!ans[k])){$('msg').textContent='選択式の質問にすべて答えてください。';return}
-$('send').disabled=true;$('msg').textContent='送信中…';const r=await ask('strategy:survey',{id:myId,answers:ans});
+$('send').disabled=true;$('msg').textContent='送信中…';const r=await ask('quiz:survey',{id:myId,answers:ans});
 $('msg').textContent=r&&r.ok?'送信しました。ありがとう！':'送れませんでした。少し待ってもう一度押してください。';$('send').disabled=false};
-async function admin(){const key=prompt('管理者の合言葉');if(!key)return;const a=await ask('admin:login',{key}),r=a&&a.ok&&await ask('strategy:results',{});
+async function admin(){const key=prompt('管理者の合言葉');if(!key)return;const a=await ask('admin:login',{key}),r=a&&a.ok&&await ask('quiz:results',{});
 if(!r||!r.ok){alert('確認できませんでした');return}$('res').hidden=false;const l=$('list');l.textContent=`${r.rows.length}件／もう一回遊びたい ${r.rows.filter(x=>x.again=='はい').length}件`;
 r.rows.forEach(x=>{const p=document.createElement('p');p.textContent=SV.map(([k,q])=>`${q} ${x[k]||'-'}`).join(' ｜ ');l.append(p)})}
 if(location.hash=='#admin')admin();
@@ -118,7 +118,7 @@ const makeQ=()=>{if(pool.length){const q=pool.pop(),o=new Set([q.answer]),others
 const a=R(8)+2,b=R(8)+2,c=R(20)+1,v=String(a*b+c);return{t:`${a} × ${b} + ${c} = ?`,v,o:mix([v,String(+v+a),String(+v-b),String(+v+10)])}};
 const sel_=$('grade');[['elementary','小',6],['junior_high','中',3],['high_school','高',3]].forEach(([l,n,m])=>{for(let g=1;g<=m;g++)sel_.add(new Option(n+g,l+'/'+g))});
 sel_.value=`${player.schoolLevel||'junior_high'}/${player.grade||1}`;if(!sel_.value)sel_.value='junior_high/1';
-const loadQ=async()=>{const[level,grade]=sel_.value.split('/');const r=await ask('strategy:questions',{level,grade});pool=r&&r.ok?r.list:[]};
+const loadQ=async()=>{const[level,grade]=sel_.value.split('/');const r=await ask('quiz:questions',{level,grade});pool=r&&r.ok?r.list:[]};
 sel_.onchange=()=>loadQ();
 const PAL={k:'#1b1b2f',s:'#f2c29b',b:'#2f7cf6',r:'#d2395a',w:'#e8edf5',g:'#9aa6bd',y:'#ffd23f',o:'#ff7a1a',n:'#8a5a2b',a:'#5da14a',d:'#4f9140'};
 const px=(name,art)=>{const rows=art.split(' '),c=document.createElement('canvas');c.width=c.height=rows.length;const x=c.getContext('2d');rows.forEach((r,j)=>[...r].forEach((ch,i)=>{if(PAL[ch]){x.fillStyle=PAL[ch];x.fillRect(i,j,1,1)}}));document.documentElement.style.setProperty('--s-'+name,`url(${c.toDataURL()})`)};
@@ -136,4 +136,4 @@ if(typeof getAvatarSVG=='function'&&player.avatar)$('u0').innerHTML=getAvatarSVG
 addEventListener('resize',()=>{place(0,me);place(1,cpu)});
 loadQ().then(start);
 </script>
-<script src="js/strategy-deck.js"></script></body></html>
+<script src="js/quiz-deck.js"></script></body></html>

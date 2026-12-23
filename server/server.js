@@ -163,7 +163,7 @@ require("./socket/board")(io);
 require("./socket/pvp")(io);
 require("./socket/rank")(io);      // ランク戦（索敵から始まる対人戦）
 require("./socket/ghost")(io);
-require("./socket/tactics")(io);    // 戦略体験版とアンケート
+require("./socket/tactics")(io);    // クイズ体験版とアンケート
 require("./managers/SupabaseSync").start();      // 以降、ファイルが変わるたびに Supabase へ保存する（�?�機�?�を読み込んだあとに呼ぶ?�?
 
 // Supabase への保存の状態（ファイルごとの成功・失敗・大きさ）。ADMIN_KEY（8文字以上）を、ヘッダー x-admin-key で渡した人だけが見られる
