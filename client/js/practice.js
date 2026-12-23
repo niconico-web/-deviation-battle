@@ -54,6 +54,8 @@
 
     // ---------- 定数 ----------
     const PVP = !!stage.pvp;                                  // オンラインマッチ（アクション対戦）
+    // 高速戦テスト：lesson.html?speed=1 でオン、?speed=0 でオフ（対人戦は対象外）
+    const FAST = !PVP && (() => { try { const q = /[?&]speed=([01])/.exec(location.search); if (q) localStorage.setItem('sb_speedTest', q[1]); return localStorage.getItem('sb_speedTest') === '1'; } catch (e) { return false; } })();
     const DBG = (launch && launch.debug && typeof launch.debug === 'object') ? launch.debug : null;   // デバッグ戦闘（debug.js）：報酬・クリア記録なし。god=無敵 / energy=エネルギー無限 / hp=ボスHP倍率 / cores=核の数
     const RUSH_ON = !!stage.rush;                              // ボスラッシュ（フェーズ制のボス連戦）
     const CORR_ON = !!stage.corridor;                          // 無限回廊（迷路のダンジョン）
@@ -842,7 +844,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             const sp = e.spd * slow;
             let mvx = dx / d, mvy = dy / d, los = true;
             if (CORR_ON && CF.on && !e.boss) { const w = corrWaypoint(e, tgt), wd = Math.hypot(w.x - e.x, w.y - e.y) || 1; mvx = (w.x - e.x) / wd; mvy = (w.y - e.y) / wd; los = corrLOS(e.x, e.y, tgt.x, tgt.y); }
-            if (e.boss) { updateBoss(e, dt, tgt, d, ang, slow); }
+            if (e.boss) { updateBoss(e, FAST ? dt * 1.35 : dt, tgt, d, ang, slow); }
             else if (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank') { if (!meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los)) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; } }      // 近づいたら、接触ではなく「攻撃モーション」で攻撃する
             else if (e.arch === 'ranged') {
                 const want = (d > 320 || !los) ? 1 : (d < 200 ? -0.8 : 0);
@@ -3093,13 +3095,14 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
 
     function doDash() {
-        if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || me.dashCd > 0 || run.phase !== 'run') return;
+        if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || (FAST ? me.dashT > 0 || me.dashStock === 0 : me.dashCd > 0) || run.phase !== 'run') return;
         if (window.ClassPerks && !ClassPerks.dashOk()) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
         if (A('noDash') > 0) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
         let mx = input.mx, my = input.my;
         if (!mx && !my) { mx = Math.cos(me.ang); my = Math.sin(me.ang); }
         const l = Math.hypot(mx, my) || 1;
-        me.dashVX = mx / l * 640; me.dashVY = my / l * 640; me.dashT = 0.18; me.dashCd = P.dashCd; me.inv = Math.max(me.inv, 0.22); me.invHard = 0.22;
+        const dv = FAST ? 1100 : 640; me.dashVX = mx / l * dv; me.dashVY = my / l * dv; me.dashT = FAST ? 0.16 : 0.18; me.dashCd = P.dashCd; me.inv = Math.max(me.inv, 0.22); me.invHard = 0.22;
+        if (FAST) { me.dashStock = (me.dashStock === undefined ? 3 : me.dashStock) - 1; me.dashCd = 0; popups.push({ x: me.x, y: me.y - 30, t: 0.5, text: '◆'.repeat(me.dashStock) || '◇', c: '#64d8ff' }); }
         if (window.ClassPerks) ClassPerks.onDash();                                     // 職業パーク：ガンカタ
         fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.25, life: 0.25, c: '#bfe6ff' });
         agg.procs.filter(p => p.on === 'dash').forEach(p => { me.dashBlast = p.v; });
@@ -3880,6 +3883,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             }
         }
         jumpTick(dt);
+        if (FAST && me.dashStock < 3) {                          // ダッシュの回数を回復
+            me.stockT = (me.stockT || 0) + dt;
+            if (me.stockT >= P.dashCd * 0.6) { me.stockT = 0; me.dashStock++; }
+            me.dashCd = me.dashStock > 0 ? 0 : P.dashCd * 0.6 - me.stockT;
+        }
         me.atkCd -= dt; me.dashCd -= dt; me.inv -= dt; if (me.invHard > 0) me.invHard -= dt; if (me.haste > 0) me.haste -= dt; if (me.qslowT > 0) me.qslowT -= dt; if (me.silT > 0) me.silT -= dt; if (me.flash > 0) me.flash -= dt;
         if (me.dead) {
             // 仲間が近くにいると復活する
@@ -3899,9 +3907,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
         input.mx = mx; input.my = my;
         if (window.ClassPerks) { const pf = ClassPerks.moveFilter(mx, my); mx = pf[0]; my = pf[1]; }      // 職業パーク：移動の制限
-        const sp = P.move * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
+        const sp = P.move * (FAST ? 1.3 : 1) * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
         if (me.dashT > 0) {
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
+            if (FAST) fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.2, life: 0.2, c: '#64d8ff' });
             if (me.dashT <= 0 && me.dashBlast) { const v = me.dashBlast; me.dashBlast = 0; fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 130, t: 0.3, life: 0.3, c: '#cfe8ff' }); enemies.forEach(e => { if (e.hp > 0 && dist(e.x, e.y, me.x, me.y) < 140 + e.r) dealHit(e, weapon.dmg * P.atkMul * v, { kx: (e.x - me.x) * 3, ky: (e.y - me.y) * 3 }); }); }
         } else if (!stunned) { moveSolid(me, mx * sp * dt, my * sp * dt, me.r); }
         pushOutOfRocks(me, me.r);
