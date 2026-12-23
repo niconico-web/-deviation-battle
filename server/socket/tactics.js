@@ -1,10 +1,10 @@
 'use strict';
-// クイズ体験版（client/quiz-game.html）：問題の配信とアンケートの保存・集計
+// 学習体験版（client/study.html）：問題の配信とアンケートの保存・集計
 const fs = require('fs');
 const path = require('path');
 const Questions = require('../managers/QuestionManager');
 
-const FILE = path.join(__dirname, '../data/quiz_survey.json');
+const FILE = path.join(__dirname, '../data/study_survey.json');
 const KEYS = ['exp', 'which', 'fun', 'again', 'quiz', 'hard', 'good'];
 let rows = {};
 try { rows = JSON.parse(fs.readFileSync(FILE, 'utf8')).rows || {}; } catch (e) { /* 初回は無い */ }
@@ -21,14 +21,14 @@ module.exports = function (io) {
         const on = (event, fn) => socket.on(event, (payload, cb) => {
             if (typeof cb !== 'function') return;
             try { cb(fn(payload && typeof payload === 'object' ? payload : {})); }
-            catch (e) { console.error('[quiz] ' + event, e); cb({ ok: false }); }
+            catch (e) { console.error('[study] ' + event, e); cb({ ok: false }); }
         });
-        on('quiz:questions', (m) => {
+        on('study:questions', (m) => {
             const list = ['math', 'jp', 'eng'].flatMap((s) => Questions.getQuestions(String(m.level), String(m.grade), s));
             const picked = list.map((q) => [Math.random(), q]).sort((a, b) => a[0] - b[0]).slice(0, 60);
             return { ok: true, list: picked.map(([, q]) => ({ question: q.question, answer: String(q.answer) })) };
         });
-        on('quiz:survey', (m) => {
+        on('study:survey', (m) => {
             const id = String(m.id || '').slice(0, 64);
             if (!id || Date.now() - last < 3000) return { ok: false };
             const key = 'p:' + id;
@@ -40,6 +40,6 @@ module.exports = function (io) {
             write();
             return { ok: true };
         });
-        on('quiz:results', () => socket.data && socket.data.isAdmin ? { ok: true, rows: Object.values(rows) } : { ok: false });
+        on('study:results', () => socket.data && socket.data.isAdmin ? { ok: true, rows: Object.values(rows) } : { ok: false });
     });
 };
