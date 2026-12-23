@@ -26,7 +26,7 @@ const MAX_LV_GAP = 20;      // 一緒に行けるレベル差の上限（20を�
 const LV_GAP_FREE = 50;      // このレベル以上の人どうしは、レベル差の制限なし
 function cleanLv(v) { const n = parseInt(v, 10); return n >= 1 && n <= 100000 ? n : 0; }
 const MAX_MEMBERS = 4;
-const MAX_BY_STAGE = { pvp_rank_1v1: 2, pvp_rank_3v3: 6, pvp_3v3: 6, raid_increase: 20, raid_worm: 20, raid_necro: 20, raid_duality: 20, raid_machine: 20, raid_velzark: 20 };            // 3v3 は6人まで、大討伐戦は20人まで（ほかは4人）
+const MAX_BY_STAGE = { pvp_rank_1v1: 2, pvp_rank_3v3: 6, pvp_3v3: 6, raid_increase: 20, raid_worm: 20, raid_necro: 20, raid_duality: 20, raid_machine: 20, raid_velzark: 20, raid_kraken: 20, raid_gunman: 20, raid_knight: 20, raid_keeper: 20 };            // 3v3 は6人まで、大討伐戦は20人まで（ほかは4人）
 const maxOf = (r) => MAX_BY_STAGE[r.stageId] || MAX_MEMBERS;
 const HOST_ONLY = { hit: 1, hits: 1, bhit: 1, creq: 1, refl: 1 };      // ホストだけが処理するメッセージ（ほかの仲間に配っても無駄で、その人の画面が重くなる）
 const MAX_RELAY_BYTES = 64000;      // ボスラッシュの終盤は弾が多く、30000だと中継が捨てられて仲間の画面が止まって見えた

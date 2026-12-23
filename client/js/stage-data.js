@@ -652,6 +652,26 @@
             { name: '悪魔 ザーク', icon: '😈', color: '#ff4a5a', patterns: ['slam'], set: 'vz_zark', stand: false, hp: 0.45, dx: 280, vz: 'z' }
         ],
         drops: [], bossDrops: [] });
+    add({ id: 'raid_kraken', world: 0, raid: true, maxPlayers: 20, bossOnly: true, raidMul: 8.0, name: '大討伐戦 第七幕　深淵の大海魔クラーケン', icon: '🐙', ilvl: 50, bg: '#121a2c', bg2: '#06080f',
+        desc: '触手と墨、大渦で引きずり込む。大海嘯は泡の中へ逃げろ。',
+        enemies: [E('眷属', '🐙', 'chaser', '#b05ad0')],
+        boss: { name: '深淵の大海魔クラーケン', icon: '🐙', color: '#b05ad0', patterns: ['volley'], stand: true, gate: false, gimmick: 'kraken' },
+        drops: [], bossDrops: [] });
+    add({ id: 'raid_gunman', world: 0, raid: true, maxPlayers: 20, bossOnly: true, raidMul: 8.0, name: '大討伐戦 第八幕　跳弾の魔銃士', icon: '🤠', ilvl: 50, bg: '#121a2c', bg2: '#06080f',
+        desc: '弾は壁で跳ね返る。早撃ちの照準線を避け、リロードを狙え。',
+        enemies: [E('眷属', '🤠', 'chaser', '#ffb04a')],
+        boss: { name: '跳弾の魔銃士', icon: '🤠', color: '#ffb04a', patterns: ['volley'], stand: true, gate: false, gimmick: 'gunman' },
+        drops: [], bossDrops: [] });
+    add({ id: 'raid_knight', world: 0, raid: true, maxPlayers: 20, bossOnly: true, raidMul: 9.0, name: '大討伐戦 第九幕　常闇の黒騎士', icon: '🗡️', ilvl: 50, bg: '#121a2c', bg2: '#06080f',
+        desc: '戦場は暗闇。灯火に近づいて点け、その光の中へ騎士を誘い込め。',
+        enemies: [E('眷属', '🗡️', 'chaser', '#8a5aff')],
+        boss: { name: '常闇の黒騎士', icon: '🗡️', color: '#8a5aff', patterns: ['volley'], stand: true, gate: false, gimmick: 'knight' },
+        drops: [], bossDrops: [] });
+    add({ id: 'raid_keeper', world: 0, raid: true, maxPlayers: 20, bossOnly: true, raidMul: 12.0, name: '大討伐戦 終幕　終焉の門番ゲートキーパー', icon: '🚪', ilvl: 50, bg: '#121a2c', bg2: '#06080f',
+        desc: '第一幕〜第九幕の力を持つ9つのモードを順に突破すると、最終モードが解放される。超極大ビーム、降り注ぐ巨剣、門から現れる銃。',
+        enemies: [E('眷属', '🚪', 'chaser', '#ffd86a')],
+        boss: { name: '終焉の門番ゲートキーパー', icon: '🚪', color: '#ffd86a', patterns: ['volley'], stand: true, gate: false, gimmick: 'keeper' },
+        drops: [], bossDrops: [] });
     add({ id: 'raid_duality', world: 0, raid: true, maxPlayers: 20, bossOnly: true, name: '大討伐戦 第四幕　双界の覇竜', icon: '🐉', ilvl: 46, bg: '#2a1426', bg2: '#101a34',
         desc: '最大20人で挑む大討伐戦。戦場は「赤い炎のエリア」と「青い氷のエリア」に割れている。色の通りに動け。',
         enemies: [E('双界の眷属', '🔥', 'chaser', '#ff7a5a')],

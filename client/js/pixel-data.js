@@ -369,6 +369,10 @@
             '.....BB.....', '.....wB.....', '....sBBs....', '....sBBs....', '....sBBs....', '...sSBBSs...', '...sSBBSs...', '...sSBBSs...',
             '...sSBBSs...', '...sSBBSs...', '...sSwBSs...', '....SBBS....', '....SBBS....', '....cBBc....', '.kssSBBSssk.', 'ksSSsBBsSSsk',
             '.kkSSSSSSkk.', '....hHHh....', '....hHHh....', '....hHHh....', '....hHHh....', '...GggggG...', '...gGrrGg...', '....gGGg....'] },
+        legend_abyss: { grip: 20, rows: ['..w..w..w..', '..b..b..b..', '..b..b..b..', '..bb.b.bb..', '...bbbbb...', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '.....a.....', '....hHh....', '....hHh....', '....hHh....', '....hHh....', '....hHh....'] },
+        legend_ricochet: { grip: 17, rows: ['....kkk.....', '....kSk.....', '....kSk.....', '....kSk.....', '....kSk.....', '....kSk.....', '....kSkkk...', '...kGGGGk...', '...kGwGGk...', '...kkSSk....', '....khHk....', '....hHHh....', '....hHHh....', '....hHHh....', '....hHHh....', '....kkkk....', '............', '............', '............', '............'] },
+        legend_darkness: { grip: 20, rows: ['.....k.....', '....kak....', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '...kaBak...', '.kkkkBkkkk.', '....hHh....', '....hHh....', '....hHh....', '....hHh....', '....hHh....', '....hHh....'] },
+        legend_gatekeeper: { grip: 20, rows: ['.....w.....', '....wGw....', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '...wGaGw...', '..wwGaGww..', 'GGGGGwGGGGG', '....hHh....', '....hHh....', '....hHh....', '....hHh....', '....hHh....', '....hHh....'] },
         legend_fusion: { grip: 20, rows: [
             '.......wr.......', '......awrr......', '......abrk......', '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....',
             '.....abwrrk.....', '.....abwrrk.....', '.....abwrrk.....', '.....bbwrkk.....', '.....bbwrkk.....', 'ww...abwrrk...rr', 'awwwkgGggGkkrrkr', '.awwwgGwwGgrrkr.',
@@ -402,3 +406,18 @@
 
     window.SBPIX_DATA = { BODY_TOP: BODY_TOP, LEGS: LEGS, WEAPONS: WEAPONS, ENEMIES: ENEMIES, AV: AV, BOSSES: BOSSES, BOSS_KIND_RULES: BOSS_KIND_RULES, MYTHIC_WEAPONS: MYTHIC_WEAPONS };
 })();
+
+// 大討伐戦 第七幕〜終幕の立ち絵
+(function (g) {
+    const ART = {
+        kraken: { p: { a: '#7a3a9a', b: '#b05ad0', c: '#e0a0f0', e: '#ffe27a', k: '#1a0a26' }, r: ['.....kkk','...kkbbb','..kbbccb','..kbccbb','.kbbbbbb','.kbeekbb','.kbeekbb','.kabbbbb','..kaabbk','.kbkabab','kbk.kbkb','kbk.kbkb','kbkkbkkb','.kbbk.kb','..kk..kb','.......k'] },
+        gunman: { p: { a: '#5a3218', b: '#9a5a28', c: '#ffb04a', s: '#e8b890', e: '#ff3a3a', m: '#aab4c4', k: '#140a06' }, r: ['.....kkk','....kbbb','....kbbb','...kcccc','kkkaaaaa','...kssss','...kseks','...kccss','..kaccca','.kaakcca','mmkakaca','mm.kakac','...kcccc','...kaak.','...kaak.','..kkkk..'] },
+        knight: { p: { a: '#1c1430', b: '#3a2a5c', c: '#8a5aff', e: '#ff4aff', m: '#c8c0e0', k: '#06040c' }, r: ['..c..kkk','..kc.kbb','...kkbbb','....kbcb','....kaee','....kbaa','..kkkbbc','.kbbbkbc','.kcbkabb','ak.akabc','aak.kbbb','aak.kccc','aak.kbak','.ak.kbak','..kkbbk.','...kkk..'] },
+        keeper: { p: { a: '#4a3a20', b: '#b08a30', c: '#ffd86a', w: '#fff6d0', e: '#6ad4ff', d: '#2a1c3c', k: '#100a04' }, r: ['......kw','.....kcc','c...kccc','kc.kbbbb','.kckbdee','..kkbddd','.kcckbbb','kccbkcce','kbbkbcew','kbk.kccc','kbk.kbbb','.k.kbbcb','...kbbab','..kbbaab','..kbaaab','.kkkkkkk'] }
+    };
+    g.RAID2_ART = { draw: function (c, key, x, y, px) {
+        const a = ART[key]; if (!a) return false;
+        a.r.forEach((row, j) => { const full = row + row.split('').reverse().join(''); for (let i = 0; i < full.length; i++) { const col = a.p[full[i]]; if (col) { c.fillStyle = col; c.fillRect(Math.round(x + (i - 8) * px), Math.round(y + (j - 8) * px), Math.ceil(px), Math.ceil(px)); } } });
+        return true;
+    } };
+})(typeof window !== 'undefined' ? window : globalThis);

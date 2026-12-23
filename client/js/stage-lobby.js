@@ -436,7 +436,19 @@
               '・😈 <b>ザーク</b>：ボスの中でも初めての<b>超インファイト</b>。猛スピードで近づいて、殴る・叩きつける・突進・跳ぶ<br>' +
               '・⚠ <b>どちらかが倒れると、2体が合体</b>して「魔装合体ヴェルスザーク」になる。<b>合体後はHPが満タン</b>から！<br>' +
               '・⚡ 合体後は<b style="color:#ffe27a">瞬間移動</b>で、一瞬で近くに詰めてくる。<b>遠くにいる</b>とヴェルスの技か瞬間移動、<b>近くにいる</b>とザークの技。どの技も大幅に強化されている<br>' +
-              '・ボスの強さは不壊の悪魔の約7倍。人数が多いほどHPも増えます' }
+              '・ボスの強さは不壊の悪魔の約7倍。人数が多いほどHPも増えます' },
+        { id: 'raid_kraken', act: '第七幕', name: '深淵の大海魔クラーケン', color: '#b05ad0',
+          mythic: 'legend_abyss', weapon: 'Legend of Abyss', title: '深淵を制するもの',
+          body: '触手と墨、大渦で引きずり込む。大海嘯は泡の中へ逃げろ。' },
+        { id: 'raid_gunman', act: '第八幕', name: '跳弾の魔銃士', color: '#ffb04a',
+          mythic: 'legend_ricochet', weapon: 'Legend of Ricochet', title: '弾丸を見切るもの',
+          body: '弾は壁で跳ね返る。早撃ちの照準線を避け、リロードを狙え。' },
+        { id: 'raid_knight', act: '第九幕', name: '常闇の黒騎士', color: '#8a5aff',
+          mythic: 'legend_darkness', weapon: 'Legend of Darkness', title: '闇を照らすもの',
+          body: '戦場は暗闇。灯火に近づいて点け、その光の中へ騎士を誘い込め。' },
+        { id: 'raid_keeper', act: '終幕', name: '終焉の門番ゲートキーパー', color: '#ffd86a',
+          mythic: 'legend_gatekeeper', weapon: 'Legend of Gatekeeper', title: '終焉の門を越えしもの',
+          body: '第一幕〜第九幕の力を持つ9つのモードを順に突破すると、最終モードが解放される。超極大ビーム、降り注ぐ巨剣、門から現れる銃。' }
     ];
     let RAID_ID = RAIDS[0].id;
     function launchRaid(mode, roomId) {
@@ -461,12 +473,14 @@
                 '<div style="margin-bottom:6px">' + visible().map(r => '<button type="button" class="sbl-btn ' + (r.id === cur.id ? '' : 'gray') + '" data-act="' + r.id + '" style="margin:0 4px 4px 0">' + r.act + '　' + esc(r.name.split(' ')[0]) + '</button>').join('') + '</div>' +
                 '<div class="sbl-card" style="border-color:' + cur.color + '"><div style="font-size:1.1rem;font-weight:bold">' + cur.act + '　' + esc(cur.name) + '</div>' +
                 '<div style="font-size:.85rem;line-height:1.6;margin-top:4px;color:#e4d4ff">' + cur.body + '</div>' +
+            (cur.id in { raid_kraken: 1, raid_gunman: 1, raid_knight: 1, raid_keeper: 1 } ? '<canvas id="rdArt" width="160" height="160" style="display:block;margin:6px auto"></canvas>' : '') +
                 '<div style="margin-top:6px;font-size:.85rem;color:#ffd36a">' + (cur.weapon ? '報酬：専用の神話装備「' + cur.weapon + '」' + (owned() ? '（入手済み）' : '') + '／称号「' + cur.title + '」' : '報酬：通常の大討伐戦の報酬（専用装備・称号は準備中）') + '</div></div>' +
                 '<div style="margin-top:8px"><button class="sbl-btn orange" id="rdQuick">ランダム参加</button><button class="sbl-btn" id="rdCreate">部屋を作る</button>' +
                 '<button class="sbl-btn gray" id="rdCode">部屋コードで参加</button><button class="sbl-btn gray" id="rdSolo">1人で挑む</button></div>' +
                 '<div class="sbl-sec">募集中の部屋</div>' +
                 (rooms.length ? rooms.map(r => '<div class="sbl-card" style="display:flex;justify-content:space-between;align-items:center"><span>' + esc(r.members.map(x => x.name).join('、')) + '　(' + r.members.length + '/' + r.max + ')　[' + esc(r.id) + ']</span><button class="sbl-btn" data-room="' + esc(r.id) + '">参加</button></div>').join('') : '<div style="opacity:.7;font-size:.85rem">いま募集中の部屋はありません。「部屋を作る」か「1人で挑む」から始めよう</div>') +
                 '</div>';
+            const art = m.body.querySelector('#rdArt'); if (art && window.RAID2_ART) RAID2_ART.draw(art.getContext('2d'), cur.id.slice(5), 80, 80, 10);
             m.body.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => { cur = RAIDS.find(r => r.id === b.dataset.act) || cur; RAID_ID = cur.id; rooms = []; draw(); refresh(); }));
             m.body.querySelector('#rdQuick').addEventListener('click', () => launchRaid('quick'));
             m.body.querySelector('#rdCreate').addEventListener('click', () => launchRaid('create'));
