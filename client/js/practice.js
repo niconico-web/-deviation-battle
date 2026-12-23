@@ -4459,7 +4459,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ---------- ゲートキーパー：第一幕〜第九幕のモード → 最終モード ----------
     const GK_NAMES = ['増殖', '世界喰らい', '死霊', '双界', '機神', '魔装', '深淵', '跳弾', '常闇', '終焉（最終）'];
     const gkRing = b => ring2(b, 24, 240, '#ffd86a', Math.random());
-    const gkModes = () => [[keeperExtra[1], gkRing], [keeperExtra[2], gkRing], [keeperExtra[3], gkRing], [keeperExtra[0], gkRing], [keeperExtra[4], gkRing], [keeperExtra[5], gkRing], moves2.kraken, moves2.gunman, moves2.knight];
+    const gkModes = () => [[keeperExtra[1], gkCombo], [keeperExtra[2], gkCombo], [keeperExtra[3], gkCombo], [keeperExtra[0], gkCombo], [keeperExtra[4], gkCombo], [keeperExtra[5], gkCombo], moves2.kraken, moves2.gunman, moves2.knight];
     const gkFinal = [
         b => {      // 超極大ビーム：床の96%を焼く。残るのは上か下の細い帯だけ
             const top = Math.random() < 0.5;
@@ -4479,7 +4479,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function gkNext(b) {      // HPが尽きたら次のモードへ。最終モードで尽きたら撃破
         if (GMK !== 'keeper' || b.arch !== 'raid2' || !(b.mode < 9)) return false;
         b.mode++; G.mode = b.mode; b.mvN = 0; b.mvT = 3; b.gunT = 0; G.gates = null; G.wp = 0;
-        b.maxHp = b.hp = Math.round(b.baseHp * (b.mode === 9 ? 0.5 : 0.15)); eBullets = []; telegraphs = [];
+        b.maxHp = b.hp = Math.round(b.baseHp * (b.mode === 9 ? 0.5 : 0.15)); eBullets = []; telegraphs = []; b.q = []; G.an = [];
         netAnnounce('🚪 ' + (b.mode === 9 ? '最終モード解放！' : '第' + (b.mode + 1) + 'のモード：' + GK_NAMES[b.mode]), 3000);
         return true;
     }
@@ -4507,8 +4507,67 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             requestAnimationFrame(frame);
         })(t0);
     }
+    // ---------- 多段モーション：予備動作 → 打撃。たくさんのドットを動かす ----------
+    function anim(k, x, y, a, dur, len) { (G.an || (G.an = [])).push([k, Math.round(x), Math.round(y), +a.toFixed(2), dur, dur, len || 0]); }
+    const later = (b, sec, fn) => (b.q || (b.q = [])).push([sec, fn]);
+    const aim = (b, p) => Math.atan2(p.y - b.y, p.x - b.x);
+    const pick = ps => ps[Math.random() * ps.length | 0];
+    function tentacle(b, a, wind, len) {      // 振りかぶって叩きつける
+        anim('tent', b.x, b.y, a, wind + 0.4, len);
+        telegraph(b.x, b.y, len, wind, b.dmg * 1.3, '#b05ad0', { sh: 'line', a: a, w: 100, stun: 0.3 });
+    }
+    function slash(b, a, wind, r, mul) {      // 巨大剣の一閃
+        anim('slash', b.x, b.y, a, wind + 0.3, r);
+        telegraph(b.x, b.y, r, wind, b.dmg * mul, '#8a5aff', { sh: 'cone', a: a, arc: 2.4 });
+    }
+    function dash(b, p, wait) {      // 予告 → 一瞬で突っ込む → 斬る
+        later(b, wait, () => {
+            const a = aim(b, p), len = dist(b.x, b.y, p.x, p.y) + 220;
+            telegraph(b.x, b.y, len, 0.55, b.dmg * 1.4, '#c06aff', { sh: 'line', a: a, w: 130 });
+            later(b, 0.55, () => { anim('dash', b.x, b.y, a, 0.45, len); b.x = clamp(b.x + Math.cos(a) * len, 100, WORLD_W - 100); b.y = clamp(b.y + Math.sin(a) * len, 100, WORLD_H - 100); slash(b, a + Math.PI, 0.35, 320, 1.2); });
+        });
+    }
+    const combos = {
+        kraken: [
+            (b, ps) => { const a0 = aim(b, pick(ps)); for (let i = 0; i < 9; i++) later(b, i * 0.16, () => tentacle(b, a0 - 1.8 + i * 0.45, 0.8, 900)); },      // 触手なぎ払い
+            (b, ps) => { for (let w = 0; w < 3; w++) later(b, w * 0.7, () => { for (let i = 0; i < 8; i++) tentacle(b, i * Math.PI / 4 + w * 0.26, 0.85, 800); }); }      // 八腕乱打
+        ],
+        gunman: [
+            (b, ps) => { const a0 = aim(b, pick(ps)); anim('guns', b.x, b.y, a0, 2.6); for (let i = 0; i < 32; i++) later(b, 0.5 + i * 0.06, () => { const a = a0 + Math.sin(i * 0.3) * 1.1; [-1, 1].forEach(s => { bullet(b.x + s * 90, b.y, a + s * 0.08, 620, b.dmg * 0.4, 8, 4, '#ffd05a', 0); eBullets[eBullets.length - 1].bn = 1; }); }); },      // 二丁拳銃の掃射
+            (b, ps) => { anim('guns', b.x, b.y, 0, 2.4); for (let w = 0; w < 5; w++) later(b, 0.4 + w * 0.35, () => ring2(b, 26, 300 + w * 30, w % 2 ? '#ff8a3a' : '#ffe27a', w * 0.12, 2)); }      // 回転乱射
+        ],
+        knight: [
+            (b, ps) => { const p = pick(ps); dash(b, p, 0); dash(b, p, 1.1); dash(b, p, 2.2); },      // 三連突進斬り
+            (b, ps) => { for (let i = 0; i < 4; i++) later(b, i * 0.55, () => slash(b, aim(b, pick(ps)) + (i % 2 ? 0.5 : -0.5), 0.6, 460, 1.3)); later(b, 2.5, () => { anim('slash', b.x, b.y, 0, 1.5, 520); telegraph(b.x, b.y, 520, 1.2, b.dmg * 2, '#4a2a80', { stun: 0.8 }); }); }      // 四連斬り → 大回転斬り
+        ]
+    };
+    Object.keys(combos).forEach(k => moves2[k].unshift.apply(moves2[k], combos[k]));
+    const gkCombo = (b, ps) => { const c = [].concat(combos.kraken, combos.gunman, combos.knight); c[(b.comboN = (b.comboN || 0) + 1) % c.length](b, ps); };
+    function animStep(dt) { if (G.an) G.an = G.an.filter(m => (m[4] -= dt) > 0); }
+    function animDraw() {
+        const dot = (x, y, s, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), Math.ceil(s), Math.ceil(s)); };
+        (G.an || []).forEach(m => {
+            const k = m[0], x = m[1], y = m[2], a = m[3], u = 1 - m[4] / m[5], len = m[6], wind = (m[5] - 0.35) / m[5];
+            const s = Math.max(0, Math.min(1, (u - wind * 0.8) / Math.max(0.05, 1 - wind * 0.8)));      // 0=ためている / 1=振り切った
+            if (k === 'tent') {      // 持ち上がって、うねりながら叩きつける
+                for (let i = 1; i <= 34; i++) {
+                    const f = i / 34, r = len * f * (0.35 + 0.65 * s), bend = (1 - s) * (Math.sin(f * 3 + u * 9) * 0.45), lift = (1 - s) * Math.sin(f * Math.PI) * 220;
+                    const px = x + Math.cos(a + bend) * r, py = y + Math.sin(a + bend) * r - lift;
+                    dot(px, py, 44 * (1 - f) + 14, i % 2 ? '#7a3a9a' : '#b05ad0'); if (i % 3 === 0) dot(px, py, 10, '#f0c0ff');
+                }
+            } else if (k === 'slash') {      // 振りかぶった大剣が、弧を描いて通り抜ける
+                const g = -1.5 + 3 * s * s;
+                for (let t = 0; t < 4; t++) { const ga = a + g - t * 0.22 * s; for (let i = 3; i <= 24; i++) { const r = len * i / 24; dot(x + Math.cos(ga) * r, y + Math.sin(ga) * r, t ? 14 : 24 - i * 0.4, t ? 'rgba(150,90,255,' + (0.45 - t * 0.12) + ')' : (i < 6 ? '#3a2a5c' : '#f0e8ff')); } }
+            } else if (k === 'dash') {      // 残像
+                for (let i = 0; i < 6; i++) { ctx.globalAlpha = (1 - u) * (i + 1) / 7; if (window.RAID2_ART) RAID2_ART.draw(ctx, 'knight', x + Math.cos(a) * len * i / 6, y + Math.sin(a) * len * i / 6, 11); } ctx.globalAlpha = 1;
+            } else if (k === 'guns') {      // 宙に浮かぶ銃が回りながら火を噴く
+                for (let n = 0; n < 6; n++) { const g = n * Math.PI / 3 + u * 12, gx = x + Math.cos(g) * 160, gy = y + Math.sin(g) * 120; for (let i = 0; i < 6; i++) dot(gx + Math.cos(g) * i * 11, gy + Math.sin(g) * i * 11, 14, i < 2 ? '#9a5a28' : '#c8d0e0'); if ((u * 40 + n | 0) % 2) dot(gx + Math.cos(g) * 76, gy + Math.sin(g) * 76, 26, '#ffd05a'); }
+            }
+        });
+    }
+
     function r2Init(b) {
-        b.arch = b.def.arch = 'raid2'; b.r = 92; b.mvT = 3; b.mvN = 0; b.reload = 0;
+        b.arch = b.def.arch = 'raid2'; b.r = 92; b.dmg = Math.round(b.dmg * 1.5); b.q = []; G.an = []; b.mvT = 3; b.mvN = 0; b.reload = 0;
         const x = WORLD_W / 2, y = WORLD_H / 2;
         G.lamps = [[x - 520, y - 300, 0], [x + 520, y - 300, 0], [x - 520, y + 300, 0], [x + 520, y + 300, 0]]; G.wp = 0; G.dk = 0;
         if (GMK === 'keeper') { b.mode = 0; G.mode = 0; b.gunT = 0; b.baseHp = b.maxHp; b.maxHp = b.hp = Math.round(b.baseHp * 0.15); }
@@ -4517,6 +4576,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const b = gmBoss(); if (!b || b.arch !== 'raid2') return;
         const ps = alive2(), hot = b.hp < b.maxHp / 2;
         if (G.wp > 0) G.wp = Math.max(0, G.wp - dt);
+        animStep(dt);
+        if (b.q.length) { const due = []; b.q = b.q.filter(q => (q[0] -= dt) > 0 || (due.push(q[1]), false)); due.forEach(f => f()); }      // 連続攻撃の続き
         // 闇：灯火に近づくと点く。ボスが灯りの外にいると、ダメージが通りにくい
         G.dk = GMK === 'knight' || (GMK === 'keeper' && b.mode === 8) ? 1 : 0;
         if (GMK === 'keeper') gkHost(b, dt);
@@ -4524,19 +4585,21 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (b.reload > 0) b.reload -= dt;
         b.takeMul = b.reload > 0 ? 1.7 : G.dk && !G.lamps.some(l => l[2] > 0 && dist(b.x, b.y, l[0], l[1]) < 330) ? 0.3 : 1;
         if (b.reload > 0 || !ps.length || (b.mvT -= dt) > 0) return;
-        b.mvT = hot ? 2.2 : 3.2;
+        b.mvT = hot ? 2.4 : 3.3;
         const n = b.mvN++;
         if (GMK !== 'keeper') { moves2[GMK][n % moves2[GMK].length](b, ps); return; }
         if (b.mode < 9) { const l = gkModes()[b.mode]; l[n % l.length](b, ps); return; }
         gkFinal[n % 3](b, ps);
-        if (n % 3 === 1) keeperExtra[n % keeperExtra.length](b, ps);      // 巨剣の間は、他のボスの技も重ねる
+        if (n % 3 === 1) gkCombo(b, ps);      // 巨剣の間は、他のボスの技も重ねる
     }
     function r2Local(dt) {
+        if (!isHost) animStep(dt);
         if (!(G.wp > 0) || me.dead) return;
         const dx = WORLD_W / 2 - me.x, dy = WORLD_H / 2 - me.y, d = Math.hypot(dx, dy) || 1;
         me.x += dx / d * 120 * dt; me.y += dy / d * 120 * dt;
     }
     function r2Draw() {
+        animDraw();
         ctx.save();
         if (G.wp > 0) { ctx.strokeStyle = '#4ab0ff88'; ctx.lineWidth = 8; for (let r = 80; r < 500; r += 90) { ctx.beginPath(); ctx.arc(WORLD_W / 2, WORLD_H / 2, r, r + run.time * 3, r + run.time * 3 + 4.5); ctx.stroke(); } }
         if (G.dk && G.lamps) {
