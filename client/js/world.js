@@ -34,7 +34,8 @@
     // 町のNPC定義
     const TOWN_NPCS = [
         { id: "village_head", name: "村長", icon: "👴", x: 300, y: 300 },
-        { id: "healer", name: "治療師", icon: "👩‍⚕️", x: 500, y: 400 }
+        { id: "healer", name: "治療師", icon: "👩‍⚕️", x: 500, y: 400 },
+        { id: "dimension", name: "次元の渡し守 クロノ", icon: "🌌", x: 700, y: 300 }
     ];
 
     // ワールド・地域定義：design doc「■11 世界・地域」の
@@ -536,7 +537,33 @@
         initializeMonsters();
     }
 
+    // 大討伐戦 終幕（ゲートキーパー）を倒した人だけ、超次元モードを切り替えられる
+    function talkDimension() {
+        const D = window.SeasonSys && window.SeasonSys.dimension;
+        if (!D) return;
+        const inside = D.active();
+        let cleared = inside || D.has() || localStorage.getItem('sb_dimTest') === '1';
+        try { cleared = cleared || (window.HW.load().cleared.raid_keeper || 0) > 0; } catch (e) { /* 記録が読めなければ未撃破あつかい */ }
+        const old = document.getElementById('dimensionDlg'); if (old) old.remove();
+        const ov = document.createElement('div'); ov.id = 'dimensionDlg';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:10px';
+        const btn = (a, t, bg) => '<button type="button" data-a="' + a + '" style="background:' + bg + ';color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:bold;margin:0 8px 8px 0">' + t + '</button>';
+        ov.innerHTML = '<div style="background:#1b1440;color:#eef;border:2px solid #b48cff;border-radius:12px;max-width:420px;width:100%;padding:18px;line-height:1.7"><b>🌌 次元の渡し守 クロノ</b>' +
+            (inside ? '<p>ここは超次元。元の世界の姿に戻りたくなったら言うがいい。</p>' + btn('leave', '通常モード（今までのキャラ）に戻る', '#2f8f5b')
+                : cleared ? '<p>終焉の門番を越えたか。超次元では、新たな身体で戦うことになる。</p>' + btn('start', D.has() ? '超次元キャラに切り替える' : '超次元モードを解放（新キャラ作成）', '#7a4dff')
+                : '<p>大討伐戦の終幕、ゲートキーパーを倒してから来るがいい。</p>') +
+            btn('close', '閉じる', '#555c7a') + '</div>';
+        document.body.appendChild(ov);
+        ov.addEventListener('click', ev => {
+            const a = ev.target.dataset && ev.target.dataset.a;
+            if (a === 'start') { ov.remove(); D.start(); }
+            else if (a === 'leave') { ov.remove(); D.leave(); }
+            else if (a === 'close' || ev.target === ov) ov.remove();
+        });
+    }
+
     function talkToNPC(npc) {
+        if (npc.id === "dimension") { talkDimension(); return; }
         // 村長：フィールドのクエスト（ダンジョンの主 → 封印された地域ボス）。従来のメインミッションは、画面内のボタンから
         if (npc.id === "village_head" && currentRegionId === "overworld" && window.SBField) {
             SBField.talkVillageHead(typeof showNPCDialogue === "function" ? () => showNPCDialogue(npc.id) : null);

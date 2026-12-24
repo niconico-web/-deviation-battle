@@ -56,7 +56,7 @@
         if (!d.slots) d.slots = { standard: null, season: null };
         if (!d.history) d.history = [];
         if (!d.seen) d.seen = {};
-        if (d.active !== 'season') d.active = 'standard';
+        if (d.active !== 'season' && d.active !== 'dimension') d.active = 'standard';
         return d;
     }
     function save(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { console.warn('[Season] save failed', e); } }
@@ -90,9 +90,9 @@
         return { player: JSON.stringify(p), hack: h ? JSON.stringify(h) : raw.hack };
     }
     function ensureAccountId(d) {
-        const ids = { standard: hasSlot(d, 'standard') ? idOfRaw(rawOf(d, 'standard')) : null, season: hasSlot(d, 'season') ? idOfRaw(rawOf(d, 'season')) : null };
+        const ids = { standard: hasSlot(d, 'standard') ? idOfRaw(rawOf(d, 'standard')) : null, season: hasSlot(d, 'season') ? idOfRaw(rawOf(d, 'season')) : null, dimension: hasSlot(d, 'dimension') ? idOfRaw(rawOf(d, 'dimension')) : null };
         let a = (d.accountId && ID_OK.test(d.accountId)) ? d.accountId : null;
-        if (a && ids.standard !== a && ids.season !== a) a = null;        // 持ち主のいなくなったIDは使わない
+        if (a && ids.standard !== a && ids.season !== a && ids.dimension !== a) a = null;        // 持ち主のいなくなったIDは使わない
         if (!a) a = (ids.standard && ID_OK.test(ids.standard)) ? ids.standard : ((ids.season && ID_OK.test(ids.season)) ? ids.season : null);
         d.accountId = a;
         return a;
@@ -102,7 +102,7 @@
             const d = load(), before = d.accountId || null, a = ensureAccountId(d);
             let changed = (a || null) !== before;
             if (a) {
-                ['standard', 'season'].forEach(mode => {
+                ['standard', 'season', 'dimension'].forEach(mode => {
                     if (!hasSlot(d, mode)) return;
                     const raw = rawOf(d, mode), cur = idOfRaw(raw);
                     if (!cur || cur === a) return;
@@ -464,6 +464,7 @@
     }
 
     function openPanel() {
+        if (load().active === 'dimension') { alert('超次元キャラを使用中です。町の「次元の渡し守」で通常モードに戻してください。'); return; }
         injectStyle();
         const old = document.getElementById('ssOv'); if (old) old.remove();
         const d = load(), cur = currentDef(), t = now();
@@ -557,6 +558,7 @@
         return 'switch';
     }
     function openWorldSelect(onDone) {
+        if (load().active === 'dimension') { if (onDone) onDone(); return; }
         injectStyle();
         const old = document.getElementById('ssWorld'); if (old) old.remove();
         const d = load(), cur = currentDef(), t = now();
@@ -604,6 +606,7 @@
     }
 
     function onReady() {
+        if (load().active === 'dimension') { if (!localStorage.getItem('player')) banner('超次元キャラを作成してください', '作成をやめて戻る', leaveDimension, 600000); return; }
         settle();
         const hasUI = !!document.getElementById('uiSettingsBtn');   // 町（index.html）でだけ通知やボタンを出す
         if (!hasUI) return;
@@ -618,7 +621,30 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onReady); else onReady();
     syncTime();
 
+    // ---------- 超次元モード専用キャラ（別の枠に保存し、いまのキャラはそのまま預かる） ----------
+    function startDimension() {
+        const d = load();
+        if (d.active === 'dimension') return;
+        d.dimFrom = d.active;
+        if (hasSlot(d, 'dimension')) { switchTo('dimension'); save(Object.assign(load(), { dimFrom: d.dimFrom })); return; }
+        if (!confirm('超次元モード専用のキャラクターを新しく作ります。\nいまのキャラは保管され、いつでも戻れます。よろしいですか？')) return;
+        d.slots[d.active] = liveRaw();
+        putLive(null);
+        d.active = 'dimension';
+        save(d); reload();
+    }
+    function leaveDimension() {
+        const d = load();
+        if (d.active !== 'dimension') return;
+        const back = d.dimFrom === 'season' ? 'season' : 'standard';
+        d.slots.dimension = localStorage.getItem('player') ? liveRaw() : null;
+        putLive(d.slots[back]); d.slots[back] = null;
+        d.active = back;
+        save(d); reload();
+    }
+
     window.SeasonSys = {
+        dimension: { active: () => load().active === 'dimension', has: () => hasSlot(load(), 'dimension'), start: startDimension, leave: leaveDimension },
         SEASONS: SEASONS, SCHEDULE: SCHEDULE,
         isSeasonChar: isSeasonChar, studyMultiplier: studyMultiplier, currentDef: currentDef, state: myState,
         canEnterWorld: canEnterWorld, worldOpenWeek: worldOpenWeek, canUseDiff: canUseDiff, diffOpenWeek: diffOpenWeek,
