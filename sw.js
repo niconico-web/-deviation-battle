@@ -1,137 +1,96 @@
-const CACHE_NAME = 'school-battle-cache-v35';
-// キャッシュするファイルのリスト
-const urlsToCache = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/battle.html',
-  '/result.html',
-  '/help.html',
-  '/css/style.css',
-  '/css/help.css',
-  '/css/battle.css',
-  '/css/guild.css',
-  '/css/result.css',
-  '/css/ability-popup.css',
-  '/js/script.js',
-  '/js/stats.js',
-  '/js/weapons.js',
-  '/js/i18n.js',
-  '/js/online.js',
-  '/js/shop.js',
-  '/js/skillTree.js',
-  '/js/battle.js',
-  '/js/ability-popup.js',
-  '/js/result.js',
-  '/js/help.js',
-  '/js/boss.js',
-  '/js/mission.js',
-  '/js/materials.js',
-  '/js/ranking.js',
-  '/js/party.js',
-  '/js/guild.js',
-  '/socket.io/socket.io.js',
-  // アイコンのパスを修正
-  '/images/icons/icon-192x192.png',
-  '/images/icons/icon-512x512.png'
-];
+'use strict';
 
-// installイベント：キャッシュにファイルを追加する
+// Keep installation lightweight. Large game modules are cached on first use,
+// rather than downloading the entire game before the service worker activates.
+const CACHE_NAME = 'school-battle-cache-v188';
+const SHELL_ASSETS = ['/manifest.json', '/css/style.css'];
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => {
-        console.log('ServiceWorker: Caching files');
-        return cache.addAll(urlsToCache);
-      })
-      .then(() => self.skipWaiting()) // 新しいService Workerを即座に有効化
+      .then(cache => Promise.all(SHELL_ASSETS.map(url =>
+        cache.add(url).catch(error => console.warn('[SW] shell cache skip:', url, error?.message))
+      )))
+      .then(() => self.skipWaiting())
   );
 });
 
-// activateイベント：古いキャッシュを削除する
 self.addEventListener('activate', (event) => {
-  const cacheWhitelist = [CACHE_NAME];
   event.waitUntil(
-    caches.keys().then((cacheNames) => Promise.all(
-      cacheNames.map((cacheName) => {
-        if (cacheWhitelist.indexOf(cacheName) === -1) {
-          console.log('ServiceWorker: Deleting old cache', cacheName);
-          return caches.delete(cacheName);
-        }
-      })
-    )).then(() => self.clients.claim()) // すべてのクライアントを制御下に置く
+    caches.keys()
+      .then(names => Promise.all(names.filter(name => name !== CACHE_NAME).map(name => caches.delete(name))))
+      .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
-  // chrome-extensionからのリクエストはService Workerで処理しない
-  if (event.request.url.startsWith('chrome-extension://')) {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // APIs and Socket.IO must always use the live server.
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/')) {
+    event.respondWith(fetch(request));
     return;
   }
 
-  // APIとSocket.IOポーリングリクエストはネットワークに直接アクセス
-  if (event.request.url.includes('/api/') || event.request.url.includes('/socket.io/?')) {
-    event.respondWith(fetch(event.request));
-    return;
-  }
-
-  // Handle manifest.json requests specifically
-  if (event.request.url.includes('manifest.json')) {
+  // HTML can contain deployment-specific values, so prefer the network and
+  // fall back to cache only when offline.
+  if (request.mode === 'navigate' || /\.html$/i.test(url.pathname) || url.pathname === '/') {
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) => {
-        return cache.match(event.request).then((response) => {
-          if (response) {
-            return response;
-          }
-          return fetch(event.request).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              cache.put(event.request, networkResponse.clone());
-            }
-            return networkResponse;
-          }).catch((error) => {
-            console.error('[SW] Fetch error for manifest.json:', error);
-            // Return a basic manifest as fallback
-            return new Response(JSON.stringify({
-              "name": "School Battle",
-              "short_name": "SchoolBattle",
-              "start_url": "/",
-              "display": "standalone",
-              "background_color": "#ffffff",
-              "theme_color": "#000000"
-            }), {
-              headers: { 'Content-Type': 'application/json' }
-            });
-          });
-        });
-      })
+      fetch(request).then(response => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => {});
+        }
+        return response;
+      }).catch(() => caches.match(request).then(cached => cached || caches.match('/index.html') || Response.error()))
     );
     return;
   }
 
-  // Stale-While-Revalidate 戦略
+  // JS/CSS/images: return the cached asset immediately, then refresh it in the
+  // background. This avoids a network round-trip on every screen/module visit.
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.match(event.request).then((response) => {
-        const fetchPromise = fetch(event.request).then((networkResponse) => {
-          // 有効なレスポンスのみキャッシュ（chrome-extensionを除外）
-          if (networkResponse && networkResponse.status === 200) {
-            // chrome-extension URLはキャッシュしない
-            if (!event.request.url.startsWith('chrome-extension://')) {
-              cache.put(event.request, networkResponse.clone());
-            }
-          }
-          return networkResponse;
-        }).catch((error) => {
-          console.error('[SW] Fetch error:', error, event.request.url);
-          // Return cached response if available on network error
-          if (response) {
-            return response;
-          }
-          throw error;
-        });
-        // キャッシュがあればそれを返し、なければネットワークの結果を待つ
-        return response || fetchPromise;
+    caches.open(CACHE_NAME).then(async cache => {
+      const cached = await cache.match(request);
+      const update = fetch(request).then(response => {
+        if (response.ok) cache.put(request, response.clone()).catch(() => {});
+        return response;
       });
+      if (cached) {
+        event.waitUntil(update.catch(() => {}));
+        return cached;
+      }
+      return update.catch(() => Response.error());
+    })
+  );
+});
+
+// ---- Web Push：サイトを閉じていても届く通知（勉強終了・緊急ステージ）。送り元は server/managers/PushManager.js ----
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: event.data ? event.data.text() : '' }; }
+  const options = {
+    body: d.body || '',
+    tag: d.tag || undefined,
+    icon: '/images/icons/icon-192x192.png',
+    badge: '/images/icons/icon-192x192.png',
+    vibrate: [200, 100, 200],
+    data: { url: d.url || '/' }
+  };
+  event.waitUntil(self.registration.showNotification(d.title || 'SchoolBattle', options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      for (const c of list) { if ('focus' in c) return c.focus(); }
+      return self.clients.openWindow ? self.clients.openWindow(url) : undefined;
     })
   );
 });
