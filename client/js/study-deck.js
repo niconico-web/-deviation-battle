@@ -28,8 +28,8 @@
     });
     const cOn = (a) => (hw.accEq || []).includes(a.id);
     top(hw.accs, cOn).forEach((a) => {
-        const base = window.SBAcc && SBAcc.BASE_BY_ID[a.baseId], kind = base && base.fx && base.fx.kind;
-        const heal = kind === 'heal' || kind === 'shield', v = 2 + Math.floor(rank(a) / 2);
+        const base = window.SBAcc && SBAcc.BASE_BY_ID[a.baseId], m = (base && base.mod) || {};
+        const heal = !!(m.regen || m.leech || m.barrier || m.revive || m.dr || m.lowDr), v = 2 + Math.floor(rank(a) / 2);
         add('c_' + a.id, [esc(a.name), 2, 'acc', 0, 0, heal ? `アクセサリー ターン終了時得点+${v}` : `アクセサリー ターン終了時、3マス以内の相手に${v}ポイント`, heal ? { v } : { dmg: v }], 1, cOn(a));
     });
     const slotted = (pl.skillSlots || []).filter(Boolean);

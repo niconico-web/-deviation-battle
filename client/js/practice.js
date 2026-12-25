@@ -1562,6 +1562,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
         if (window.ClassPerks && dmg > 0) dmg = ClassPerks.dealMul(e, dmg);              // 職業パーク：与ダメージの補正
         if (window.Summoner && dmg > 0) dmg = Summoner.dealMul(e, dmg, o);               // サモナー：憑依中の攻撃力など
+        o = Object.assign({}, o); if (dmg > 0) dmg = accAttack(dmg, o);
         const els = SE ? (o.el !== undefined ? o.el : WEL) : [];
         if (els && els.length && dmg > 0) dmg += elemHit(e, dmg, els, o);
         const d = { eid: e.id, dmg: dmg, st: o.st || null, kx: o.kx || 0, ky: o.ky || 0, by: myId, crit: !!o.crit, sp: !!o.sp };      // sp：精霊の攻撃（ソウルは得られない）
@@ -1573,7 +1574,6 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (window.SBSound && dmg > 0) SBSound.sfx(o.crit ? 'crit' : 'hit');
         if (isHost) applyHit(d); else { queueHit(d); e.hp = Math.max(0, e.hp - dmg * (e.takeMul || 1)); }
         if (dmg > 0 && window.ClassPerks) ClassPerks.afterDeal(e, dmg);
-        if (dmg > 0 && !accBusy) accEvent('hit');
     }
     const BOSS_KB_MUL = 0.3;      // ボスが受けるノックバックの強さ（1が通常の敵と同じ）
     function applyHit(d) {
@@ -2014,7 +2014,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
 
     // 自分が倒したとき（撃破時効果）
     function onMyKill() {
-        accEvent('kills');
+        accKill();
         agg.procs.filter(p => p.on === 'kill').forEach(p => {
             if (Math.random() >= p.v && p.key !== 'killHeal') return;
             if (p.key === 'killHeal') addHp(me.maxHp * Math.min(0.2, p.v));
@@ -2104,15 +2104,16 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (window.ClassFx) dmg *= ClassFx.incomingMul();                       // 職業：不動の城
         if (me.cutT > 0) dmg *= (me.cutMul || 0.5);                             // 職業：ジャガーノートの突進中は、受けるダメージを50%カット
         if (GMK === 'duality' && me.chill > 0) dmg *= 1 + Math.min(0.5, me.chill * 0.05);      // 悪寒：防御DOWN
+        dmg *= 1 - acc('dr') - (me.hp / me.maxHp <= 0.3 ? acc('lowDr') : 0);      // アクセサリー
         dmg = Math.max(1, Math.round(dmg));
         if (parried) dmg = 1;      // ジャストパリィ：1ダメージに抑える
         if (window.Summoner && Summoner.possessed()) { dmg = Summoner.absorb(dmg); if (dmg <= 0) { me.inv = 0.5; me.flash = 0.2; return; } }      // サモナー：憑依した精霊が肩代わり
         if (me.barrierHp > 0) { const ab = Math.min(dmg, me.barrierHp); me.barrierHp -= ab; dmg -= ab; popups.push({ x: me.x, y: me.y - 30, t: 0.7, text: 'BARRIER-' + Math.round(ab), c: '#7fc8ff' }); me.inv = 0.3; if (dmg <= 0) return; }
-        me.hp -= dmg; me.inv = 0.6 + A('iframe'); me.flash = 0.2; run.qHits = (run.qHits || 0) + 1;      // クエストのランキング用：被弾回数
+        me.hp -= dmg; me.inv = 0.6 + A('iframe') + acc('iframe'); me.flash = 0.2; run.qHits = (run.qHits || 0) + 1;      // クエストのランキング用：被弾回数
         if (GMK === 'worm') wormShove();      // ワーム：攻撃を受けると、ワームから離れる向きに吹き飛ぶ（縁の近くでは、落ちる危険）
-        if (opt && opt.poison && !parried) { me.poisonT = 4; me.poisonDps = Math.max(me.poisonDps || 0, dmg * 0.35); popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: '毒！', c: '#8fd45a' }); }
+        if (opt && opt.poison && !parried && !acc('poisonImm')) { me.poisonT = 4; me.poisonDps = Math.max(me.poisonDps || 0, dmg * 0.35); popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: '毒！', c: '#8fd45a' }); }
         if (window.SBSound) SBSound.sfx('hurt');
-        accEvent('hurt');
+        accHurt();
         if (window.ClassFx) ClassFx.onHurt(dmg);                                // 職業：怒りゲージ・剣気
         popups.push({ x: me.x, y: me.y - 24, t: 0.8, text: '-' + dmg, c: '#ff7b7b', big: true });
         if (window.InnateRuntime && InnateRuntime.active()) InnateRuntime.event('hurt', { amount: dmg, frac: dmg / Math.max(1, me.maxHp) });      // 固有能力のコードへ「攻撃を受けた」を伝える
@@ -2124,6 +2125,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             me.hp = 1; me.gutsT = 45; me.inv = Math.max(me.inv, 1.0);
             popups.push({ x: me.x, y: me.y - 40, t: 1.3, text: '根性！ HP1で耐えた', c: '#ffd84a', big: true });
         }
+        if (me.hp <= 0) accRevive();
         agg.procs.filter(p => p.on === 'hurt').forEach(p => {
             if (Math.random() >= p.v) return;
             if (p.key === 'hurtShield') me.shield = true;
@@ -2141,6 +2143,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (me.guardT > 0) { guardBlock(); return; }
         if (AB('iron_will') && Math.random() < 0.5) { popups.push({ x: me.x, y: me.y - 40, t: 1.0, text: '耐性！', c: '#9fe0ff', big: true }); return; }   // 不動の心：状態異常を50%無効化
         if (PVP) sec = Math.min(sec, PVP_STUN_MAX);      // 対人戦のスタンは短く
+        sec *= 1 - acc('stunCut');
         me.stunT = sec; me.dashT = 0; me.dashBlast = 0;
         popups.push({ x: me.x, y: me.y - 40, t: 1.3, text: '💫 スタン！', c: '#ffe14a', big: true });
         fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 60, t: 0.4, life: 0.4, c: '#ffe14a' });
@@ -3148,12 +3151,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         let mx = input.mx, my = input.my;
         if (!mx && !my) { mx = Math.cos(me.ang); my = Math.sin(me.ang); }
         const l = Math.hypot(mx, my) || 1;
-        const dv = FAST ? 1400 : 640; me.dashVX = mx / l * dv; me.dashVY = my / l * dv; me.dashT = FAST ? 0.16 : 0.18; me.dashCd = P.dashCd; me.inv = Math.max(me.inv, 0.22); me.invHard = 0.22;
+        const dv = (FAST ? 1400 : 640) * (1 + acc('dashDist')); me.dashVX = mx / l * dv; me.dashVY = my / l * dv; me.dashT = FAST ? 0.16 : 0.18; me.dashCd = P.dashCd * (1 - acc('dashCdr')); me.inv = Math.max(me.inv, 0.22); me.invHard = 0.22;
         if (FAST) { me.dashStock = (me.dashStock === undefined ? 6 : me.dashStock) - 1; me.dashCd = 0; popups.push({ x: me.x, y: me.y - 30, t: 0.5, text: '◆'.repeat(me.dashStock) || '◇', c: '#64d8ff' }); }
         if (window.ClassPerks) ClassPerks.onDash();                                     // 職業パーク：ガンカタ
         fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.25, life: 0.25, c: '#bfe6ff' });
         agg.procs.filter(p => p.on === 'dash').forEach(p => { me.dashBlast = p.v; });
-        accEvent('dash');
         if (FAST) skyDash();
     }
 
@@ -3402,7 +3404,6 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 return;
             }
         }
-        accEvent('skill');
         if (window.ClassPerks) ClassPerks.onCast(s);                                  // 職業パーク
         if (GMK === 'dimension' && G.dp === 1) { if (isHost) hostReflect(me.x, me.y); else netSend('refl', { x: Math.round(me.x), y: Math.round(me.y) }); }   // スキルのタイミングで放射弾を跳ね返す
         const p = s.params, ang = aimAngle(); me.ang = ang;
@@ -3934,8 +3935,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (FAST) skyTick(dt);
         if (FAST && me.dashStock < 6) {                          // ダッシュの回数を回復
             me.stockT = (me.stockT || 0) + dt;
-            if (me.stockT >= P.dashCd * 0.25) { me.stockT = 0; me.dashStock++; }
-            me.dashCd = me.dashStock > 0 ? 0 : P.dashCd * 0.25 - me.stockT;
+            if (me.stockT >= P.dashCd * 0.25 * (1 - acc('dashCdr'))) { me.stockT = 0; me.dashStock++; }
+            me.dashCd = me.dashStock > 0 ? 0 : P.dashCd * 0.25 * (1 - acc('dashCdr')) - me.stockT;
         }
         me.atkCd -= dt; me.dashCd -= dt; me.inv -= dt; if (me.invHard > 0) me.invHard -= dt; if (me.haste > 0) me.haste -= dt; if (me.qslowT > 0) me.qslowT -= dt; if (me.silT > 0) me.silT -= dt; if (me.flash > 0) me.flash -= dt;
         if (me.dead) {
@@ -3956,7 +3957,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
         input.mx = mx; input.my = my;
         if (window.ClassPerks) { const pf = ClassPerks.moveFilter(mx, my); mx = pf[0]; my = pf[1]; }      // 職業パーク：移動の制限
-        const sp = P.move * (FAST ? 1.75 : 1) * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
+        const sp = P.move * accMoveMul() * (FAST ? 1.75 : 1) * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
         if (me.dashT > 0) {
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
             if (FAST) fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.2, life: 0.2, c: '#64d8ff' });
@@ -5288,98 +5289,43 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
 
 
     // ================= アクセサリー =================
-    //  装備しているアクセサリーのスキルが、条件を満たすたびに自動で発動する（範囲攻撃が中心）。対人戦では使わない。
-    //  データと発動条件は accessories.js、ここは「効果の中身」と「いつ呼ぶか」
-    const accSlots = (!PVP && window.SBAcc) ? SBAcc.equippedList(hack).filter(Boolean).map(a => ({ a: a, b: SBAcc.baseOf(a), cd: 1.2 + Math.random() * 1.5, kills: 0 })).filter(x => x.b) : [];
-    let accBusy = false;
-    function accDmg(mult) { return weapon.dmg * P.atkMul * atkDyn() * mult * SKILL_MUL() * (me.empowerT > 0 ? 1.15 : 1) * (AB('guts') && me.hp <= 1.5 ? 3 : 1); }
-    function accNear(r) { for (const e of enemies) if (e.hp > 0 && e.act !== false && dist(me.x, me.y, e.x, e.y) < r + e.r) return true; return false; }
-    function accHitAll(x, y, r, base, eff) { enemies.forEach(e => { if (e.hp > 0 && dist(x, y, e.x, e.y) <= r + e.r) skillHit(e, base, true, eff, 0); }); }
-    function accLater(sec, fn) { setTimeout(() => { if (run.phase !== 'run' || me.dead) return; const was = accBusy; accBusy = true; try { fn(); } finally { accBusy = was; } }, sec * 1000); }
-    function accBurstFx(x, y, r, col, fill) {
-        fx.push({ k: 'ring', x: x, y: y, r: 0, max: r, t: 0.4, life: 0.4, c: col, fill: !!fill });
-        if (fx.length < 420) for (let i = 0; i < 12; i++) { const a = Math.random() * Math.PI * 2, v = 100 + Math.random() * 300; fx.push({ k: 'spark', x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, sz: 2.5 + Math.random() * 3, t: 0.35 + Math.random() * 0.25, life: 0.6, c: Math.random() < 0.4 ? '#fff' : col }); }
+    //  装備している間ずっと効く効果を合計しておく。対人戦では使わない。効果の定義は accessories.js
+    const ACC = {};
+    if (!PVP && window.SBAcc) {
+        const seen = {};      // 以前の装備で同じ種類が重なっている場合は、強いほうだけ
+        SBAcc.equippedList(hack).filter(Boolean).forEach(a => { const m = SBAcc.modsOf(a); if (!seen[a.baseId] || (a.pw || 1) > seen[a.baseId].pw) seen[a.baseId] = { pw: a.pw || 1, m: m }; });
+        Object.values(seen).forEach(x => Object.keys(x.m).forEach(k => { ACC[k] = (ACC[k] || 0) + x.m[k]; }));
     }
-    function accBolt(x1, y1, x2, y2, col, w) {      // 稲妻（ぎざぎざの線）
-        const pts = [[x1, y1]], n = Math.max(3, Math.round(dist(x1, y1, x2, y2) / 34)), nx = -(y2 - y1), ny = x2 - x1, nl = Math.hypot(nx, ny) || 1;
-        for (let i = 1; i < n; i++) { const t = i / n, j = (Math.random() - 0.5) * 34; pts.push([x1 + (x2 - x1) * t + nx / nl * j, y1 + (y2 - y1) * t + ny / nl * j]); }
-        pts.push([x2, y2]); fx.push({ k: 'bolt', pts: pts, c: col, w: w || 4, t: 0.18, life: 0.18 });
-    }
-    function accTargets(range) {      // 近い順の敵
-        return enemies.filter(e => e.hp > 0 && e.act !== false && dist(me.x, me.y, e.x, e.y) < range).sort((a, b) => dist(me.x, me.y, a.x, a.y) - dist(me.x, me.y, b.x, b.y));
-    }
-    function accFire(s) {
-        const a = s.a, f = s.b.fx, pw = a.pw || 1, base = accDmg(f.mult * pw), eff = (f.eff || []).slice(), col = f.col || '#fff';
-        popups.push({ x: me.x, y: me.y - 52, t: 0.9, text: s.b.icon + ' ' + s.b.name, c: col });
-        const was = accBusy; accBusy = true;
-        try {
-            if (f.kind === 'nova') {
-                accBurstFx(me.x, me.y, f.r, col, true); accHitAll(me.x, me.y, f.r, base, eff); addShake(2.5, 0.12);
-            } else if (f.kind === 'chain') {
-                const hit = {}; let from = { x: me.x, y: me.y }, list = accTargets(f.range + 200);
-                for (let i = 0; i < f.n; i++) {
-                    const e = list.filter(x => !hit[x.id]).sort((p, q) => dist(from.x, from.y, p.x, p.y) - dist(from.x, from.y, q.x, q.y))[0];
-                    if (!e || dist(from.x, from.y, e.x, e.y) > f.range) break;
-                    hit[e.id] = 1; accBolt(from.x, from.y, e.x, e.y, col, 4); fx.push({ k: 'ring', x: e.x, y: e.y, r: 0, max: 46, t: 0.25, life: 0.25, c: col });
-                    skillHit(e, base * (1 - i * 0.05), true, eff, 0); from = { x: e.x, y: e.y };
-                }
-            } else if (f.kind === 'meteor') {
-                const ts = accTargets(760); const pts = [];
-                for (let i = 0; i < f.n; i++) { const e = ts.length ? ts[Math.floor(Math.random() * Math.min(ts.length, 12))] : null; pts.push(e ? { x: e.x + (Math.random() - 0.5) * 50, y: e.y + (Math.random() - 0.5) * 50 } : { x: me.x + (Math.random() - 0.5) * 520, y: me.y + (Math.random() - 0.5) * 520 }); }
-                pts.forEach((q, i) => {
-                    fx.push({ k: 'ring', x: q.x, y: q.y, r: f.r * 0.4, max: f.r, t: 0.45 + i * 0.1, life: 0.45 + i * 0.1, c: col });
-                    accLater(0.45 + i * 0.1, () => { accBolt(q.x - 90, q.y - 520, q.x, q.y, col, 7); accBurstFx(q.x, q.y, f.r, col, true); accHitAll(q.x, q.y, f.r, base, eff); addShake(2, 0.1); });
-                });
-            } else if (f.kind === 'spin') {
-                for (let i = 0; i < f.ticks; i++) accLater(i * f.gap, () => { accBurstFx(me.x, me.y, f.r, col, false); accHitAll(me.x, me.y, f.r, base, eff); });
-            } else if (f.kind === 'quake') {
-                for (let i = 0; i < f.rings; i++) accLater(i * 0.28, () => { const r = f.r * (0.55 + 0.45 * (i + 1) / f.rings); accBurstFx(me.x, me.y, r, col, true); accHitAll(me.x, me.y, r, base, eff); addShake(4, 0.18); });
-            } else if (f.kind === 'radial') {
-                const off = Math.random() * 6.28;
-                for (let i = 0; i < f.n; i++) { const ang = off + i * Math.PI * 2 / f.n; myShots.push({ x: me.x, y: me.y, vx: Math.cos(ang) * f.speed, vy: Math.sin(ang) * f.speed, r: 8, life: 0.9, pierce: f.pierce || 0, hit: {}, homing: false, c: col, skill: { base: base, hasDmg: true, eff: eff } }); }
-                fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 90, t: 0.25, life: 0.25, c: col });
-            } else if (f.kind === 'blackhole') {
-                const ts = accTargets(520), c = ts.length ? { x: ts[0].x, y: ts[0].y } : { x: me.x + Math.cos(me.ang) * 200, y: me.y + Math.sin(me.ang) * 200 }, ticks = Math.round(f.dur / 0.25);
-                for (let i = 0; i < ticks; i++) accLater(i * 0.25, () => {
-                    fx.push({ k: 'ring', x: c.x, y: c.y, r: f.r, max: 20, t: 0.25, life: 0.25, c: col });
-                    enemies.forEach(e => { if (e.hp > 0 && dist(c.x, c.y, e.x, e.y) <= f.r + e.r) { const an = Math.atan2(c.y - e.y, c.x - e.x); dealHit(e, Math.round(base), { kx: Math.cos(an) * 300 * (e.boss ? 0.3 : 1), ky: Math.sin(an) * 300 * (e.boss ? 0.3 : 1) }); } });
-                });
-            } else if (f.kind === 'heal') {
-                healMe(me.maxHp * f.pct); accBurstFx(me.x, me.y, f.r, col, true); accHitAll(me.x, me.y, f.r, base, eff); addShake(3, 0.15);
-            } else if (f.kind === 'rain') {
-                for (let i = 0; i < f.n; i++) { const q = { x: me.x + (Math.random() - 0.5) * f.spread * 2, y: me.y + (Math.random() - 0.5) * f.spread * 2 }, dl = Math.random() * 0.9; fx.push({ k: 'ring', x: q.x, y: q.y, r: 40, max: 8, t: 0.3 + dl, life: 0.3 + dl, c: col }); accLater(0.3 + dl, () => { accBolt(q.x + 30, q.y - 380, q.x, q.y, col, 3); accBurstFx(q.x, q.y, 64, col, true); accHitAll(q.x, q.y, 64, base, eff); }); }
-            } else if (f.kind === 'beam') {
-                const off = Math.random() * 6.28;
-                for (let i = 0; i < f.n; i++) {
-                    const an = off + i * Math.PI * 2 / f.n, x2 = me.x + Math.cos(an) * f.len, y2 = me.y + Math.sin(an) * f.len;
-                    const d = { f: 'laser', x: me.x, y: me.y, a: an, len: f.len, w: f.w }; skillFx(d); netSend('sk', d);
-                    enemies.forEach(e => { if (e.hp > 0 && distSeg(e.x, e.y, me.x, me.y, x2, y2) <= f.w / 2 + e.r) skillHit(e, base, true, eff, an); });
-                }
-            } else if (f.kind === 'shield') {
-                me.barrierHp = (me.barrierHp || 0) + Math.max(10, Math.round(me.maxHp * f.pct)); popups.push({ x: me.x, y: me.y - 46, t: 0.9, text: 'バリア', c: '#7fc8ff' });
-                accBurstFx(me.x, me.y, f.r, col, true); accHitAll(me.x, me.y, f.r, base, eff); addShake(3, 0.15);
-                if (f.spinR) for (let i = 1; i <= 6; i++) accLater(i * 0.25, () => { accBurstFx(me.x, me.y, f.spinR, col, false); accHitAll(me.x, me.y, f.spinR, base * 0.6, eff); });
-            }
-        } finally { accBusy = was; }
-    }
+    const ACC_CAP = { move: 0.3, dashCdr: 0.3, dashDist: 0.4, dr: 0.2, lowDr: 0.25, dmg: 0.25, crit: 0.15, stunCut: 0.5, iframe: 0.3 };
+    const acc = k => Math.min(ACC_CAP[k] || Infinity, ACC[k] || 0);
+    const accT = { hurt: 99, revive: 0 };      // hurt＝最後に被弾してからの秒数
     function accTick(dt) {
-        if (!accSlots.length || me.dead || run.phase !== 'run' || me.stunT > 0) return;
-        for (const s of accSlots) {
-            if (s.cd > 0) { s.cd -= dt; continue; }
-            const t = s.b.trig;
-            if (t.t === 'timer') { if (accNear(720)) { accFire(s); s.cd = SBAcc.cdOf(s.a); } }
-            else if (t.t === 'lowhp') { if (me.hp > 0 && me.hp / me.maxHp < t.hp) { accFire(s); s.cd = SBAcc.cdOf(s.a); } }
-        }
+        if (me.dead || run.phase !== 'run') return;
+        accT.hurt += dt; if (accT.revive > 0) accT.revive -= dt;
+        if (acc('regen') && me.hp < me.maxHp) addHp(me.maxHp * acc('regen') * dt);
+        if (acc('energy')) addEnergy(acc('energy') * dt);
+        if (acc('barrier') && accT.hurt >= 8) { const v = Math.round(me.maxHp * acc('barrier')); if ((me.barrierHp || 0) < v) me.barrierHp = v; }
     }
-    function accEvent(type) {
-        if (!accSlots.length || accBusy || me.dead || run.phase !== 'run') return;
-        for (const s of accSlots) {
-            const t = s.b.trig; if (t.t !== type) continue;
-            if (type === 'kills') { s.kills++; if (s.kills >= t.n) { s.kills = 0; accFire(s); } continue; }
-            if (s.cd > 0) continue;
-            if (t.chance && Math.random() > t.chance) continue;
-            accFire(s); s.cd = SBAcc.cdOf(s.a);
+    function accHurt() { accT.hurt = 0; if (acc('hurtEnergy')) addEnergy(acc('hurtEnergy')); }
+    function accKill() { if (acc('leech')) healMe(me.maxHp * acc('leech')); if (acc('killEnergy')) addEnergy(acc('killEnergy')); }
+    function accMoveMul() { return 1 + acc('move') + (accT.hurt < 3 ? acc('hurtMove') : 0); }
+    // 攻撃の追加効果：ダメージ増加・2倍・燃焼/毒/鈍足
+    function accAttack(dmg, o) {
+        dmg *= 1 + acc('dmg') + (accT.hurt < 5 ? acc('hurtDmg') : 0);
+        if (!o.crit && Math.random() < acc('crit')) { dmg *= 2; o.crit = true; }
+        if (acc('burn') || acc('poison') || acc('slow')) {
+            const st = Object.assign({}, o.st);
+            if (acc('burn')) st.burn = Math.max(st.burn || 0, dmg * acc('burn') / 3);
+            if (acc('poison')) st.poison = Math.max(st.poison || 0, dmg * acc('poison') / 4);
+            if (acc('slow')) st.slow = 1;
+            o.st = st;
         }
+        return Math.round(dmg);
+    }
+    function accRevive() {
+        if (!acc('revive') || accT.revive > 0) return;
+        me.hp = Math.round(me.maxHp * Math.min(0.5, acc('revive'))); accT.revive = 90; me.inv = Math.max(me.inv, 1.5);
+        popups.push({ x: me.x, y: me.y - 40, t: 1.3, text: '🪶 復活！', c: '#ffb04a', big: true });
     }
     // アクセサリーのドロップ（手に入れたものは、無限回廊では袋に入る）
     function rollAcc(luck, minR, x, y) {
@@ -7156,6 +7102,6 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // 自動テスト用の窓口（テストページが window.__SB_TEST を用意したときだけ公開する。通常のプレイでは何も起きない）
     if (window.__SB_TEST) window.__SB_TEST.api = { run: run, me: me, RS: RS, CF: CF, get enemies() { return enemies; }, get eBullets() { return eBullets; }, get telegraphs() { return telegraphs; }, get world() { return [WORLD_W, WORLD_H]; }, get domains() { return domains; },
         killEnemy: killEnemy, onKillEvent: onKillEvent, corrDescend: corrDescend, corrEnterBoss: corrEnterBoss, corrLeaveBoss: corrLeaveBoss, corrOpenChest: corrOpenChest, corrWakeMimic: corrWakeMimic, corrTotal: corrTotal, corrMul: corrMul,
-        hurtPvp: hurtPvp, dealPvp: dealPvp, rushStartPhase: rushStartPhase, rushPd: rushPd, REF: () => REF_HP, hurtMe: hurtMe, healMe: healMe, addHp: addHp, healMul: healMul, sdAtkMul: sdAtkMul, sdDefMul: sdDefMul, stunMe: stunMe, spawnEnemy: spawnEnemy, DIFF: () => DIFF, SC: SC, tally: tallyDmg, dmgOf: dmgOf, pvpHostCheck: pvpHostCheck, spawnDomain: spawnDomain, accSlots: accSlots, accFire: accFire, accEvent: accEvent, rollAcc: rollAcc, BAG: BAG, corrAsk: corrAsk, corrEscape: corrEscape, corrGiveUp: corrGiveUp, corrProp: corrProp, corrGiveItem: corrGiveItem, get allies() { return allies; }, get isHost() { return isHost; }, get minions() { return minions; }, get remoteMinions() { return remoteMinions; }, step: (dt) => { run.time += 0; } };
+        hurtPvp: hurtPvp, dealPvp: dealPvp, rushStartPhase: rushStartPhase, rushPd: rushPd, REF: () => REF_HP, hurtMe: hurtMe, healMe: healMe, addHp: addHp, healMul: healMul, sdAtkMul: sdAtkMul, sdDefMul: sdDefMul, stunMe: stunMe, spawnEnemy: spawnEnemy, DIFF: () => DIFF, SC: SC, tally: tallyDmg, dmgOf: dmgOf, pvpHostCheck: pvpHostCheck, spawnDomain: spawnDomain, ACC: ACC, rollAcc: rollAcc, BAG: BAG, corrAsk: corrAsk, corrEscape: corrEscape, corrGiveUp: corrGiveUp, corrProp: corrProp, corrGiveItem: corrGiveItem, get allies() { return allies; }, get isHost() { return isHost; }, get minions() { return minions; }, get remoteMinions() { return remoteMinions; }, step: (dt) => { run.time += 0; } };
     requestAnimationFrame(loop);
 })();

@@ -649,7 +649,7 @@
                 '<button class="sbl-btn gray" id="sbBulk" style="padding:4px 8px;font-size:.75rem">🗑 一括売却</button>' +
                 '<button class="sbl-btn orange" id="sbForge" style="padding:4px 8px;font-size:.75rem">🔨 オリジナル武器キット</button>' +
                 '<button class="sbl-btn green" id="sbArmorBtn" style="padding:4px 8px;font-size:.75rem">🛡 防具（頭・胴・脚）</button>' +
-                '<button class="sbl-btn orange" id="sbAccBtn" style="padding:4px 8px;font-size:.75rem">✨ アクセサリー（スキル）</button>' +
+                '<button class="sbl-btn orange" id="sbAccBtn" style="padding:4px 8px;font-size:.75rem">✨ アクセサリー</button>' +
                 sorted().map(w => '<div class="sbl-wl' + (w.id === selId ? ' sel' : '') + (w.id === hack.equipped ? ' eq' : '') + '" data-id="' + w.id + '"><span style="color:' + HW.rarityOf(w).color + '">' + (w.id === hack.equipped ? '【装備中】' : '') + esc(w.name) + (w.elems && w.elems.length && window.SBElem ? ' ' + SBElem.ELEMS[w.elems[0]].icon + (w.elems.length > 1 ? SBElem.ELEMS[w.elems[1]].icon : '') : '') + '</span><span style="color:#9fb3d9">' + (w.locked ? '🔒 ' : '') + '攻' + HW.pctLabel(w) + ' 穴' + w.sockets + '</span></div>').join('');
             wl.querySelector('#sbFilter').value = filter;
             wl.querySelector('#sbFilter').addEventListener('change', (e) => { filter = e.target.value; renderList(); });
@@ -820,7 +820,7 @@
         if (!window.HW || !window.SBAcc) return;
         const hack = HW.load(); SBAcc.ensure(hack);
         let selId = null;
-        const m = modal('✨ アクセサリー（装備するとスキルが使える）', () => { try { refreshInvInfo(); if (typeof updateStatus === 'function') updateStatus(getPlayerData()); } catch (e) {} });
+        const m = modal('✨ アクセサリー（装備すると常に効果）', () => { try { refreshInvInfo(); if (typeof updateStatus === 'function') updateStatus(getPlayerData()); } catch (e) {} });
         m.body.innerHTML = '<div class="sbl-col sbl-left" id="acL"></div><div class="sbl-col sbl-right" id="acR"></div>';
         const L = m.body.querySelector('#acL'), R = m.body.querySelector('#acR');
         const addCoins = v => { const p = getPlayerData(); if (!p) return; p.coins = (p.coins || 0) + v; localStorage.setItem('player', JSON.stringify(p)); };
@@ -838,12 +838,13 @@
         }
         function renderDetail() {
             const a = hack.accs.find(x => x.id === selId);
-            if (!a) { R.innerHTML = '<div class="sbl-sec">アクセサリーとは</div><div class="sbl-fx">◆ 装備しても、ステータスは上がりません</div><div class="sbl-fx">◆ かわりに、特殊なスキルが<b>自動で</b>発動します（範囲攻撃が中心）</div><div class="sbl-fx">◆ 3つまで同時に装備できます。発動条件が違うものを組み合わせると強力です</div><div class="sbl-fx">◆ 対人戦では使えません</div><div style="color:#889;margin-top:8px">左のリストから選んでください</div>'; return; }
+            if (!a) { R.innerHTML = '<div class="sbl-sec">アクセサリーとは</div><div class="sbl-fx">◆ 装備しても、ステータスは上がりません</div><div class="sbl-fx">◆ かわりに、移動・防御・回復などの効果が<b>装備している間ずっと</b>働きます</div><div class="sbl-fx">◆ 3つまで同時に装備できます。同じ種類は1つまでです</div><div class="sbl-fx">◆ 対人戦では使えません</div><div style="color:#889;margin-top:8px">左のリストから選んでください</div>'; return; }
             const Rr = HW.rarityOf(a), b = SBAcc.baseOf(a);
+            const eq0 = x => SBAcc.equippedList(hack).some(y => y && y.baseId === x.baseId);
             R.innerHTML = '<h3 style="margin:0;color:' + Rr.color + '">' + b.icon + ' ' + esc(a.name) + '</h3>' +
                 '<div style="font-size:.82rem;color:#9fb3d9">[' + Rr.label + ']　Lv' + a.ilvl + '</div>' +
-                '<div class="sbl-sec">スキル</div>' + SBAcc.describe(a).map(l => '<div class="sbl-fx">◆ ' + esc(l) + '</div>').join('') +
-                '<div style="margin-top:8px"><button class="sbl-btn green" id="acEq"' + (!isEq(a) && hack.accEq.indexOf(null) < 0 ? ' disabled' : '') + '>' + (isEq(a) ? '外す' : (hack.accEq.indexOf(null) < 0 ? '装備枠がいっぱい' : '装備する')) + '</button>' +
+                '<div class="sbl-sec">効果</div>' + SBAcc.describe(a).map(l => '<div class="sbl-fx">◆ ' + esc(l) + '</div>').join('') +
+                '<div style="margin-top:8px"><button class="sbl-btn green" id="acEq"' + (!isEq(a) && (hack.accEq.indexOf(null) < 0 || eq0(a)) ? ' disabled' : '') + '>' + (isEq(a) ? '外す' : (hack.accEq.indexOf(null) < 0 ? '装備枠がいっぱい' : (eq0(a) ? '同じ種類を装備中' : '装備する'))) + '</button>' +
                 '<button class="sbl-btn red" id="acSell"' + (isEq(a) || a.locked ? ' disabled' : '') + '>売却 (' + SBAcc.sellValue(a) + ')</button>' +
                 '<button class="sbl-btn gray" id="acLock">' + (a.locked ? '🔓 ロック解除' : '🔒 ロック') + '</button></div>';
             R.querySelector('#acEq').addEventListener('click', () => { if (isEq(a)) SBAcc.unequip(hack, a.id); else SBAcc.equip(hack, a.id); HW.save(hack); renderList(); renderDetail(); });

@@ -139,13 +139,13 @@
         const body = $('[data-body]', root); say('');
         let target = to || null;
         const inv = inventory();
-        body.innerHTML = '<input data-q placeholder="宛先（名前かIDで検索）" style="' + INP + '"><div data-found></div><div data-to></div>' +
+        body.innerHTML = '<input data-q placeholder="宛先（名前で検索）" style="' + INP + '"><div data-found></div><div data-to></div>' +
             '<textarea data-text maxlength="500" rows="4" placeholder="本文（500文字まで）" style="' + INP + '"></textarea>' +
             '<details><summary>アイテムを添付（20件まで。装備中・ロック中は出ません）</summary><div data-inv style="max-height:220px;overflow:auto">' +
             (inv.length ? inv.map((it, i) => '<label style="display:flex;gap:6px;align-items:center;' + ROW + '"><input type="checkbox" data-i="' + i + '"><span style="flex:1">' + esc(label(it)) + '</span>' +
                 (it.data.count > 1 ? '<input type="number" data-n="' + i + '" min="1" max="' + Math.min(999, it.data.count) + '" value="1" style="width:70px">' : '') + '</label>').join('') : '送れるアイテムがありません') +
             '</div></details><button type="button" data-send style="' + BTN + '">送る</button>';
-        const showTo = () => { $('[data-to]', body).textContent = target ? '宛先：' + target.name + '（ID: ' + String(target.id).slice(0, 6) + '）' : ''; };
+        const showTo = () => { $('[data-to]', body).textContent = target ? '宛先：' + target.name : ''; };
         showTo();
         let timer = null;
         $('[data-q]', body).oninput = (e) => {
@@ -153,9 +153,10 @@
             timer = setTimeout(async () => {
                 const r = await call('msg:find', { q: e.target.value });
                 const box = $('[data-found]', body); box.innerHTML = '';
-                (r.rows || []).forEach((p) => {
+                const seen = new Set();
+                (r.rows || []).filter((p) => { const k = String(p.id).slice(0, 6).toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }).forEach((p) => {
                     const b = document.createElement('button'); b.type = 'button'; b.style.cssText = BTN;
-                    b.textContent = p.name + ' Lv.' + p.level + '（' + p.id + '）';
+                    b.textContent = p.name + ' Lv.' + p.level;
                     b.onclick = () => { target = p; box.innerHTML = ''; showTo(); };
                     box.appendChild(b);
                 });
