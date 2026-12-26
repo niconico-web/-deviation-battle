@@ -234,11 +234,20 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     const canvas = document.getElementById('practiceCanvas');
     const ctx = canvas.getContext('2d');
     let VW = 960, VH = 540, DPR = 1;
+    // VW/VH はワールドで見える範囲、CW/CH は画面の実サイズ。スマホは ZOOM < 1 にして広く見せる
+    let CW = 960, CH = 540, ZOOM = 1;
+    const TOUCH_VIEW = matchMedia('(pointer: coarse)').matches;
+    const VIEWS = [['広い', 600], ['ふつう', 500], ['近い', 0]];      // 数値：縦に見える範囲（0は等倍）
+    let viewIdx = 0;
+    try { const v = Number(localStorage.getItem('sbBattleView')); if (VIEWS[v]) viewIdx = v; } catch (e) { /* 保存できない環境 */ }
     function fit() {
         DPR = (window.SBPix && SBPix.lite) ? 1 : Math.min(2, window.devicePixelRatio || 1);      // 軽量モードのときは、等倍の解像度で描く（高解像度の画面でも重くならないように）
-        VW = window.innerWidth; VH = window.innerHeight;
-        canvas.width = Math.round(VW * DPR); canvas.height = Math.round(VH * DPR);
-        canvas.style.width = VW + 'px'; canvas.style.height = VH + 'px';
+        CW = window.innerWidth; CH = window.innerHeight;
+        const want = VIEWS[viewIdx][1];
+        ZOOM = (TOUCH_VIEW && want) ? Math.max(0.55, Math.min(1, Math.min(CW, CH) / want)) : 1;
+        VW = CW / ZOOM; VH = CH / ZOOM;
+        canvas.width = Math.round(CW * DPR); canvas.height = Math.round(CH * DPR);
+        canvas.style.width = CW + 'px'; canvas.style.height = CH + 'px';
     }
     window.addEventListener('resize', fit); fit();
 
@@ -363,8 +372,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     // レーダー：視界の外の敵が、おおまかな反応（位置を丸めた輪）で出る
     function drawRadar() {
-        const r = Math.min(66, Math.min(VW, VH) * 0.12), rx = r + 12, ry = r + 108, k = r / CITY_RADAR, now = performance.now(), pulse = (now % 1200) / 1200;
-        ctx.save();
+        const r = Math.min(66, Math.min(CW, CH) * 0.12), rx = r + 12, ry = r + 108, k = r / CITY_RADAR, now = performance.now(), pulse = (now % 1200) / 1200;
+        ctx.save(); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
         ctx.fillStyle = 'rgba(8,16,26,0.72)'; ctx.beginPath(); ctx.arc(rx, ry, r, 0, 7); ctx.fill();
         ctx.strokeStyle = 'rgba(120,200,255,0.55)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.beginPath(); ctx.arc(rx, ry, r / 2, 0, 7); ctx.stroke();
         ctx.beginPath(); ctx.arc(rx, ry, r, 0, 7); ctx.clip();
@@ -657,15 +666,15 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyB') cancelGuard(); });
-    canvas.addEventListener('mousemove', (e) => { input.aimX = e.clientX; input.aimY = e.clientY; input.aimOn = true; });
-    canvas.addEventListener('mousedown', (e) => { if (e.button === 2) { doDash(); return; } input.mouseDown = true; input.aimX = e.clientX; input.aimY = e.clientY; input.aimOn = true; });
+    canvas.addEventListener('mousemove', (e) => { input.aimX = e.clientX / ZOOM; input.aimY = e.clientY / ZOOM; input.aimOn = true; });
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 2) { doDash(); return; } input.mouseDown = true; input.aimX = e.clientX / ZOOM; input.aimY = e.clientY / ZOOM; input.aimOn = true; });
     window.addEventListener('mouseup', () => { input.mouseDown = false; });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // タッチ：左半分=移動スティック / 右半分=エイム＆攻撃スティック
     canvas.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse') return;
-        const left = e.clientX < VW / 2;
+        const left = e.clientX < CW / 2;
         const st = left ? input.stick : input.aimStick;
         if (st.id !== null) return;
         st.id = e.pointerId; st.ox = e.clientX; st.oy = e.clientY; st.x = 0; st.y = 0;
@@ -2078,6 +2087,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
 
     function parryFx() {      // ジャストパリィ成功の演出：金色の光の輪・火花・ヒットストップ
+        { let b = null, bd = 260; enemies.forEach(e => { const d = dist(me.x, me.y, e.x, e.y) - e.r; if (e.hp > 0 && d < bd) { b = e; bd = d; } }); postureAdd(b, 35); }
         popups.push({ x: me.x, y: me.y - 44, t: 1.0, text: '⚔ ジャストパリィ！', c: '#ffe08a', big: true });
         fx.push({ k: 'ring', x: me.x, y: me.y, r: 10, max: 120, t: 0.3, life: 0.3, c: '#ffe08a', fill: true }); fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 70, t: 0.22, life: 0.22, c: '#ffffff' });
         if (fx.length < 420) for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2, v = 160 + Math.random() * 360; fx.push({ k: 'spark', x: me.x, y: me.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, sz: 2.5 + Math.random() * 3, t: 0.3 + Math.random() * 0.2, life: 0.5, c: Math.random() < 0.5 ? '#ffe08a' : '#ffffff' }); }
@@ -2548,7 +2558,154 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             });
         }
     }
+    // ── 体勢崩し → 覚醒（超高速連撃 → 静寂 → 最後の一撃） ──
+    let AW = null;
+    function postureAdd(e, n) {
+        if (!e || !(e.boss || e.elite || e.pvp) || e.hp <= 0 || AW) return;
+        if ((e.postLock || 0) > performance.now()) return;
+        e.post = Math.min(100, (e.post || 0) + n);
+        if (e.post < 100) return;
+        e.post = 0; e.postLock = performance.now() + (PVP ? 12000 : 8000);
+        me.awE = e; me.awUntil = performance.now() + 5000;
+        if (!e.pvp && e.st) e.st.stunT = Math.max(e.st.stunT || 0, 1.5);
+        popups.push({ x: e.x, y: e.y - e.r - 24, t: 1.4, text: '体勢崩し！ Rで覚醒', c: '#ffd84a', big: true }); addShake(5, 0.25);
+    }
+    function awStart() {
+        const e = me.awE;
+        if (AW || !e || performance.now() > me.awUntil || e.hp <= 0 || !enemies.includes(e) || dist(me.x, me.y, e.x, e.y) > 320) return false;
+        const wind = PVP ? 0.4 : 0.15, combo = PVP ? 0.7 : 2.0;
+        AW = { e, t: 0, wind, end: wind + combo, next: wind, hits: 0, extra: 0, lines: [], md: true };
+        me.awE = null; me.ultT = AW.end + 0.5; if (!PVP) me.invHard = Math.max(me.invHard || 0, AW.end + 0.7);
+        if (window.SBSound) SBSound.sfx('ult');
+        return true;
+    }
+    function awSlash() {
+        const e = AW.e, a = Math.random() * Math.PI, L = e.r + 70;
+        AW.lines.push([Math.cos(a) * L, Math.sin(a) * L, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, performance.now()]); AW.hits++;
+        curUlt = null; ultHit(e, PVP ? 0.2 : 0.35, 0, false); addShake(2, 0.08);
+    }
+    function awUpdate(dt) {
+        if (!AW) return;
+        const e = AW.e;
+        if (me.dead || run.phase !== 'run' || e.hp <= 0 || !enemies.includes(e)) { AW = null; me.ultT = 0; return; }
+        const before = AW.t; AW.t += dt;
+        if (PVP && before < AW.wind && AW.t >= AW.wind && dist(me.x, me.y, e.x, e.y) > 320) { AW = null; me.ultT = 0; return; }      // 対人戦：連撃の前に離れれば回避
+        const press = input.mouseDown && !AW.md; AW.md = input.mouseDown;
+        if (press) awPress();
+        while (AW.t >= AW.next && AW.next < AW.end) { awSlash(); AW.next += 0.22 - 0.15 * ((AW.next - AW.wind) / (AW.end - AW.wind)); }
+        if (AW.t >= AW.end + 0.5) {
+            const n = Math.min(AW.hits, PVP ? 10 : 30);
+            ultHit(e, PVP ? 1.5 + n * 0.1 : 4 + n * 0.25, 60, true); addShake(16, 0.6); hitStop(0.18); ultFlashT = 0.3;
+            fx.push({ k: 'pring', x: e.x, y: e.y, r: 0, max: 220, t: 0.5, life: 0.5, c: '#fff', fill: true }); netSend('atk', { k: 'ring', x: e.x, y: e.y, a: 0, rad: 160, c: '#fff', fin: 1 });
+            popups.push({ x: e.x, y: e.y - e.r - 40, t: 1.4, text: AW.hits + ' HIT ― 終撃！', c: '#fff', big: true });
+            AF = { at: performance.now(), st: awStyle(), col: awCol(), x: e.x, y: e.y, my: myDef() };
+            AW = null;
+        }
+    }
+    function awPress() { if (AW && AW.t >= AW.wind && AW.t < AW.end && AW.extra < (PVP ? 4 : 12)) { AW.extra++; awSlash(); } }
+    // 覚醒の演出：武器の系統ごとに形を変える（色は武器の色）
+    const AW_NAME = { slash: '千刃乱舞・一閃', heavy: '天墜・大地割り', thrust: '百烈突き・天穿', shot: '全弾掃射・星砕き', magic: '極大詠唱・天輪', fist: '無双連打・崩拳', reaper: '冥界乱舞・魂狩り' };
+    let AF = null;
+    function awStyle() {
+        const t = String(weapon.type), k = (T && T.kind) || '';
+        if (/bow|gun|pistol|rifle|cannon/.test(t)) return 'shot';
+        if (/staff|wand|tome|book|orb|rod/.test(t)) return 'magic';
+        if (/fist|gauntlet|claw|knuckle/.test(t)) return 'fist';
+        if (/scythe|kusarigama|whip|chain|necro|night/.test(t)) return 'reaper';
+        if (/spear|lance|trident|halberd|rapier/.test(t)) return 'thrust';
+        if (/great|hammer|axe|mace|club|unbreak|xmas/.test(t)) return 'heavy';
+        return k === 'proj' ? 'shot' : k === 'ring' ? 'magic' : k === 'smash' ? 'heavy' : k === 'line' ? 'thrust' : 'slash';
+    }
+    function awCol() { return FXCOL || HW.rarityOf(weapon).color; }
+    function awGlow(col, w, path) {      // 色の太い光＋白い芯
+        ctx.beginPath(); path(); const a = ctx.globalAlpha;
+        ctx.strokeStyle = col; ctx.lineWidth = w * 3; ctx.globalAlpha = a * 0.35; ctx.stroke();
+        ctx.lineWidth = w; ctx.globalAlpha = a; ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, w / 3); ctx.stroke();
+    }
+    const awSeg = (x1, y1, x2, y2) => { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); };
+    const awCirc = (x, y, r, a0, a1) => { ctx.moveTo(x + Math.cos(a0 || 0) * r, y + Math.sin(a0 || 0) * r); ctx.arc(x, y, r, a0 || 0, a1 === undefined ? Math.PI * 2 : a1); };
+    function awMark(st, l, i, x, y, col, px, py) {
+        const a = Math.atan2(l[1], l[0]) + i, c = Math.cos(a), n = Math.sin(a), tx = x + l[2], ty = y + l[3];
+        if (st === 'heavy') awGlow(col, 6, () => { awSeg(tx + c * 40, ty - 150, tx, ty); awSeg(tx, ty, tx + c * 60, ty + 24); awSeg(tx, ty, tx - c * 45, ty + 30); });
+        else if (st === 'thrust') awGlow(col, 4, () => { awSeg(tx + c * 170, ty + n * 170, tx - c * 30, ty - n * 30); awCirc(tx, ty, 10); });
+        else if (st === 'shot') awGlow(col, 3, () => { awSeg(px, py, tx + c * 14, ty + n * 14); awCirc(tx, ty, 14); });
+        else if (st === 'magic') awGlow(col, 2, () => { const mx = x + c * 90, my = y + n * 90; awCirc(mx, my, 20); for (let k = 0; k < 3; k++) awSeg(mx + Math.cos(a + k * 2.09) * 20, my + Math.sin(a + k * 2.09) * 20, mx + Math.cos(a + (k + 1) * 2.09) * 20, my + Math.sin(a + (k + 1) * 2.09) * 20); awSeg(mx, my, tx, ty); });
+        else if (st === 'fist') awGlow(col, 5, () => { for (let k = 0; k < 6; k++) awSeg(tx + Math.cos(a + k) * 10, ty + Math.sin(a + k) * 10, tx + Math.cos(a + k) * 36, ty + Math.sin(a + k) * 36); });
+        else if (st === 'reaper') awGlow(col, 5, () => awCirc(tx, ty, 62, a, a + 2.4));
+        else awBlade(tx, ty, Math.atan2(l[1], l[0]), Math.hypot(l[0], l[1]) * 1.2, 5, (i % 2 ? 1 : -1) * 20, col);
+    }
+    function awBlade(cx, cy, a, len, w, bend, col) {      // 両端が鋭くとがった、反りのある刃
+        const c = Math.cos(a) * len, n = Math.sin(a) * len, qx = -Math.sin(a), qy = Math.cos(a);
+        const shape = (k, fill) => { ctx.beginPath(); ctx.moveTo(cx - c, cy - n); ctx.quadraticCurveTo(cx + qx * (bend + w * k), cy + qy * (bend + w * k), cx + c, cy + n); ctx.quadraticCurveTo(cx + qx * (bend - w * k), cy + qy * (bend - w * k), cx - c, cy - n); ctx.fillStyle = fill; ctx.fill(); };
+        const al = ctx.globalAlpha; ctx.globalAlpha = al * 0.35; shape(2.6, col); ctx.globalAlpha = al * 0.8; shape(1.2, col); ctx.globalAlpha = al; shape(0.45, '#fff');
+    }
+    function awImpact(l, i, x, y, col, still) {      // 1ヒットごとの、刃・衝撃の輪・火花・破片・残像
+        const age = (performance.now() - l[4]) / 1000, tx = x + l[2], ty = y + l[3], a = Math.atan2(l[1], l[0]), L = Math.hypot(l[0], l[1]);
+        const lite = LITE(), base = ctx.globalAlpha;
+        if (still) return;
+        if (age < 0.3) {
+            const k = age / 0.3, grow = Math.min(1, age / 0.06);
+            ctx.globalAlpha = 1 - k;
+            if (awStyle() === 'slash' || awStyle() === 'reaper') awBlade(tx, ty, a, L * (0.6 + grow), 26 * (1 - k) + 4, (i % 2 ? 1 : -1) * 45, col);
+            awGlow(col, 3 * (1 - k) + 1, () => awCirc(tx, ty, 12 + 70 * k));
+            ctx.fillStyle = '#fff'; awBlade(tx, ty, a + 1.57, 46 * (1 - k), 7, 0, col);      // 当たった所の閃光
+            // 斬り抜けた残像（光の人影が、敵の反対側へ走る）
+            const gx = tx + Math.cos(a) * (L + 30) * (grow * 2 - 1), gy = ty + Math.sin(a) * (L + 30) * (grow * 2 - 1);
+            ctx.globalAlpha = (1 - k) * 0.7; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(gx, gy - 14, 7, 0, 6.3); ctx.fill(); ctx.fillRect(gx - 7, gy - 7, 14, 20);
+        }
+        if (age < 0.6) {
+            const n = lite ? 3 : 9; ctx.globalAlpha = 1 - age / 0.6;
+            for (let j = 0; j < n; j++) {
+                const d = a + (j % 2 ? 3.14 : 0) + Math.sin(i * 7 + j * 13) * 0.9, v = (180 + ((i * 31 + j * 57) % 220)) * age, px = tx + Math.cos(d) * v, py = ty + Math.sin(d) * v + 260 * age * age;
+                ctx.fillStyle = j % 3 ? col : '#fff'; const sz = j % 3 ? 4 : 7; ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+            }
+        }
+        ctx.globalAlpha = base;
+    }
+    function awFinale(st, x, y, col, k, px, py) {      // k：0→1
+        const R = 40 + 420 * Math.sqrt(k); ctx.globalAlpha = 1 - k;
+        awGlow(col, 10, () => awCirc(x, y, R));
+        if (st === 'heavy') { awGlow(col, 34, () => awSeg(x, y - 420, x, y + 20)); awGlow(col, 8, () => { for (let i = 0; i < 9; i++) { const a = i * 0.7; awSeg(x, y, x + Math.cos(a) * R * 0.6, y + Math.sin(a) * R * 0.25); } }); }
+        else if (st === 'thrust' || st === 'shot') { const a = Math.atan2(y - py, x - px), c = Math.cos(a), n = Math.sin(a); awGlow(col, st === 'shot' ? 46 : 26, () => awSeg(px, py, x + c * 600, y + n * 600)); awGlow(col, 6, () => awCirc(x, y, R * 0.5)); }
+        else if (st === 'magic') { awGlow(col, 40, () => awSeg(x, y - 600, x, y)); awGlow(col, 4, () => { for (let i = 0; i < 6; i++) { const a = k * 3 + i * 1.047; awCirc(x + Math.cos(a) * 110, y + Math.sin(a) * 110, 30); awSeg(x, y, x + Math.cos(a) * 180, y + Math.sin(a) * 180); } }); }
+        else if (st === 'fist') awGlow(col, 16, () => { awCirc(x, y, R * 0.6); awCirc(x, y, R * 0.3); for (let i = 0; i < 12; i++) { const a = i * 0.524; awSeg(x + Math.cos(a) * R * 0.3, y + Math.sin(a) * R * 0.3, x + Math.cos(a) * R, y + Math.sin(a) * R); } });
+        else if (st === 'reaper') awGlow(col, 24, () => { awCirc(x, y, 150, k * 4, k * 4 + 2.6); awCirc(x, y, 150, k * 4 + 3.14, k * 4 + 5.74); });
+        else awGlow(col, 18, () => { awSeg(x - 380, y + 200, x + 380, y - 200); awSeg(x - 380, y - 200, x + 380, y + 200); });
+    }
+    function awDraw() {
+        const ox = VW / 2 - cam.x, oy = VH / 2 - cam.y, px = me.x + ox, py = me.y + oy;
+        ctx.save();
+        enemies.forEach(e => { if (e.post > 0 && e.hp > 0) { ctx.fillStyle = '#000a'; ctx.fillRect(e.x + ox - 24, e.y + oy + e.r + 6, 48, 5); ctx.fillStyle = '#ffd84a'; ctx.fillRect(e.x + ox - 24, e.y + oy + e.r + 6, 0.48 * e.post, 5); } });
+        if (AW) {
+            const x = AW.e.x + ox, y = AW.e.y + oy, still = AW.t >= AW.end, col = awCol(), st = awStyle();
+            ctx.fillStyle = still ? 'rgba(0,0,0,0.85)' : 'rgba(0,0,20,0.5)'; ctx.fillRect(0, 0, VW, VH);
+            ctx.globalCompositeOperation = 'lighter';
+            if (still) { ctx.globalAlpha = 0.5; const q = 1 - (AW.t - AW.end) / 0.5; awGlow(col, 3, () => awCirc(px, py, 20 + 90 * q)); }      // 力を溜める輪
+            AW.lines.forEach((l, i) => { ctx.globalAlpha = still ? 0.3 : Math.max(0.2, 1 - (AW.lines.length - 1 - i) * 0.09); awMark(st, l, i, x, y, col, px, py); });
+            AW.lines.forEach((l, i) => awImpact(l, i, x, y, col, still));
+            ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'right'; ctx.fillText(AW.hits + ' HIT', VW - 16, VH * 0.32);
+            ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = col; ctx.fillText(myDef() ? myDef().finale : AW_NAME[st], VW / 2, VH * 0.2);
+        } else if (AF) {
+            const k = (performance.now() - AF.at) / 800;
+            if (k >= 1) AF = null;
+            else {
+                if (k < 0.12) { ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(0, 0, VW, VH); }
+                ctx.globalCompositeOperation = 'lighter'; if (AF.my) {
+                    const g = { c: ctx, x: AF.x + ox, y: AF.y + oy, px: px, py: py, k: k, R: 40 + 420 * Math.sqrt(k) };
+                    ctx.globalAlpha = 1 - k * k;
+                    g.L = (a, b, c, d) => awGlow(AF.col, 6, () => awSeg(a, b, c, d));
+                    g.O = (a, b, r) => awGlow(AF.col, 4, () => awCirc(a, b, Math.max(1, r)));
+                    g.A = (a, b, r, a0, a1, c) => awGlow(c || AF.col, 8, () => awCirc(a, b, r, a0, a1));
+                    AF.my.draw(g);
+                } else awFinale(AF.st, AF.x + ox, AF.y + oy, AF.col, k, px, py);
+            }
+        }
+        ctx.restore();
+    }
+    function myDef() { return window.MythicAW && weapon && window.MythicAW[weapon.mythicId]; }
     function castUlt() {
+        if (AW) { awPress(); return; }
+        if (!me.dead && me.stunT <= 0 && run.phase === 'run' && !(me.ultT > 0) && awStart()) return;
         if (PVP || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || run.phase !== 'run') return;
         if ((me.ult || 0) < ULT_MAX) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '必殺ゲージ ' + Math.floor(me.ult || 0) + '%', c: '#ffe08a' }); return; }
         const U = ultDef(), col = FXCOL || HW.rarityOf(weapon).color; me.ult = 0; curUlt = U; me.ultDefAt = Date.now() + 6000;      // 必殺技のあと6秒は、必殺技防御力（Extend）が効く
@@ -2978,6 +3135,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return (SHADE_CACHE[key] = 'rgb(' + r + ',' + g + ',' + b + ')');
     }
     function hitFeel(e, cs, h) {      // 当たった手応え：ドットの火花・画面の揺れ・ヒットストップ
+        if (!cs.ult) postureAdd(e, cs.fin ? 12 : 4);
         if (!cs.ult && me.comboAt !== me.ultGainAt) { me.ultGainAt = me.comboAt; ultGain(cs.fin ? 8 : 2.5); }      // 必殺ゲージ：1振りにつき1回だけ溜まる
         const base = Math.atan2(e.y - me.y, e.x - me.x), col = (h && h.crit) ? '#ffd84a' : (FXCOL || HW.rarityOf(weapon).color), n = cs.fin ? 14 : 6;
         const nn = Math.max(0, Math.min(LITE() ? Math.min(n, 3) : n, sparkBudget)); sparkBudget -= nn;
@@ -3335,7 +3493,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     //  wskill.js のエンジンに、この画面の手（敵・ダメージ・回復・移動）を渡して、キー F／画面のボタンで発動する。
     //  どのスキルになるかは、素材の細属性の偏りで決まる抽選（attune.js）。クールタイムは武器スキルだけの別枠。
     let wsReady = false, wsHealAcc = 0, wsFt = -1, wsFc = [];
-    function wsAvail() { return !!(window.WSkill && window.ATT && ATT.skillFor && weapon && weapon.custom && weapon.rarity === 'mythic' && !PVP && !CITY); }
+    function wsAvail() { return !!(window.WSkill && window.ATT && ATT.skillFor && weapon && (weapon.mythicId || (weapon.custom && weapon.rarity === 'mythic')) && !PVP && !CITY); }
     function applyWsSt(e, s, h) {
         if (!e || e.hp <= 0 || !e.st) return; const base = Math.max(1, (h && h.dmg) || (e.maxHp || 100) * 0.004), dd = 1 + A('debuffDur'), dp = 1 + A('debuffPow');
         if (s.burn) { e.st.burn = Math.max(e.st.burn || 0, base * s.burn * dp); e.st.burnT = Math.max(e.st.burnT || 0, 3 * dd); }
@@ -3916,7 +4074,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             b.classList.toggle('short', me.energy < s.cost);
         });
     }
-    function addEnergy(v) { me.energy = Math.min(ENERGY_MAX, me.energy + v); updateEnergyUI(); }
+    function addEnergy(v) { v *= 1 + acc('energyGain') / 100; me.energy = Math.min(ENERGY_MAX, me.energy + v); updateEnergyUI(); }
 
     // ---------- 更新 ----------
     function updateMe(dt) {
@@ -4065,7 +4223,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                         if (s.skill) skillHit(e, s.skill.base, s.skill.hasDmg, s.skill.eff, Math.atan2(s.vy, s.vx));
                         else {      // 通常攻撃の弾：当たった手応えと、必殺ゲージ（1回の射撃につき1回だけ溜まる。散弾でも増えすぎない）
                             const hh = strike(e, s.m || 1, 30); hitFeel(e, { fin: !!s.fin, i: s.cs | 0, ult: true }, hh);
-                            if (s.vol && s.vol !== me.ultGainShot) { me.ultGainShot = s.vol; ultGain(s.fin ? 8 : 2.5); }
+                            if (s.vol && s.vol !== me.ultGainShot) { me.ultGainShot = s.vol; ultGain(s.fin ? 8 : 2.5); postureAdd(e, s.fin ? 12 : 4); }
                         }
                         pvpProj = false;
                         if (s.aoe) { boomMine(s.x, s.y, s.aoe); s.aoe = 0; }     // 魔導砲：着弾点で爆発（周囲の敵にも当たる）
@@ -4126,7 +4284,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         else if (CORR_ON) { /* 無限回廊の敵は階層を作るときに配置する */ }
         else if (run.phase === 'run' && !run.bossSpawned && stage.bossOnly) startBoss();   // ゲートは雑魚なしで最初からボス戦
         if (stage.quest && run.bossSpawned && run.phase === 'run') questSpawns();      // クエスト：設計図で決めた時間に、手下が出てくる
-        else if (run.phase === 'run' && !run.bossSpawned) {
+        else if (run.phase === 'run' && !run.bossSpawned && !CORR_ON && !RUSH_ON && !AMB_ON) {
             spawnT -= dt;
             const cap = ENEMY_CAP_BASE + 8 * (partyCount() - 1);
             if (spawnT <= 0 && enemies.length < cap) { spawnGroup(); spawnT = clamp(1.5 - run.kills / 110, 0.55, 1.5) / (1 + 0.25 * (partyCount() - 1)); }
@@ -5303,7 +5461,6 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (me.dead || run.phase !== 'run') return;
         accT.hurt += dt; if (accT.revive > 0) accT.revive -= dt;
         if (acc('regen') && me.hp < me.maxHp) addHp(me.maxHp * acc('regen') * dt);
-        if (acc('energy')) addEnergy(acc('energy') * dt);
         if (acc('barrier') && accT.hurt >= 8) { const v = Math.round(me.maxHp * acc('barrier')); if ((me.barrierHp || 0) < v) me.barrierHp = v; }
     }
     function accHurt() { accT.hurt = 0; if (acc('hurtEnergy')) addEnergy(acc('hurtEnergy')); }
@@ -6025,7 +6182,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ---------- 描画 ----------
     const cam = { x: 0, y: 0 }, camBase = { x: 0, y: 0 };      // camBase：演出で動かす前のカメラ（照準の計算に使う）
     function render() {
-        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        ctx.setTransform(DPR * ZOOM, 0, 0, DPR * ZOOM, 0, 0);
         ctx.fillStyle = stage.bg2; ctx.fillRect(0, 0, VW, VH);
         cam.x = clamp(me.x, VW / 2, Math.max(VW / 2, WORLD_W - VW / 2)); cam.y = clamp(me.y, VH / 2, Math.max(VH / 2, WORLD_H - VH / 2));
         if (WORLD_W < VW) cam.x = WORLD_W / 2; if (WORLD_H < VH) cam.y = WORLD_H / 2;
@@ -6096,7 +6253,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             g.addColorStop(0, 'rgba(0,0,10,0)'); g.addColorStop(1, 'rgba(0,0,10,0.93)');
             ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
         }
+        awDraw();
         drawHUD();
+        if (me.awE && performance.now() < me.awUntil) { const b = document.getElementById('btnUlt'); if (b) { b.textContent = '✨覚醒'; b.style.opacity = '1'; } }
         if (cityFog()) drawRadar();
     }
 
@@ -6764,9 +6923,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ---------- HUD ----------
     const el = id => document.getElementById(id);
     function drawHUD() {
+        const Z = ZOOM, VW = CW, VH = CH;      // この関数の中は画面の座標
+        ctx.save(); ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
         // 溜め・バリアの表示（自分の頭上のゲージ／足もとの輪）と、仲間のバリア
         {
-            const msx = VW / 2 + (me.x - cam.x), msy = VH / 2 + (me.y - cam.y), tt = performance.now() / 1000;
+            const msx = VW / 2 + (me.x - cam.x) * Z, msy = VH / 2 + (me.y - cam.y) * Z, tt = performance.now() / 1000;
             const gauge = (frac, col, label) => {
                 const w = 64, x0 = msx - w / 2, y0 = msy - 58;
                 ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x0 - 2, y0 - 2, w + 4, 9); ctx.fillStyle = col; ctx.fillRect(x0, y0, w * Math.max(0, Math.min(1, frac)), 5);
@@ -6803,7 +6964,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             }
             Object.keys(allies).forEach(id => {
                 const a = allies[id]; if (!a.g || a.dead) return;
-                const ax = VW / 2 + (a.x - cam.x), ay = VH / 2 + (a.y - cam.y);
+                const ax = VW / 2 + (a.x - cam.x) * Z, ay = VH / 2 + (a.y - cam.y) * Z;
                 ctx.fillStyle = 'rgba(143,232,255,0.14)'; ctx.beginPath(); ctx.arc(ax, ay, 36, 0, Math.PI * 2); ctx.fill();
                 ctx.globalAlpha = 0.8; ctx.strokeStyle = '#8fe8ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ax, ay, 36 + 2 * Math.sin(tt * 10), 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
             });
@@ -6861,6 +7022,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (CORR_ON && CF.fade > 0) { ctx.fillStyle = 'rgba(0,0,0,' + Math.min(1, CF.fade * 1.6) + ')'; ctx.fillRect(0, 0, VW, VH); }
         // 復活ゲージ
         if (me.dead) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, VW, VH); ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('倒れています…仲間の復活を待っています', VW / 2, VH / 2); }
+        ctx.restore();
         // 上部情報
         const hpR = clamp(me.hp / me.maxHp, 0, 1);
         el('hpFill').style.width = (hpR * 100) + '%'; el('hpText').textContent = Math.ceil(me.hp) + ' / ' + me.maxHp;
@@ -7031,7 +7193,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if ((skillT -= dt) <= 0) { skillT = 0.1; updateSkillBar(); }
             if (window.InnateRuntime) { startInnatePassives(); InnateRuntime.update(dt); }
             if (CITY) cityVisUpdate(dt);
-            updateMe(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); if (window.WSkill) WSkill.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
+            updateMe(dt); awUpdate(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); if (window.WSkill) WSkill.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }
             else if (PVP && run.ghostMode) { ghostUpdate(dt); }
@@ -7080,6 +7242,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     el('waitLeave').addEventListener('click', () => { if (socket) socket.emit('stage:leave'); location.href = 'index.html'; });
     el('resBack').addEventListener('click', () => { if (socket) socket.emit('stage:leave'); location.href = 'index.html'; });
     el('quizToggle').addEventListener('click', toggleQuiz);
+    if (TOUCH_VIEW) {
+        const vb = el('viewToggle'), label = () => { vb.textContent = '視野：' + VIEWS[viewIdx][0]; };
+        label();
+        vb.addEventListener('click', () => { viewIdx = (viewIdx + 1) % VIEWS.length; try { localStorage.setItem('sbBattleView', String(viewIdx)); } catch (e) { /* 保存できない環境 */ } label(); fit(); });
+    }
     window.addEventListener('beforeunload', () => { if (socket) socket.emit('stage:leave'); });
     if (isTouch) {
         document.documentElement.classList.add('touch');

@@ -1066,7 +1066,9 @@
         if (!inOvr) checkEncounter();      // 従来の「敵に触れたら戦闘画面へ」は、つながった世界では使わない（その場で戦う）
         updatePromptUI();
         updatePlayerListUI();
-        render();
+        // 軽量化：ロビーなどの画面を開いている間は町を描かない。ふだんの描画も最大30回/秒にする
+        const covered = Array.prototype.some.call(document.getElementsByClassName('sbl-ov'), o => o.getClientRects().length > 0);
+        if (!covered && timestamp - (loop.drawnAt || 0) >= 30) { loop.drawnAt = timestamp; render(); }
 
         rafId = requestAnimationFrame(loop);
     }

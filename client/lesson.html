@@ -86,6 +86,24 @@
         .panel button { padding: 7px 14px; font-size: .9rem; margin-top: 6px; }
         #resBody { font-size: .8rem; margin-top: 4px; }
     }
+    #viewToggle { display: none; }
+    html.touch body #achBtn { top: max(4px, env(safe-area-inset-top)) !important; right: calc(max(10px, env(safe-area-inset-right)) + 154px) !important; width: 30px !important; height: 30px !important; font-size: .9rem !important; }
+    html.touch #viewToggle { display: block; position: fixed; z-index: 8; right: calc(max(10px, env(safe-area-inset-right)) + 72px); top: calc(max(8px, env(safe-area-inset-top)) + 4px); background: rgba(0,0,0,.55); color: #fff; border: 1px solid #444; border-radius: 8px; padding: 5px 9px; font-size: .75rem; }
+    @media (max-height: 520px) {
+        html.touch #viewToggle { padding: 3px 7px; font-size: .66rem; top: max(4px, env(safe-area-inset-top)); }
+        html.touch #skillBar { grid-template-columns: repeat(2, 50px); gap: 5px; right: max(8px, env(safe-area-inset-right)); }
+        html.touch .skill-btn { height: 48px; background: rgba(28,34,51,.62); }
+        /* 操作ボタンは特技の左に2列で積む */
+        html.touch #btnDash, html.touch #btnJump, html.touch #btnGuard, html.touch #btnUlt, html.touch #btnWs, html.touch #btnPulse { width: 48px; height: 48px; font-size: .66rem; padding: 0; }
+        html.touch #btnDash  { right: calc(max(8px, env(safe-area-inset-right)) + 111px); bottom: max(6px, env(safe-area-inset-bottom)); }
+        html.touch #btnJump  { right: calc(max(8px, env(safe-area-inset-right)) + 164px); bottom: max(6px, env(safe-area-inset-bottom)); }
+        html.touch #btnGuard { right: calc(max(8px, env(safe-area-inset-right)) + 111px); bottom: calc(max(6px, env(safe-area-inset-bottom)) + 54px); }
+        html.touch #btnUlt   { right: calc(max(8px, env(safe-area-inset-right)) + 164px); bottom: calc(max(6px, env(safe-area-inset-bottom)) + 54px); }
+        html.touch body #btnWs { right: max(8px, env(safe-area-inset-right)); bottom: calc(max(6px, env(safe-area-inset-bottom)) + 108px); }
+        html.touch #btnPulse { right: calc(max(8px, env(safe-area-inset-right)) + 57px); bottom: calc(max(6px, env(safe-area-inset-bottom)) + 108px); }
+        /* 問題は、左の移動スティックと右のボタンの間に置く */
+        html.touch #quiz { left: calc(env(safe-area-inset-left) + 100px); right: calc(env(safe-area-inset-right) + 228px); width: auto; max-width: 430px; margin: 0 auto; transform: none; background: rgba(20,24,36,.74); }
+    }
     /* 画面が狭いスマホ横（〜700px）：問題をさらに細く */
     @media (max-height: 520px) and (max-width: 700px) { html #quiz { width: min(400px, 42vw); } }
     .overlay { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; background: rgba(5,7,12,.82); }
@@ -117,6 +135,7 @@
 <div class="hint">WASD移動 / クリック or J 攻撃 / Space ジャンプ（空中から攻撃すると、叩きつけ・バック撃ち）/ E 索敵パルス（ランク戦）/ Shift or 右クリック スキップ / Z X C V 特技 / 1〜4 問題 / Tab 問題表示切替</div>
 
 <button type="button" id="quizToggle">問題 ▢</button>
+<button type="button" id="viewToggle">視野</button>
 <div id="quiz"><div id="quizQ">読み込み中...</div><div id="quizC"></div></div>
 <button type="button" id="btnDash" class="touch-btn">スキップ</button>
 <button type="button" id="btnGuard" class="touch-btn">🛡 集中</button>
@@ -196,6 +215,7 @@
 <script src="js/debug.js"></script>
 <script src="js/blades.js"></script>
 <script src="js/rank-shared.js"></script>
+<script src="js/mythic-awaken.js"></script>
 <script src="js/practice.js"></script>
 </body>
 </html>
