@@ -109,7 +109,7 @@
         const gateOpen = s => { if (!s.gateTo) return true; const w = WORLDS.find(x => x.id === s.gateTo); return !!(w && w.unlock && hack[w.unlock.gateFlag]); };
         const SS = window.SeasonSys || null;
         // スタンダードキャラは、無限回廊（どちらのキャラでも入れる領域）にいつでも入れる（解放条件なし）
-        const stdChar = () => !!(SS && SS.isSeasonChar && !SS.isSeasonChar());
+        const stdChar = () => !!(SS && SS.playsSeasonStages && !SS.playsSeasonStages());
         const progressOpen = w => w.id === 1 || !!w.alwaysOpen || (!!w.anyChar && stdChar()) || !!(w.unlock && hack[w.unlock.flag]);
         // シーズンキャラは、進行状況に加えて「週ごとの解放」も必要。スタンダード専用の領域は、スタンダードキャラだけ
         const worldOpen = w => progressOpen(w) && (!SS || SS.canEnterWorld(w.id));
@@ -126,7 +126,7 @@
         const gateIdx = (s, i) => s && s.rush ? [0, 1, 2, 2][i] : i;
         // いま入れる世界から開く（スタンダードキャラはスタンダードワールドから、シーズンキャラは第一世界から）
         world = (WORLDS.find(w => worldOpen(w) && !(w.anyChar && stdChar())) || WORLDS.find(worldOpen) || { id: 1 }).id;      // 無限回廊は最初に開かない（スタンダードキャラはまずスタンダードワールド）
-        if (!worldStages().length) { alert(SS && SS.isSeasonChar() ? 'いま入れるステージがありません。' : 'スタンダードキャラは「スタンダードワールド」に挑戦できます。シーズンワールド（第一〜第五世界）はシーズンキャラで遊べます。'); return; }
+        if (!worldStages().length) { alert(SS && SS.playsSeasonStages() ? 'いま入れるステージがありません。' : 'スタンダードキャラは「スタンダードワールド」に挑戦できます。シーズンワールド（第一〜第五世界）はシーズンキャラで遊べます。'); return; }
         let selId = worldStages()[0].id;
         let selDiff = Math.min(window.STAGE_DATA.DIFFS.length - 1, parseInt(hack.lastDiff, 10) || 0);
         // エクストリーム以上は、ひとつ下の難易度でそのステージをクリアしていると解放される
