@@ -12,13 +12,13 @@
     // tier: 出てくる目安のレベル帯（武器と同じ 1〜46）。mult: 威力の倍率（武器の攻撃力 × プレイヤーの攻撃倍率に対して）。cd: 秒
     const BASES = [
         // ---- 一定時間ごと ----
-        { id: 'ac_thunder_ring', name: '雷光のリング', icon: '⚡', tier: 1, mod: { energy: 3 } },
+        { id: 'ac_thunder_ring', name: '雷光のリング', icon: '⚡', tier: 1, mod: { energyGain: 30 } },
         { id: 'ac_meteor_brooch', name: '流星のブローチ', icon: '☄️', tier: 8, mod: { dmg: .08 } },
         { id: 'ac_flame_pendant', name: '炎帝のペンダント', icon: '🔥', tier: 3, mod: { burn: .25 } },
         { id: 'ac_frost_earring', name: '氷結のイヤリング', icon: '❄️', tier: 4, mod: { slow: 1 } },
         { id: 'ac_whirl_bracelet', name: '旋風のブレスレット', icon: '🌪️', tier: 6, mod: { move: .08, dashCdr: .08 } },
         { id: 'ac_quake_anklet', name: '地鳴りの足輪', icon: '🌋', tier: 10, mod: { dr: .08 } },
-        { id: 'ac_stardust_ring', name: '星屑の指輪', icon: '✨', tier: 2, mod: { energy: 2 } },
+        { id: 'ac_stardust_ring', name: '星屑の指輪', icon: '✨', tier: 2, mod: { energyGain: 20 } },
         { id: 'ac_viper_bangle', name: '毒蛇の腕輪', icon: '☠️', tier: 5, mod: { poison: .2, poisonImm: 1 } },
         { id: 'ac_halo_circlet', name: '光輪のサークレット', icon: '😇', tier: 12, mod: { regen: .006 } },
         { id: 'ac_gravity_magatama', name: '重力の勾玉', icon: '🕳️', tier: 16, mod: { dr: .06, dmg: .04 } },
@@ -47,12 +47,12 @@
         { id: 'ac_phoenix_feather', name: '不死鳥の羽根', icon: '🪶', tier: 14, mod: { revive: .3 } },
         { id: 'ac_last_stand', name: '背水の勾玉', icon: '🌀', tier: 10, mod: { lowDr: .2 } },
         // ---- スキルを使ったとき（確率）----
-        { id: 'ac_mage_ring', name: '魔導の指輪', icon: '💍', tier: 5, mod: { energy: 2, hurtEnergy: 8 } },
+        { id: 'ac_mage_ring', name: '魔導の指輪', icon: '💍', tier: 5, mod: { energyGain: 20, hurtEnergy: 8 } },
         { id: 'ac_resonance_bangle', name: '共鳴の腕輪', icon: '🔔', tier: 11, mod: { hurtEnergy: 14 } },
-        { id: 'ac_astral_crown', name: '星読みの冠', icon: '👑', tier: 20, mod: { energy: 3, dmg: .05 } }
+        { id: 'ac_astral_crown', name: '星読みの冠', icon: '👑', tier: 20, mod: { energyGain: 30, dmg: .05 } }
     ];
     // 効果の説明（%表示の項目は値を100倍して出す）。fixed の項目はレア度で変わらない
-    const LABEL = { move: ['移動速度', '+', '%'], dashCdr: ['ダッシュの待ち時間', '-', '%'], dashDist: ['ダッシュの距離', '+', '%'], iframe: ['被弾後の無敵時間', '+', '秒'], dr: ['受けるダメージ', '-', '%'], lowDr: ['HP30%以下で受けるダメージ', '-', '%'], dmg: ['与えるダメージ', '+', '%'], crit: ['ダメージが2倍になる確率', '+', '%'], burn: ['攻撃に燃焼を付ける（強さ', '', '%）'], poison: ['攻撃に毒を付ける（強さ', '', '%）'], slow: ['攻撃で敵を鈍足にする'], poisonImm: ['毒を受けない'], stunCut: ['スタン時間', '-', '%'], regen: ['毎秒HPを回復', '+', '%'], leech: ['敵を倒すとHPを回復', '+', '%'], energy: ['毎秒エネルギー回復', '+', ''], killEnergy: ['敵を倒すとエネルギー', '+', ''], hurtEnergy: ['攻撃を受けるとエネルギー', '+', ''], hurtDmg: ['被弾後5秒間、与えるダメージ', '+', '%'], hurtMove: ['被弾後3秒間、移動速度', '+', '%'], barrier: ['8秒間被弾しないとバリア（最大HPの', '', '%）'], revive: ['倒れる攻撃を受けても復活する（90秒に1回・HP', '', '%）'] };
+    const LABEL = { move: ['移動速度', '+', '%'], dashCdr: ['ダッシュの待ち時間', '-', '%'], dashDist: ['ダッシュの距離', '+', '%'], iframe: ['被弾後の無敵時間', '+', '秒'], dr: ['受けるダメージ', '-', '%'], lowDr: ['HP30%以下で受けるダメージ', '-', '%'], dmg: ['与えるダメージ', '+', '%'], crit: ['ダメージが2倍になる確率', '+', '%'], burn: ['攻撃に燃焼を付ける（強さ', '', '%）'], poison: ['攻撃に毒を付ける（強さ', '', '%）'], slow: ['攻撃で敵を鈍足にする'], poisonImm: ['毒を受けない'], stunCut: ['スタン時間', '-', '%'], regen: ['毎秒HPを回復', '+', '%'], leech: ['敵を倒すとHPを回復', '+', '%'], energyGain: ['エネルギーの溜まりやすさ', '+', '%'], killEnergy: ['敵を倒すとエネルギー', '+', ''], hurtEnergy: ['攻撃を受けるとエネルギー', '+', ''], hurtDmg: ['被弾後5秒間、与えるダメージ', '+', '%'], hurtMove: ['被弾後3秒間、移動速度', '+', '%'], barrier: ['8秒間被弾しないとバリア（最大HPの', '', '%）'], revive: ['倒れる攻撃を受けても復活する（90秒に1回・HP', '', '%）'] };
     const FIXED = { slow: 1, poisonImm: 1, stunCut: 1 };
     // レア度と個体値による効果の伸び（威力の差の半分だけ効く：最大で約1.6倍）
     function modsOf(a) {

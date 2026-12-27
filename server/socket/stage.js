@@ -113,6 +113,33 @@ module.exports = function (io) {
         emitRoom(r);
     }
 
+    // ランク戦：待っている部屋どうしを、定期的に組み直す（部屋に入る瞬間しか照合しないと、別々の部屋で待ち続けてしまう）
+    function mergeRankRooms() {
+        const open = [...rooms.values()].filter(r => isRankStage(r.stageId) && r.state === "lobby" && r.members.length < maxOf(r))
+            .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        for (let i = 0; i < open.length; i++) {
+            const to = open[i];
+            for (let j = i + 1; j < open.length && rooms.has(to.id) && to.state === "lobby"; j++) {
+                const from = open[j];
+                if (!rooms.has(from.id) || from.stageId !== to.stageId || to.members.length + from.members.length > maxOf(to)) continue;
+                if (Math.abs(roomAvgPts(to) - roomAvgPts(from)) > Math.max(rankRange(to), rankRange(from))) continue;
+                if (from.members.some(m => to.members.some(n => n.id === m.id))) continue;
+                rooms.delete(from.id);
+                from.members.forEach(m => {
+                    const sk = io.sockets.sockets.get(m.sid);
+                    if (!sk) return;
+                    sk.leave("stage:" + from.id); sk.join("stage:" + to.id);
+                    socketRoom.set(m.sid, to.id);
+                    to.members.push(m);
+                });
+                emitRoom(to);
+                if (to.members.length >= maxOf(to)) setTimeout(() => { if (to.state === "lobby" && to.members.length >= maxOf(to)) { startRoom(io, to); emitRoom(to); } }, 1500);
+            }
+        }
+    }
+    const mergeTimer = setInterval(mergeRankRooms, 2000);
+    if (mergeTimer.unref) mergeTimer.unref();
+
     function addMember(socket, r, player) {
         leave(socket);
         const id = cleanName(player && player.id, 60);
@@ -175,8 +202,8 @@ module.exports = function (io) {
             let target = null;
             const wantFloor = cleanFloor(data.startFloor);
             const myPts = Rank.pts(cleanName(data.player && data.player.id, 60)), ranked = isRankStage(sid);
-            rooms.forEach(r => { if (!target && ranked && r.stageId === sid && r.state === "lobby" && r.members.length < maxOf(r) && Math.abs(roomAvgPts(r) - myPts) <= rankRange(r) && !r.members.some(m => m.lv > 0 && cleanLv(data.player && data.player.lv) > 0 && Math.abs(m.lv - cleanLv(data.player.lv)) > MAX_LV_GAP)) target = r; });      // ランク戦：ポイントの近い部屋（待つほど範囲が広がる）
-            if (!ranked) rooms.forEach(r => { if (!target && r.stageId === sid && (r.diff || 0) === cleanDiff(data.diff) && (r.startFloor || 1) === wantFloor && r.state === "lobby" && r.members.length < maxOf(r) && !r.members.some(m => m.lv > 0 && cleanLv(data.player && data.player.lv) > 0 && Math.abs(m.lv - cleanLv(data.player.lv)) >= MAX_LV_GAP)) target = r; });      // クイック参加は、同じスタート階層の部屋だけ
+            rooms.forEach(r => { if (!target && ranked && r.stageId === sid && r.state === "lobby" && r.members.length < maxOf(r) && Math.abs(roomAvgPts(r) - myPts) <= rankRange(r) && !r.members.some(m => m.lv > 0 && cleanLv(data.player && data.player.lv) > 0 && Math.abs(m.lv - cleanLv(data.player.lv)) > MAX_LV_GAP && !(m.lv >= LV_GAP_FREE && cleanLv(data.player.lv) >= LV_GAP_FREE))) target = r; });      // ランク戦：ポイントの近い部屋（待つほど範囲が広がる）
+            if (!ranked) rooms.forEach(r => { if (!target && r.stageId === sid && (r.diff || 0) === cleanDiff(data.diff) && (r.startFloor || 1) === wantFloor && r.state === "lobby" && r.members.length < maxOf(r) && !r.members.some(m => m.lv > 0 && cleanLv(data.player && data.player.lv) > 0 && Math.abs(m.lv - cleanLv(data.player.lv)) > MAX_LV_GAP && !(m.lv >= LV_GAP_FREE && cleanLv(data.player.lv) >= LV_GAP_FREE))) target = r; });      // クイック参加は、同じスタート階層の部屋だけ
             if (!target) {
                 target = { id: newRoomId(), stageId: sid, diff: cleanDiff(data.diff), startFloor: wantFloor, hostId: cleanName(data.player && data.player.id, 60), state: "lobby", members: [], createdAt: Date.now() };
                 rooms.set(target.id, target);

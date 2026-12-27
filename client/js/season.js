@@ -177,9 +177,11 @@
 
     // ---------- 解放ルール（シーズンキャラだけ制限される）----------
     function openWeek(table, id, dflt) { return (table && table[id] != null) ? table[id] : dflt; }
+    // 超次元キャラは、シーズンキャラと同じステージ（シーズンワールド）を遊ぶ
+    function playsSeasonStages() { const a = load().active; return a === 'season' || a === 'dimension'; }
     function canEnterWorld(worldId) {
         const w = (window.STAGE_DATA && window.STAGE_DATA.WORLDS || []).find(x => x.id === worldId);
-        const seasonChar = isSeasonChar();
+        const seasonChar = playsSeasonStages();
         if (w && w.standardOnly) return !seasonChar;         // スタンダードワールドはスタンダードキャラだけ
         if (w && w.anyChar) return true;                      // 無限回廊は、どちらのキャラでも入れる（解放条件は進行状況で判定）
         if (!seasonChar) return STANDARD_CAN_PLAY_SEASON_WORLDS;   // シーズンワールドはシーズンキャラだけ
@@ -210,9 +212,9 @@
     function canEnterStage(stage, diffIdx) {
         if (stage && stage.pvp) return { ok: true };         // オンラインマッチはどちらのキャラでも遊べる
         if (stage && stage.anyChar) return { ok: true };       // 無限回廊：どちらのキャラでも、いつでも入れる
-        if (stage && stage.standardOnly && isSeasonChar()) return { ok: false, reason: 'このステージは、スタンダードキャラ専用（スタンダードワールド）です。' };
+        if (stage && stage.standardOnly && playsSeasonStages()) return { ok: false, reason: 'このステージは、スタンダードキャラ専用（スタンダードワールド）です。' };
         const wid = stage ? (stage.world || 1) : 1;
-        if (!isSeasonChar() && !(stage && stage.standardOnly) && !STANDARD_CAN_PLAY_SEASON_WORLDS) return { ok: false, reason: 'シーズンワールドは、シーズンキャラで遊べます。スタンダードキャラは「スタンダードワールド」へ！' };
+        if (!playsSeasonStages() && !(stage && stage.standardOnly) && !STANDARD_CAN_PLAY_SEASON_WORLDS) return { ok: false, reason: 'シーズンワールドは、シーズンキャラで遊べます。スタンダードキャラは「スタンダードワールド」へ！' };
         if (!canEnterWorld(wid)) return { ok: false, reason: '第' + wid + '世界は、シーズン' + worldOpenWeek(wid) + '週目から解放されます。' };
         if (!canUseDiff(diffIdx || 0)) return { ok: false, reason: 'この難易度は、シーズン' + diffOpenWeek(diffIdx) + '週目から解放されます。' };
         return { ok: true };
@@ -646,7 +648,7 @@
     window.SeasonSys = {
         dimension: { active: () => load().active === 'dimension', has: () => hasSlot(load(), 'dimension'), start: startDimension, leave: leaveDimension },
         SEASONS: SEASONS, SCHEDULE: SCHEDULE,
-        isSeasonChar: isSeasonChar, studyMultiplier: studyMultiplier, currentDef: currentDef, state: myState,
+        isSeasonChar: isSeasonChar, playsSeasonStages: playsSeasonStages, studyMultiplier: studyMultiplier, currentDef: currentDef, state: myState,
         canEnterWorld: canEnterWorld, worldOpenWeek: worldOpenWeek, canUseDiff: canUseDiff, diffOpenWeek: diffOpenWeek,
         gateDiffReq: gateDiffReq, pvpEventOpen: pvpEventOpen, canEnterStage: canEnterStage,
         openPanel: openPanel, openWorldSelect: openWorldSelect, switchTo: switchTo, startSeasonChar: startSeasonChar, mergeSeason: mergeSeason, now: now,
