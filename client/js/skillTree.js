@@ -609,6 +609,14 @@ function unlockSkillNode(player, nodeId) {
 }
 
 // スキルノードの効果を取得
+// ノードをidで引くための索引。毎回 nodes.find で探すと、習得数×ノード数の計算になり、装備画面などが固まるため
+let skillNodeIndex = null, skillNodeIndexSize = -1;
+function skillNodeById(id) {
+    const nodes = SKILL_TREE.nodes;
+    if (skillNodeIndexSize !== nodes.length) { skillNodeIndex = new Map(nodes.map(n => [n.id, n])); skillNodeIndexSize = nodes.length; }
+    return skillNodeIndex.get(id);
+}
+
 function getSkillNodeEffects(player) {
     player = initializeSkillData(player);
     
@@ -629,7 +637,7 @@ function getSkillNodeEffects(player) {
     if (!skillTree) return effects;
     
     for (const nodeId of playerTreeData.unlockedNodes || []) {
-        const node = skillTree.nodes.find(n => n.id === nodeId);
+        const node = skillNodeById(nodeId);
         if (!node) continue;
         
         if (node.type === "stat" || node.type === "passive" || node.type === "keystone") {

@@ -343,7 +343,10 @@
         const o = GLYPH_OWNER[key]; if (!o) return false;
         const st = state(); return nodeActive(st, o.cls, { id: o.cls + ':g' + (o.idx + 1), idx: o.idx });
     }
-    function unlockedGlyphKeys() { return Object.keys(GLYPH_OWNER).filter(isGlyphUnlocked); }
+    function unlockedGlyphKeys() {      // プレイヤーデータの読み込みは1回だけ（キーごとに読むと、装備の変更が重くなる）
+        const st = state();
+        return Object.keys(GLYPH_OWNER).filter(key => { const o = GLYPH_OWNER[key]; return nodeActive(st, o.cls, { id: o.cls + ':g' + (o.idx + 1), idx: o.idx }); });
+    }
     function glyphScale(key) { const o = GLYPH_OWNER[key]; return o ? scaleOf(o.cls) : 0; }
 
     // 解放できるか

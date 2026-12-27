@@ -179,7 +179,10 @@
         return ws[0].id;
     }
     function ensureSkill(w) {      // 神話の武器にスキルが無ければ抽選する
-        if (!w || !w.custom || w.rarity !== 'mythic' || !global.WSkill) return null;
+        if (!w || !(w.mythicId || (w.custom && w.rarity === 'mythic')) || !global.WSkill) return null;
+        // 内蔵の神話武器：素材を注がないので、武器ごとに決まった専用の武器スキルを持つ
+        const FIX = { eternal_serenity: 'm_holy_moon', twin_sirius: 'p_speed_gale_speed_wing', orbit: 'd_holy_magic', grandia: 'm_power_dragon', muMyou_katana: 'p_dark_shadow_dark_death', brionac: 'd_holy_thunder', freikugel: 'd_dark_luck', asura_fist: 'd_power_speed', thanatos: 'm_dark_death', artemis: 'm_luck_star', legend_unbreakable: 'p_guard_shell_guard_stone', legend_duality: 'd_dark_holy', legend_eater: 'm_poison_venom', legend_increase: 'd_dark_speed', legend_necromance: 'm_dark_shadow', legend_relainbar: 'm_magic_arcane', legend_abyss: 'm_ice_abyss', legend_ricochet: 'm_thunder_field', legend_darkness: 'd_dark_magic', legend_gatekeeper: 'm_holy_celestial', legend_fusion: 'm_fire_solar', xmas_bag: 'm_luck_gold', yggdrasil: 'm_heal_worldtree' };
+        if (!w.custom && FIX[w.mythicId] && WSkill.get(FIX[w.mythicId])) { if (!w.wsk || w.wsk.id !== FIX[w.mythicId]) w.wsk = { id: FIX[w.mythicId], at: 0, n: 1 }; return w.wsk.id; }
         // 以前の抽選式で万象になった武器は、条件を満たさなければ1回だけ無料で引き直す
         const unfair = w.wsk && w.wsk.id === 'prism' && !prismOk(profile(w));
         if (w.wsk && WSkill.get(w.wsk.id) && !unfair) return w.wsk.id;
