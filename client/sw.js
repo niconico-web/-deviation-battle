@@ -2,7 +2,11 @@
 
 // Keep installation lightweight. Large game modules are cached on first use,
 // rather than downloading the entire game before the service worker activates.
+<<<<<<< HEAD
 const CACHE_NAME = 'school-battle-cache-v191';
+=======
+const CACHE_NAME = 'school-battle-cache-v188';
+>>>>>>> 20a8c9a95dc74229f6b0ff26bb294f5e37a2823b
 const SHELL_ASSETS = ['/manifest.json', '/css/style.css'];
 
 self.addEventListener('install', (event) => {
