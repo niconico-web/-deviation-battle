@@ -4378,15 +4378,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const now = performance.now() / 1000, fl = e.flash > 0, r = e.r, bob = Math.sin(now * 2.2) * 5;
         ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(e.x, e.y + r * 0.9, r * 0.95, r * 0.38, 0, 0, 7); ctx.fill();
         for (let i = 0; i < 5; i++) { const a = now * 1.4 + i * 1.2566; ctx.globalAlpha = 0.75; ctx.fillStyle = '#c9b8ff'; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * r * 1.25, e.y - r * 0.2 + bob + Math.sin(a * 1.3) * r * 0.5, 7, 0, 7); ctx.fill(); }      // まわりを漂う魂
-        ctx.globalAlpha = 1; ctx.save(); ctx.translate(e.x, e.y + bob);
-        ctx.fillStyle = fl ? '#fff' : '#2a1a47'; ctx.beginPath(); ctx.moveTo(-r * 0.9, r * 0.9); ctx.quadraticCurveTo(-r * 1.0, -r * 0.2, 0, -r * 1.05); ctx.quadraticCurveTo(r * 1.0, -r * 0.2, r * 0.9, r * 0.9); for (let i = 0; i < 6; i++) ctx.lineTo(r * 0.9 - (i + 0.5) * r * 0.3, r * (i % 2 ? 0.9 : 1.1)); ctx.closePath(); ctx.fill();      // ぼろぼろのローブ
-        ctx.strokeStyle = '#a070ff'; ctx.lineWidth = 3; ctx.stroke();
-        ctx.fillStyle = fl ? '#fff' : '#e9e4d2'; ctx.beginPath(); ctx.arc(0, -r * 0.45, r * 0.38, 0, 7); ctx.fill();      // 頭蓋骨
-        ctx.fillStyle = '#14121c'; [-1, 1].forEach(sd => { ctx.beginPath(); ctx.arc(sd * r * 0.15, -r * 0.5, r * 0.1, 0, 7); ctx.fill(); }); ctx.fillRect(-r * 0.12, -r * 0.28, r * 0.24, r * 0.08);
-        ctx.fillStyle = '#c06aff'; [-1, 1].forEach(sd => { ctx.beginPath(); ctx.arc(sd * r * 0.15, -r * 0.5, r * 0.04, 0, 7); ctx.fill(); });
-        ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(r * 0.85, r * 0.9); ctx.lineTo(r * 0.85, -r * 0.9); ctx.stroke();      // 杖
-        ctx.fillStyle = '#c06aff'; ctx.beginPath(); ctx.arc(r * 0.85, -r * 1.0, r * 0.16, 0, 7); ctx.fill();
-        ctx.restore();
+    ctx.globalAlpha = 1;
+    CreatureRig.draw(ctx, { id: e.id + 'necro', x: e.x, y: e.y + bob, r: r * 0.9, def: {} }, { kind: 'human', key: 'necro', left: me.x < e.x, flash: fl, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0 });
     }
 
     // ================= 大討伐戦 第五幕：機械真王・リレインバー =================
@@ -4469,12 +4462,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const now = performance.now() / 1000, fl = e.flash > 0, r = e.r, crash = !!G.crash, hv = crash ? 0 : 46 + Math.sin(now * 1.7) * 6;
         ctx.fillStyle = 'rgba(0,0,0,' + (crash ? 0.35 : 0.22) + ')'; ctx.beginPath(); ctx.ellipse(e.x, e.y + r * 0.9, r * (crash ? 1.1 : 0.8), r * 0.4, 0, 0, 7); ctx.fill();      // 空を飛んでいる間は、地面に影だけ
         ctx.save(); ctx.translate(e.x, e.y - hv);
-        if (!crash) { const f = 0.6 + 0.4 * Math.sin(now * 30); ctx.fillStyle = '#ff9a3a'; [-1, 1].forEach(sd => { ctx.beginPath(); ctx.moveTo(sd * r * 0.45 - 9, r * 0.55); ctx.lineTo(sd * r * 0.45 + 9, r * 0.55); ctx.lineTo(sd * r * 0.45, r * (0.9 + 0.5 * f)); ctx.closePath(); ctx.fill(); }); }
-        ctx.fillStyle = fl ? '#fff' : (crash ? '#4a4f5c' : '#7d8799'); ctx.strokeStyle = '#2b3040'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(-r * 1.5, r * 0.1); ctx.lineTo(-r * 0.6, -r * 0.35); ctx.lineTo(r * 0.6, -r * 0.35); ctx.lineTo(r * 1.5, r * 0.1); ctx.lineTo(r * 0.7, r * 0.5); ctx.lineTo(-r * 0.7, r * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();      // 翼と船体
-        ctx.fillStyle = fl ? '#fff' : (crash ? '#3a3f4c' : '#a9b4c9'); ctx.beginPath(); ctx.ellipse(0, -r * 0.1, r * 0.55, r * 0.5, 0, 0, 7); ctx.fill(); ctx.stroke();
-        const glow = crash ? 0.2 : 0.6 + 0.4 * Math.sin(now * 4); ctx.fillStyle = 'rgba(255,70,60,' + glow + ')'; ctx.beginPath(); ctx.arc(0, -r * 0.1, r * 0.22, 0, 7); ctx.fill();      // 赤い核
-        ctx.fillStyle = '#14121c'; ctx.fillRect(-r * 0.35, -r * 0.42, r * 0.7, r * 0.1);
+    BossRig.draw(ctx, 'machine', e, 0, 0, r / 70, { crash: crash, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, flash: fl });
         if (G.bar > 0) { ctx.globalAlpha = 0.55 + 0.3 * Math.sin(now * 20); ctx.strokeStyle = '#7fd8ff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, 0, r * 1.7, 0, 7); ctx.stroke(); ctx.fillStyle = 'rgba(127,216,255,0.15)'; ctx.fill(); ctx.globalAlpha = 1; }
         ctx.restore();
         if (crash) { ctx.fillStyle = 'rgba(60,60,70,0.5)'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(e.x + Math.sin(now * 2 + i * 2) * 20, e.y - 30 - ((now * 40 + i * 25) % 90), 14 + i * 3, 0, 7); ctx.fill(); } }
@@ -4608,12 +4596,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(e.x, e.y + r * 0.95, r * 0.9, r * 0.32, 0, 0, 7); ctx.fill();
         for (let i = 0; i < 6; i++) { const a = now * 0.8 + i * 1.047; ctx.globalAlpha = 0.6; ctx.fillStyle = '#e9c9a0'; ctx.beginPath(); ctx.arc(e.x + Math.cos(a) * r * 1.5, e.y + Math.sin(a) * r * 0.5, 9, 0, 7); ctx.fill(); ctx.fillRect(e.x + Math.cos(a) * r * 1.5 - 7, e.y + Math.sin(a) * r * 0.5 + 8, 14, 16); }      // 周りをぐるぐる回る、小さなニンゲンたち
         ctx.globalAlpha = 1; ctx.save(); ctx.translate(e.x, e.y);
-        ctx.fillStyle = fl ? '#fff' : '#7a1d2a'; ctx.beginPath(); ctx.moveTo(-r * 1.0, r * 0.95); ctx.lineTo(-r * 0.5, -r * 0.2); ctx.lineTo(r * 0.5, -r * 0.2); ctx.lineTo(r * 1.0, r * 0.95); ctx.closePath(); ctx.fill();      // マント
-        ctx.fillStyle = fl ? '#fff' : '#3a3550'; ctx.fillRect(-r * 0.4, -r * 0.2, r * 0.8, r * 0.95);      // 服
-        ctx.fillStyle = fl ? '#fff' : '#f0c9a0'; ctx.beginPath(); ctx.arc(0, -r * 0.55, r * 0.4, 0, 7); ctx.fill();      // 顔
-        ctx.fillStyle = '#14121c'; [-1, 1].forEach(sd => { ctx.beginPath(); ctx.arc(sd * r * 0.15, -r * 0.58, r * 0.06, 0, 7); ctx.fill(); }); ctx.fillRect(-r * 0.15, -r * 0.4, r * 0.3, r * 0.05);
-        ctx.fillStyle = '#ffcf6a'; ctx.beginPath(); ctx.moveTo(-r * 0.42, -r * 0.8); ctx.lineTo(-r * 0.42, -r * 1.2); ctx.lineTo(-r * 0.2, -r * 0.95); ctx.lineTo(0, -r * 1.3); ctx.lineTo(r * 0.2, -r * 0.95); ctx.lineTo(r * 0.42, -r * 1.2); ctx.lineTo(r * 0.42, -r * 0.8); ctx.closePath(); ctx.fill();      // 王冠
-        ctx.strokeStyle = '#d8dce8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(r * 0.7, r * 0.8); ctx.lineTo(r * 1.3, -r * 0.9); ctx.stroke(); ctx.strokeStyle = '#ffcf6a'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(r * 0.62, r * 0.55); ctx.lineTo(r * 0.82, r * 0.62); ctx.stroke();      // 剣
+    CreatureRig.draw(ctx, { id: e.id + 'ningen', x: 0, y: 0, r: r * 0.9, def: {} }, { kind: 'human', key: 'ningen', left: me.x < e.x, flash: fl, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0 });
         if (e.enraged) { ctx.globalAlpha = 0.35 + 0.2 * Math.sin(now * 10); ctx.strokeStyle = '#ffcf6a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r * 1.6, 0, 7); ctx.stroke(); }
         ctx.restore(); ctx.globalAlpha = 1;
     }
@@ -4772,6 +4755,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function animDraw() {
         const dot = (x, y, s, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), Math.ceil(s), Math.ceil(s)); };
         (G.an || []).forEach(m => {
+        if (window.CreatureRig) { CreatureRig.poke(GMK); if (window.BossRig) BossRig.poke(GMK); }
             const k = m[0], x = m[1], y = m[2], a = m[3], u = 1 - m[4] / m[5], len = m[6], wind = (m[5] - 0.35) / m[5];
             const s = Math.max(0, Math.min(1, (u - wind * 0.8) / Math.max(0.05, 1 - wind * 0.8)));      // 0=ためている / 1=振り切った
             if (k === 'tent') {      // 持ち上がって、うねりながら叩きつける
@@ -6696,8 +6680,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     function drawEnemy0(e) {
         if (e.arch === 'raid2' && window.RAID2_ART) {      // 立ち絵とHPバー
-            const W = 220; RAID2_ART.draw(ctx, GMK, e.x, e.y + Math.sin(run.time * 2) * 6, 13);
-            ctx.fillStyle = '#000a'; ctx.fillRect(e.x - W / 2, e.y - 130, W, 12); ctx.fillStyle = '#ff5a5a'; ctx.fillRect(e.x - W / 2, e.y - 130, W * Math.max(0, e.hp / e.maxHp), 12);
+            const W = 220; if (GMK === 'keeper' && window.BossRig) BossRig.draw(ctx, 'keeper', e, e.x, e.y, 1.15, { mode: G.mode | 0, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, flash: e.flash > 0 }); else CreatureRig.draw(ctx, { id: e.id, x: e.x, y: e.y, r: 60, def: {} }, { kind: GMK === 'kraken' ? 'kraken' : 'human', key: GMK, left: me.x < e.x, flash: e.flash > 0, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0 });
+            ctx.fillStyle = '#000a'; ctx.fillRect(e.x - W / 2, e.y - (GMK === 'keeper' ? 205 : 130), W, 12); ctx.fillStyle = '#ff5a5a'; ctx.fillRect(e.x - W / 2, e.y - (GMK === 'keeper' ? 205 : 130), W * Math.max(0, e.hp / e.maxHp), 12);
             return;
         }
         if (e.pvp) return;   // 対人戦の相手は drawPlayer で描く
@@ -6717,13 +6701,15 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const pxE = !!(window.SBPix && SBPix.on() && !e.boss && SBPix.hasEnemy(e.arch));      // ドット絵で描く敵
         const qpx = (e.boss && e.def.qpix && window.SBPix && SBPix.prepTex) ? (e.def._qsp || (e.def._qsp = SBPix.prepTex(e.def.qpix))) : null;      // クエスト：依頼者が描いたボスのドット絵
         const pxB = !!qpx || !!(window.SBPix && SBPix.on() && SBPix.drawBoss && e.boss);      // ドット絵で描くボス
-        const rig = !!(e.boss && window.DragonRig && DragonRig.is(e.def.name)); const mxf = (!rig && (!e.boss || e.mel) && e.ma > 0); if (mxf) { ctx.save(); meleeBodyXf(e); }      // 攻撃モーション中の体の変形（溜め・伸び・のけぞり）
+        const rig = !!(e.boss && window.DragonRig && DragonRig.is(e.def.name)); const crk = !rig && window.CreatureRig ? CreatureRig.kindOf(e.def.name) : null; const mxf = (!rig && !crk && (!e.boss || e.mel) && e.ma > 0); if (mxf) { ctx.save(); meleeBodyXf(e); }      // 攻撃モーション中の体の変形（溜め・伸び・のけぞり）
         ctx.fillStyle = fl ? '#fff' : (e.def.color || '#a44'); ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); if (!pxE && !pxB) ctx.fill(); ctx.globalAlpha = 1;
         if (qpx) { SBPix.drawTex(ctx, qpx, e.x, e.y, 0, Math.max(1, Math.round(e.r * 2 / Math.max(qpx.cols, qpx.rows)))); if (fl) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill(); } }
-        else if (rig) DragonRig.draw(ctx, e, { move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.mv ? e.mv.ang : (e.mvn ? e.mva : (e.ma ? e.maim : null)), ma: e.mel ? e.ma | 0 : 0, p: e.mel && e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
+        else if (rig && window.BossRig && /双界の覇竜/.test(e.def.name)) BossRig.draw(ctx, 'duality', e, e.x, e.y, e.r / 62, { ph: G.ph === 2 ? 2 : 1, move: e.mv ? e.mv.def.id : (e.mvn || null), ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, flash: fl });
+        else if (rig) DragonRig.draw(ctx, e, { move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.mv ? e.mv.ang : (e.mvn ? e.mva : (e.ma ? e.maim : null)), ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
+        else if (crk) CreatureRig.draw(ctx, e, { kind: crk, color: e.def.color, move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.maim, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
         else if (pxB) SBPix.drawBoss(ctx, e.x, e.y, e.r, e.def.name, e.def.icon, e.def.color, { flash: fl, left: me.x < e.x });
-        if (pxE) SBPix.drawEnemy(ctx, e.x, e.y, e.r, e.arch, e.def.color || '#a44', { flash: fl, left: me.x < e.x, seed: (e.id | 0) * 1.7, now: performance.now() });
-        if (e.boss && !rig) { ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 3; ctx.stroke(); }
+        if (pxE && !rig && !crk) SBPix.drawEnemy(ctx, e.x, e.y, e.r, e.arch, e.def.color || '#a44', { flash: fl, left: me.x < e.x, seed: (e.id | 0) * 1.7, now: performance.now() });
+        if (e.boss && !rig && !crk) { ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 3; ctx.stroke(); }
         if (e.inv) { ctx.strokeStyle = 'rgba(127,255,212,0.9)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 9, 0, 7); ctx.stroke(); }
         if (GMK === 'dimension' && e.boss && !e.echo && G.dp === 1 && G.dc > 0) {      // 6つの核（周回）
             const tn = performance.now() / 1000;

@@ -1,5 +1,6 @@
 // フレイムドラゴンの骨格アニメーション（点のつながり＋ドット化）。描画だけで当たり判定は変えない。
 (function () {
+    const BASE = {};
     const PX = 2.6, W = 210, H = 150, CX = 100, CY = 90;            // ドットの粗さと、下描きキャンバスの大きさ
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d', { willReadFrequently: true });
@@ -54,8 +55,15 @@
     }
     const states = new Map();
     /* o: { move:技ID, ang:向き, ma:近接の段階, p:その進み具合, left, flash } */
+    // 色違いの竜と、翼なしの獣（狼・犬・獅子）
+    const PALS = [[/双界/, ['#3a1048', '#7a2a8a', '#b048b0', '#ff90e0']], [/フロスト|氷/, ['#12304a', '#2f6f9f', '#5fa8d8', '#bfe8ff']], [/屍|虚無|終焉|アビス/, ['#1c1230', '#44306a', '#6a50a0', '#a080e0']], [/次元|バハムート|星/, ['#101848', '#2a3a9a', '#4a68d0', '#80c0ff']]];
+    const isDragon = n => /ドラゴン|竜|バハムート/.test(n || '') && !/騎士|近衛|蒸気/.test(n || '');
+    const isBeast = n => /ウルフ|狼|猟犬|番犬|溶岩犬|の獅子|索引の獣|蜃気楼の獣|深淵の獣|形無き獣/.test(n || '');
     function draw(ctx, e, o) {
-        const now = performance.now() / 1000, s = e.r / 36;      // 36 を小さくすると見た目が大きくなる
+        const name = e.def.name, beast = isBeast(name), pal = (PALS.find(x => x[0].test(name || '')) || [])[1] || (beast ? ['#2c2630', '#66606e', '#8e8896', '#c8c4d0'] : null);
+        if (!BASE.body) Object.assign(BASE, C);
+        Object.assign(C, BASE); if (pal) [C.dark, C.body, C.lit, C.hot] = pal;
+        const now = performance.now() / 1000, s = e.r / (isBeast(e.def.name) ? 46 : 36);      // 36 を小さくすると見た目が大きくなる
         let S = states.get(e.id); if (!S || now - S.seen > 1) states.set(e.id, S = { x: e.x, y: e.y, seen: now, ph: 0, w: 0 });
         const moved = Math.hypot(e.x - S.x, e.y - S.y), dt = Math.min(0.1, now - S.seen); S.x = e.x; S.y = e.y; S.seen = now;
         if (dt > 0) S.w += (clamp(moved / dt / 40) - S.w) * Math.min(1, dt * 8);
@@ -91,15 +99,16 @@
         const bob = Math.sin(S.ph * Math.PI * 4) * 3 * walk + br * 1.5;
         const sh = [30 + lean, -8 + bob], hip = [-46 + lean * 0.4, -2 - bob * 0.6], hd = [neck[0] + lean + 30, neck[1] - 6 + bob];
         tail += Math.sin(S.ph * Math.PI * 2) * 10 * walk;
-        wing(sh[0] - 8, sh[1] - 18, flap, C.dark, '#2e0a1c');
+        if (!beast) wing(sh[0] - 8, sh[1] - 18, flap, C.dark, C.dark);
         leg([sh[0] + 14, sh[1] + 8], step(70, 0.5), false, C.dark); leg([hip[0] + 8, hip[1]], step(-32, 0), true, C.dark);
         chain([hip, [-105, 20], [-138, 46 - tail], [-134 - tail * 0.3, -6 - tail]], 19, 2, C.body, true);
-        chain([hip, [-24, -26 + bob], [2, -36 + bob], sh], 25, 31, C.body, true);
-        for (let i = 0; i < 10; i++) { const x = -40 + i * 8, y = -1 + bob * 0.5 + Math.sin(i / 9 * Math.PI) * 3; poly([[x, y], [x + 10, y - 1], [x + 8, y + 9], [x + 2, y + 9]], C.belly); }
-        chain([sh, [sh[0] + 36, sh[1] - 26], [hd[0] - 44, hd[1] - 2], hd], 23, 10, C.body, true);
+        chain([hip, [-24, -26 + bob], [2, -36 + bob], sh], 25, 31, C.body, !beast);
+        for (let i = 0; i < (beast ? 0 : 10); i++) { const x = -40 + i * 8, y = -1 + bob * 0.5 + Math.sin(i / 9 * Math.PI) * 3; poly([[x, y], [x + 10, y - 1], [x + 8, y + 9], [x + 2, y + 9]], C.belly); }
+        chain([sh, [sh[0] + 36, sh[1] - 26], [hd[0] - 44, hd[1] - 2], hd], 23, beast ? 14 : 10, C.body, !beast);
         leg([hip[0] - 4, hip[1] + 4], step(-52, 0.5), true, C.body);
         head(hd[0], hd[1], ha, open);
-        wing(sh[0] + 2, sh[1] - 20, flap, C.body, C.dark);
+        if (beast) for (const x of [-8, 6]) poly([[hd[0] + x - 7, hd[1] - 14], [hd[0] + x - 5, hd[1] - 36], [hd[0] + x + 7, hd[1] - 16]], C.body);
+        if (!beast) wing(sh[0] + 2, sh[1] - 20, flap, C.body, C.dark);
         leg([sh[0] + 2, sh[1] + 8], paw, false, C.body);
         // ドット化：半透明の縁をなくす（被弾中は白く）
         g.setTransform(1, 0, 0, 1, 0, 0);
@@ -114,6 +123,7 @@
             d[i] *= k; d[i + 1] *= k; d[i + 2] *= k;
             if (d[i] > 45) { if (!solid(x, y - 2)) { d[i] = 255; d[i + 1] = 122; d[i + 2] = 48; } else if (!solid(x, y + 2)) { d[i] *= 0.5; d[i + 1] *= 0.5; d[i + 2] *= 0.6; } }
         }
+        if (window.SBPixelize) window.SBPixelize(d, W, H);
         g.putImageData(im, 0, 0);
         ctx.save(); ctx.translate(e.x, e.y); ctx.scale(dir * s, s); ctx.imageSmoothingEnabled = false;
         ctx.drawImage(cv, -CX * PX, -CY * PX + e.r / s - 72, W * PX, H * PX);
@@ -129,5 +139,5 @@
             ctx.globalAlpha = 1;
         }
     }
-    window.DragonRig = { draw: draw, is: n => /フレイムドラゴン|ファイ[アヤ]ドラゴン/.test(n || '') };
+    window.DragonRig = { draw: draw, is: n => isDragon(n) || isBeast(n) };
 })();
