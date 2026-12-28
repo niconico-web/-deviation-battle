@@ -123,7 +123,7 @@
         if (S.ph !== o.ph) { if (o.ph === 2) S.flashAt = now; S.ph = o.ph; }
         S.seen = now;
         const curve = t => t < 0.6 ? -t / 0.6 : Math.max(0, 1 - (t - 0.6));
-        let A = o.ma === 1 ? -o.p : o.ma === 2 ? o.p : o.ma === 3 ? 1 - o.p : 0;
+        let A = SBMotion.curve(o.ma, o.p);
         if (acts[key] && now - acts[key] < 1.6) A = curve(now - acts[key]);
         if (o.move) A = curve(now - S.t0);
         g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(R, 0, 0, R, CX * R, CY * R); g.lineJoin = g.lineCap = 'round';
@@ -141,7 +141,7 @@
         const change = Math.max(0, 1 - (now - S.flashAt) / 1.5), k = s * (1 + change * 0.25);
         ctx.save(); ctx.translate(x, y); ctx.imageSmoothingEnabled = false;
         for (let i = 0; i < 36; i++) { const u = (now * 0.35 + i * 0.618) % 1; ctx.globalAlpha = 1 - u; ctx.fillStyle = key === 'keeper' ? '#fff2a0' : key === 'duality' ? (i % 2 ? '#ff7a30' : '#80e0ff') : '#60e0ff'; ctx.fillRect(Math.sin(i * 7.3) * 150 * s, (90 - u * 200) * s, 3 * s, 3 * s); }
-        ctx.globalAlpha = 1; ctx.drawImage(cv, -CX * k, -CY * k, W * k, H * k);
+        ctx.globalAlpha = 1; SBMotion.pose(ctx, A * 0.6, now, 0, 100 * s, 1.8 * s); SBMotion.trail(ctx, o.ma, cv, -CX * k, -CY * k, W * k, H * k, 1.8 * s); ctx.drawImage(cv, -CX * k, -CY * k, W * k, H * k);
         if (change) { ctx.globalAlpha = change; ctx.strokeStyle = '#fff'; ctx.lineWidth = 8 * change; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.arc(0, 0, (1 - change) * 130 * i * s, 0, 7); ctx.stroke(); } }
         ctx.restore();
     }

@@ -53,6 +53,9 @@
     const A = k => agg.stats[k] || 0;
     const AB = k => !!(agg.flags && agg.flags[k]);     // Tier4オーブの固有能力のうち、特別な処理が要るもの（hw-weapons.js の ORB_ABILITY_MAP）
     const T = HW.TYPES[weapon.type] || HW.TYPES.sword;
+    // 遠距離武器（弾・レーザー）：ジャストパリィ不可。弾切れでリロードし、その間は移動がとても遅くなる
+    const RANGED = T.kind === 'proj' || T.kind === 'lasers';
+    const RELOAD_SEC = 2.0, RELOAD_MOVE = 0.35, MAG_SIZE = 8;      // MAG_SIZE：遠距離武器の弾数（全部の武器で共通）
 
     // ---------- 定数 ----------
     const PVP = !!stage.pvp;                                  // オンラインマッチ（アクション対戦）
@@ -656,6 +659,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (e.code === 'Tab') { e.preventDefault(); toggleQuiz(); }
         if (e.code === 'KeyB' && !e.repeat) startGuard();
         if (e.code === 'KeyR' && !e.repeat) castUlt();
+        if (e.code === 'KeyT' && !e.repeat) startReload();
+        if (e.code === 'KeyQ' && !e.repeat) drinkPotion();
         if (e.code === 'KeyF' && !e.repeat) castWeaponSkill();      // 武器スキル（神話のオリジナル武器を装備しているとき）
         if (e.code === 'KeyE' && !e.repeat) doPulse();
         if (e.code === 'Space' && !e.repeat) doJump();
@@ -695,6 +700,20 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     document.getElementById('btnJump').addEventListener('pointerdown', (e) => { e.preventDefault(); doJump(); });
     document.getElementById('btnPulse').addEventListener('pointerdown', (e) => { e.preventDefault(); doPulse(); });
     if (CITY) document.getElementById('btnPulse').classList.add('on');      // 索敵パルスのボタンは、街マップ（ランク戦）だけ
+    if (RANGED && !document.getElementById('btnReload')) {      // スマホ用のリロードボタン
+        const st = document.createElement('style'); st.textContent = '#btnReload{display:none}html.touch #btnReload{display:block;width:48px;height:48px;font-size:.66rem;padding:0;right:calc(max(8px,env(safe-area-inset-right)) + 111px);bottom:calc(max(6px,env(safe-area-inset-bottom)) + 108px);background:rgba(255,160,80,.4)}';
+        document.head.appendChild(st);
+        const b = document.createElement('button'); b.type = 'button'; b.id = 'btnReload'; b.className = 'touch-btn'; b.textContent = '🔄装填';
+        document.getElementById('btnDash').parentNode.appendChild(b);
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); startReload(); });
+    }
+    if (!PVP && window.SBPotion && SBPotion.get(SBPotion.load().equip)) {      // スマホ用のポーションボタン
+        const st = document.createElement('style'); st.textContent = '#btnPotion{display:none}html.touch #btnPotion{display:block;width:48px;height:48px;font-size:.66rem;padding:0;right:calc(max(8px,env(safe-area-inset-right)) + 164px);bottom:calc(max(6px,env(safe-area-inset-bottom)) + 108px);background:rgba(90,220,130,.4)}';
+        document.head.appendChild(st);
+        const b = document.createElement('button'); b.type = 'button'; b.id = 'btnPotion'; b.className = 'touch-btn'; b.textContent = '🧪';
+        document.getElementById('btnDash').parentNode.appendChild(b);
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); drinkPotion(); });
+    }
     const btnU = document.getElementById('btnUlt');
     if (btnU) btnU.addEventListener('pointerdown', (e) => { e.preventDefault(); castUlt(); });
     { const bu0 = document.getElementById('btnUlt'); if (bu0 && !document.getElementById('btnWs')) {      // 武器スキルのボタン（神話のオリジナル武器を装備しているときだけ見える）
@@ -1865,11 +1884,6 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
         if (ev.by === myId) {
             onMyKill();
-            // 回復の宝珠：倒した本人が拾う（被弾が増えたぶんの救済）
-            if (!me.dead && Math.random() < (ev.elite || ev.boss ? 0.5 : 0.09)) {
-                addHp(me.maxHp * (ev.elite ? 0.2 : 0.1));
-                popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: '+HP', c: '#7aff9a' });
-            }
         }
     }
 
@@ -2054,7 +2068,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
 
     // ---------- 守りの溜め（バリア）----------
     function startGuard() {
-        if (!me.dead && me.stunT <= 0 && run.phase === 'run' && !(me.parryCd > 0)) {      // ジャストパリィの受付（攻撃が当たる直前に押せたら成功）
+        if (!me.dead && me.stunT <= 0 && run.phase === 'run' && !RANGED && !(me.parryCd > 0)) {      // ジャストパリィの受付（攻撃が当たる直前に押せたら成功）
             me.parryT = PARRY_WINDOW; me.parryCd = PARRY_CD;
             fx.push({ k: 'ring', x: me.x, y: me.y, r: 60, max: 22, t: PARRY_WINDOW, life: PARRY_WINDOW, c: '#ffe08a' });
         }
@@ -2063,8 +2077,40 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         me.gch = 0.001; me.dashT = 0;
     }
     function cancelGuard() { if (me.gch > 0) { const long = me.gch > 0.5; me.gch = 0; if (long) popups.push({ x: me.x, y: me.y - 30, t: 0.7, text: '溜め中断', c: '#ff9a9a' }); } }      // ポンと押しただけ（パリィ）のときは出さない
+    // ---------- リロード（遠距離武器だけ）----------
+    const magSize = () => MAG_SIZE;
+    function startReload() {
+        if (!RANGED || me.dead || run.phase !== 'run' || me.reloadT > 0 || me.cast || me.ammo == null || me.ammo >= magSize()) return;
+        me.reloadT = RELOAD_SEC;
+        popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: 'リロード！', c: '#ffd9a0' });
+    }
+    // ---------- 持ち込みポーション（1種類だけ。対人戦では使えない）----------
+    const potion = (!PVP && window.SBPotion) ? SBPotion.get(SBPotion.load().equip) : null;
+    let potLeft = potion && SBPotion.load().stock[potion.id] > 0 ? potion.uses : 0, potOpened = false, potCd = 0;
+    function drinkPotion() {
+        if (!potion || potLeft <= 0 || potCd > 0 || me.dead || me.stunT > 0 || run.phase !== 'run') return;
+        if (potion.heal && me.hp >= me.maxHp) return;
+        if (!potOpened) { if (!DBG && !SBPotion.takeOne(potion.id)) { potLeft = 0; return; } potOpened = true; }      // 最初の1口で1本消費
+        potLeft--; potCd = 5;
+        if (potion.heal) addHp(me.maxHp * potion.heal); else me[potion.buff] = Math.max(me[potion.buff] || 0, 20);
+        popups.push({ x: me.x, y: me.y - 44, t: 1.1, text: potion.heal ? '🧪 回復！' : '🧪 バフ！', c: '#8affb0', big: true });
+    }
+
+    function reloadBusy() {      // リロード中はダッシュもスキルも使えない
+        if (!(me.reloadT > 0)) return false;
+        const now = performance.now(); if (now - (me.rbAt || 0) > 700) { me.rbAt = now; popups.push({ x: me.x, y: me.y - 30, t: 0.6, text: 'リロード中！', c: '#ff9a9a' }); }
+        return true;
+    }
+    function tickReload(dt) {
+        if (!RANGED) return;
+        if (me.ammo == null || me.dead) { me.ammo = magSize(); me.reloadT = 0; return; }
+        if (me.reloadT > 0) { me.reloadT -= dt; if (me.reloadT <= 0) { me.reloadT = 0; me.ammo = magSize(); } }
+    }
+
     // 溜め・バリアの時間を進める（updateMe の頭で毎フレーム呼ぶ）
     function tickCharge(dt) {
+        tickReload(dt);
+        if (potCd > 0) potCd -= dt;
         if (me.gMsgT > 0) me.gMsgT -= dt;
         if (me.guardCd > 0) me.guardCd -= dt;
         if (me.parryT > 0) me.parryT -= dt; if (me.parryCd > 0) me.parryCd -= dt;
@@ -2713,6 +2759,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function myDef() { return window.MythicAW && weapon && window.MythicAW[weapon.mythicId]; }
     function castUlt() {
         if (AW) { awPress(); return; }
+        if (reloadBusy()) return;
         if (!me.dead && me.stunT <= 0 && run.phase === 'run' && !(me.ultT > 0) && awStart()) return;
         if (PVP || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || run.phase !== 'run') return;
         if ((me.ult || 0) < ULT_MAX) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '必殺ゲージ ' + Math.floor(me.ult || 0) + '%', c: '#ffe08a' }); return; }
@@ -3200,6 +3247,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const atkCost = Math.max(0.6, Math.round(P.cd * FREQ_CD * ATK_ENERGY_PER_SEC * (T.kind === 'proj' ? 1 : 0.6) * (airborne() ? 1.4 : 1) * 10) / 10);      // 近距離は消費-40%
         if (me.energy < atkCost) { me.atkCd = 0.2; flashEnergy(); return; }   // エネルギー切れ：クイズに正解して回復
         me.energy -= atkCost; updateEnergyUI();
+        if (RANGED) { if (me.ammo == null) me.ammo = magSize(); me.ammo--; }
         const ang = aimAngle(); me.ang = ang;
         const cdv = P.cd * FREQ_CD / (me.haste > 0 ? 1.4 : 1);
         const cs = nextComboStep(); cs.m = (cs.m || 1) * FREQ_DMG; me.atkCd = cdv * (cs.cd || 1);      // 手数を増やして、1発は軽く
@@ -3311,6 +3359,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
 
     function doDash() {
+        if (reloadBusy()) return;
         if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || (FAST ? me.dashT > 0 || me.dashStock === 0 : me.dashCd > 0) || run.phase !== 'run') return;
         if (window.ClassPerks && !ClassPerks.dashOk()) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
         if (A('noDash') > 0) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
@@ -3536,6 +3585,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         });
     }
     function castWeaponSkill() {
+        if (reloadBusy()) return;
         if (!wsAvail() || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || me.gch > 0 || run.phase !== 'run') return;
         wsInit(); if (!weapon.wsk || weapon.wsk.id === 'prism') { try { ATT.ensureSkill(weapon); HW.save(hack); } catch (e) { /* 抽選できなければ使えない */ } }
         const sk = ATT.skillFor(weapon); if (!sk) return;
@@ -3550,6 +3600,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     const cfRate = {};      // 他のプレイヤーの職業スキルの再現を、1秒に8回までにする（送られすぎ対策）
     setInterval(() => { for (const k in cfRate) delete cfRate[k]; }, 1000);
     function castSkill(slot, charged) {      // charged=true は、溜めが終わって実際に発動するとき
+        if (reloadBusy()) return;
         const s = skillSlots[slot];
         if (!s || me.dead || me.stunT > 0 || me.silT > 0 || me.ultT > 0 || run.phase !== 'run') return;
         if (s.skill.kind === 'code' && s.skill.passive) { innateInit(); if (window.InnateRuntime) InnateRuntime.event('press', { slot: slot, ang: aimAngle() }); return; }      // 固有能力の常時スクリプト：キーは「押した」という知らせとしてコードへ渡す
@@ -4123,7 +4174,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const l = Math.hypot(mx, my); if (l > 1) { mx /= l; my /= l; }
         input.mx = mx; input.my = my;
         if (window.ClassPerks) { const pf = ClassPerks.moveFilter(mx, my); mx = pf[0]; my = pf[1]; }      // 職業パーク：移動の制限
-        const sp = P.move * accMoveMul() * (FAST ? 1.75 : 1) * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
+        const sp = P.move * accMoveMul() * (FAST ? 1.75 : 1) * (me.jland > 0 ? 0.5 : 1) * (T.kind === 'proj' ? 0.85 : 1) * (me.reloadT > 0 ? RELOAD_MOVE : 1) * (window.Summoner ? Summoner.moveMul() : 1) * (me.haste > 0 ? 1.3 : 1) * (me.qslowT > 0 ? (me.qslowMul || 0.6) : 1) * (window.ClassPerks ? ClassPerks.moveMul() : 1) * (GMK === 'duality' && me.chill > 0 ? 1 - Math.min(0.45, me.chill * 0.045) : 1);
         if (me.dashT > 0) {
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
             if (FAST) fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.2, life: 0.2, c: '#64d8ff' });
@@ -4131,7 +4182,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         } else if (!stunned) { moveSolid(me, mx * sp * dt, my * sp * dt, me.r); }
         pushOutOfRocks(me, me.r);
         if (input.aimOn && !isTouch) me.ang = Math.atan2(input.aimY - (VH / 2 + (me.y - camBase.y)), input.aimX - (VW / 2 + (me.x - camBase.x)));
-        if (!stunned && wantsAttack() && me.atkCd <= 0 && run.phase === 'run' && (!window.ClassPerks || ClassPerks.attackOk())) { doAttack(); if (window.ClassPerks) ClassPerks.afterAttack(); }
+        if (!stunned && wantsAttack() && me.atkCd <= 0 && !(me.reloadT > 0) && !(RANGED && me.ammo <= 0) && run.phase === 'run' && (!window.ClassPerks || ClassPerks.attackOk())) { doAttack(); if (window.ClassPerks) ClassPerks.afterAttack(); }
+        if (RANGED && me.ammo <= 0) startReload();
         if (me.orb) updateOrbit(dt);
         // 持続回復
         if (A('regen') > 0) addHp(me.maxHp * A('regen') * dt);
@@ -5888,7 +5940,6 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         }
         if (ev.by === myId) {
             onMyKill();
-            if (!me.dead && Math.random() < (ev.elite || ev.cb || ev.cm ? 0.5 : 0.09)) { addHp(me.maxHp * (ev.elite || ev.cb || ev.cm ? 0.2 : 0.1)); popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: '+HP', c: '#7aff9a' }); }
         }
     }
     // ボス部屋：入口に入ると、壁のない広間でボスと戦う。倒すと出口が現れ、迷路の元の場所に戻れる
@@ -6947,6 +6998,16 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 ctx.fillStyle = full ? (Math.floor(tt * 6) % 2 ? '#fff2a8' : '#ffd84a') : '#c9a227'; ctx.fillRect(x0, y0, w * uf, 4);
                 if (full) { ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText('R 必殺技！', msx, y0 + 18); ctx.fillStyle = '#ffd84a'; ctx.fillText('R 必殺技！', msx, y0 + 18); }
                 const bu = document.getElementById('btnUlt'); if (bu) { const txt = full ? '⚡必殺' : '⚡' + Math.floor(uf * 100) + '%'; if (bu.textContent !== txt) bu.textContent = txt; bu.style.opacity = full ? '1' : '0.55'; }
+            }
+            if (RANGED && !me.dead && me.ammo != null) {      // 残弾・リロードの表示
+                const txt = me.reloadT > 0 ? 'リロード中 ' + me.reloadT.toFixed(1) : '弾 ' + me.ammo + '/' + magSize() + (isTouch ? '' : '（T）');
+                ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)';
+                ctx.strokeText(txt, msx, msy + 52); ctx.fillStyle = me.reloadT > 0 ? '#ff9a6a' : '#fff'; ctx.fillText(txt, msx, msy + 52);
+            }
+            if (potion && !me.dead) {      // ポーションの残り回数
+                const txt = '🧪 ' + potLeft + '回' + (potCd > 0 && potLeft > 0 ? '（' + Math.ceil(potCd) + '秒）' : (isTouch ? '' : '（Q）'));
+                ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)';
+                ctx.strokeText(txt, msx, msy + 66); ctx.fillStyle = '#8affb0'; ctx.fillText(txt, msx, msy + 66);
             }
             { const wsOn = wsAvail() && !me.dead, bw = document.getElementById('btnWs');      // 武器スキルのクールタイム（足もとの紫のバー・ボタン）
                 if (bw) { bw.style.visibility = wsOn ? 'visible' : 'hidden'; if (wsOn) { const cl = window.WSkill ? WSkill.cdLeft() : 0, txt = cl > 0 ? Math.ceil(cl) + '' : '✨'; if (bw.textContent !== txt) bw.textContent = txt; bw.style.opacity = cl > 0 ? '0.55' : '1'; } }

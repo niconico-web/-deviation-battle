@@ -6,9 +6,12 @@
     const dot = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0.6, r), 0, 7); g.fill(); };
     const limb = (p, w0, w1, c) => { for (const [ex, col] of [[2.5, LINE], [0, c]]) for (let k = 0; k < p.length - 1; k++) for (let i = 0; i <= 12; i++) { const t = i / 12, u = (k + t) / (p.length - 1); dot(p[k][0] + (p[k + 1][0] - p[k][0]) * t, p[k][1] + (p[k + 1][1] - p[k][1]) * t, w0 + (w1 - w0) * u + ex, col); } };
     const eye = (x, y, r) => { dot(x, y, r + 1.5, LINE); dot(x, y, r, '#ffd830'); dot(x + 1, y, r * 0.4, LINE); };
+    let mot = 0;      // いま描いている敵の攻撃段階（1=ため 2=攻撃 3=戻り）
+    // 2本の骨で、付け根 a から先端 b へ届くように関節の位置を出す（膝・肘）
+    const joint = (a, b, l, bend) => { const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.max(0.1, Math.hypot(dx, dy)), h = Math.sqrt(Math.max(0, l * l - d * d / 4)) * bend; return [a[0] + dx / 2 - dy / d * h, a[1] + dy / 2 + dx / d * h]; };
     const KIND = {
         serpent(c, T, A, ph) {
-            const p = []; for (let i = 0; i <= 18; i++) p.push([34 - i * 5 + Math.max(0, A) * 18 * (1 - i / 18), 22 - (i < 7 ? (7 - i) * 6 : 0) + Math.sin(T * 4 - i * 0.7 + ph * 6.3) * (i < 4 ? 2 : 7)]);
+            const p = []; for (let i = 0; i <= 18; i++) p.push([34 - i * 5 * (1 - Math.max(0, -A) * 0.25) + Math.max(0, A) * 26 * Math.pow(1 - i / 18, 1.5) - Math.max(0, -A) * 12 * (1 - i / 18), 22 - (i < 7 ? (7 - i) * (6 + Math.max(0, -A) * 1.6) : 0) + Math.sin(T * 4 - i * 0.7 + ph * 6.3) * (i < 4 ? 2 : 7) + Math.sin(i * 1.1) * Math.max(0, -A) * 8]);
             for (let i = 18; i > 0; i--) { limb([p[i], p[i - 1]], 11 - i * 0.5, 11.5 - i * 0.5, c); if (i % 2) dot(p[i][0], p[i][1] + 4, 3 - i * 0.1, '#e8d0a0'); }
             const [x, y] = p[0], o = 2 + Math.max(0, A) * 12;
             limb([[x, y - 3], [x + 17, y - 1 - o / 2]], 9, 4, c); limb([[x, y + 3], [x + 14, y + 5 + o / 2]], 6, 3, c);
@@ -17,8 +20,9 @@
         },
         spider(c, T, A, ph, sc) {
             const bx = Math.max(-0.5, A) * 14;
-            const legs = far => { for (let i = 0; i < 4; i++) { const u = ph * 6.3 + i * 1.7 + (far ? 3.1 : 0), x = bx + 14 - i * 9, lift = Math.max(0, Math.sin(u)) * 7, raise = i === 0 ? Math.max(0, A) * 30 : 0;
-                limb([[x, 6], [x + (1.5 - i) * 17 + (far ? 5 : -3), -14 - lift - raise], [x + (1.5 - i) * 25 + Math.cos(u) * 5, 30 - lift - raise]], 4, 1.5, far ? '#241420' : c); } };
+            const legs = far => { for (let i = 0; i < 4; i++) { const u = ph * 6.3 + i * Math.PI + (far ? Math.PI : 0) + Math.sin(T * 2 + i) * 0.12, x = bx + 14 - i * 9, lift = Math.max(0, Math.sin(u)) * 7, raise = i === 0 ? Math.max(0, A) * 30 : 0;
+                const col = far ? '#241420' : c, hip = [x, 6], knee = [x + (1.5 - i) * 15 + (far ? 5 : -3), -14 - lift - raise], toe = [x + (1.5 - i) * 25 + Math.cos(u) * 7, 30 - lift - raise], ank = [(knee[0] + toe[0]) / 2 + (1.5 - i) * 6, (knee[1] + toe[1]) / 2 - 5];
+                limb([hip, knee], 5, 3.5, col); limb([knee, ank], 3.5, 2.5, col); limb([ank, toe], 2.5, 0.8, col); dot(knee[0], knee[1], 2.6, col); dot(ank[0], ank[1], 1.8, col); } };
             legs(true);
             limb([[bx - 26, 0], [bx - 14, 4]], 18, 14, c); limb([[bx - 8, 6], [bx + 12, 6]], 11, 12, c);
             if (sc) { const s = Math.max(0, A), p = [[bx - 30, 0], [bx - 48, -20], [bx - 30, -40 - s * 4], [bx - 4 + s * 34, -36 + s * 24]]; limb(p, 8, 4, c); limb([p[3], [p[3][0] + 9, p[3][1] + 8]], 4, 0.5, '#f8e0b0');
@@ -37,7 +41,8 @@
         },
         flyer(c, T, A, ph) {
             const f = Math.sin(T * 11 + ph * 6), y = -6 - f * 5 + Math.max(0, A) * 16, x = Math.max(-0.4, A) * 20;
-            const wing = (s, col) => { const e = [x + s * 22, y - 16 - f * 18], t = [x + s * 50, y - f * 24]; g.fillStyle = col; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(...e); g.lineTo(...t); g.quadraticCurveTo(x + s * 34, y - 2, x + s * 28, y + 14 - f * 8); g.quadraticCurveTo(x + s * 16, y + 2, x, y + 8); g.fill(); g.strokeStyle = LINE; g.lineWidth = 2.5; g.stroke(); limb([[x, y - 4], e, t], 3, 1, c); };
+            const f2 = Math.sin(T * 11 + ph * 6 - 1.0);      // 翼の先は少し遅れてしなる
+            const wing = (s, col) => { const e = [x + s * 20, y - 14 - f * 15], m = [x + s * 37, y - 17 - f * 9 - f2 * 16], t = [x + s * 52, y - 2 - f2 * 30]; g.fillStyle = col; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(...e); g.lineTo(...m); g.lineTo(...t); g.quadraticCurveTo(x + s * 38, y - 4 - f2 * 8, x + s * 32, y + 12 - f2 * 12); g.quadraticCurveTo(x + s * 24, y - 1, x + s * 17, y + 13 - f * 7); g.quadraticCurveTo(x + s * 9, y + 1, x, y + 8); g.fill(); g.strokeStyle = LINE; g.lineWidth = 2.5; g.stroke(); limb([[x, y - 4], e, m, t], 3, 1, c); limb([e, [x + s * 32, y + 12 - f2 * 12]], 1.5, 0.6, c); dot(e[0], e[1], 2.6, c); dot(m[0], m[1], 2, c); };
             wing(-1, '#2a1830'); wing(1, '#3c2440');
             limb([[x - 2, y + 8], [x + 3, y - 4]], 8, 11, c);
             for (const s of [-1, 1]) { limb([[x + 4 + s * 6, y - 12], [x + 4 + s * 10, y - 23]], 3, 0.5, c); eye(x + 5 + s * 4.5, y - 7, 2.2); limb([[x + s * 4, y + 15], [x + s * 6 + Math.max(0, A) * 10, y + 24]], 2, 1, '#e8d8b8'); }
@@ -70,8 +75,8 @@
             g.strokeStyle = 'rgba(20,8,24,0.55)'; g.lineWidth = 1; for (const [tx, ty] of [[62, -26], [46, -12], [52, 8], [30, 0], [24, 18]]) { g.beginPath(); g.moveTo(sx + d * 14, sy - 14); g.quadraticCurveTo(sx + d * (tx * 0.7), sy + ty - 12 - f / 2, sx + d * tx, sy + ty - (ty < -20 ? f : 0)); g.stroke(); }
             limb([[sx + d * 4, sy - 4], [sx + d * 30, sy - 34 - f], [sx + d * 62, sy - 26 - f]], 3, 1, sub); dot(sx + d * 30, sy - 35 - f, 2.5, '#ffe9a0'); }
         poly([[sx - 12, sy - 4], [sx + 8, sy - 2], [-4 - w * 6, 40], [-24 - w * 8 - A * 6 + br * 2, 36]], sub);      // マント
-        const leg = (d, k) => { const fx = d * 9 + w * 13 * k, fy = 43 - Math.max(0, Math.cos(ph * 6.3) * k) * 7; limb([[d * 6, 8], [fx * 0.7 + 4, 25], [fx, fy]], 6, 4, main); limb([[fx - 1, fy], [fx + 8, fy + 1]], 3.5, 3, sub); };
-        leg(-1, -1); limb([[sx - 8, sy], [sx - 17, sy + 12], [sx - 12 + w * 5, sy + 23]], 5, 3.5, main); leg(1, 1);
+        const leg = (d, k) => { const fx = d * (9 + Math.abs(A) * 5) + w * 13 * k, fy = 43 - Math.max(0, Math.cos(ph * 6.3) * k) * 9, hip = [d * 6, 8], knee = joint(hip, [fx, fy], 19, -1); limb([hip, knee], 7, 5.5, main); limb([knee, [fx, fy]], 5.5, 3.5, main); dot(knee[0], knee[1], 4, LINE); dot(knee[0], knee[1], 2.8, sub); limb([[fx - 1, fy], [fx + 8, fy + 1]], 3.5, 3, sub); };
+        leg(-1, -1); { const sh = [sx - 8, sy], hd = [sx - 13 + w * 8 - Math.max(0, A) * 14 + Math.max(0, -A) * 16, sy + 22 - Math.abs(A) * 10], el = joint(sh, hd, 13, 1); limb([sh, el], 5.5, 4, main); limb([el, hd], 4, 3, main); dot(el[0], el[1], 2.8, sub); dot(hd[0], hd[1], 3, skin); } leg(1, 1);
         poly([[sx - 14, sy - 7], [sx + 14, sy - 7], [10, 2], [8, 12], [-8, 12], [-10, 2]], main); limb([[-8, 8], [8, 8]], 2.5, 2.5, sub); poly([[sx - 5, sy - 3], [sx + 5, sy - 3], [sx, sy + 7]], sub);
         // 胸当て・腹の板金・鋲・腰の垂れ
         const line = (p, col, w) => { g.strokeStyle = col; g.lineWidth = w || 1.2; g.beginPath(); p.forEach((q, i) => g[i ? 'lineTo' : 'moveTo'](q[0], q[1])); g.stroke(); };
@@ -92,8 +97,9 @@
         line([[hx - 1, hy - 4], [hx + 6, hy - 3], [hx + 12, hy - 5]], LINE, 2); line([[hx + 2, hy + 5], [hx + 9, hy + 4]], LINE);
         dot(hx + 3, hy - 1, 2.2, ey); dot(hx + 10, hy - 1, 2, ey);
         // 武器の腕：ため→振り下ろし
-        const a = A < 0 ? 0.5 + A * 2.6 : A > 0 ? -2.1 + A * 3.0 : 0.5 + br * 0.08, hand = [sx + 8 + Math.cos(a) * 22, sy + Math.sin(a) * 22];
-        limb([[sx + 9, sy - 1], [(sx + 9 + hand[0]) / 2 + 3, (sy + hand[1]) / 2 + 5], hand], 6, 4, main);
+        const a = mot === 3 ? 0.5 + A * 0.4 : A < 0 ? 0.5 + A * 2.6 : A > 0 ? -2.1 + A * 3.0 : 0.5 + br * 0.08, hand = [sx + 8 + Math.cos(a) * 22, sy + Math.sin(a) * 22];
+        if (mot === 2 && !/guns|cannon|staff/.test(wp)) for (const [r, col, lw] of [[48, '#ffffff', 4], [40, sub, 2.5]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.arc(sx + 8, sy, r, -3.0, a - 0.5); g.stroke(); }
+        { const sh = [sx + 9, sy - 1], el = joint(sh, hand, 13, 1); limb([sh, el], 6.5, 5, main); limb([el, hand], 5, 4, main); dot(el[0], el[1], 3, sub); }
         const wa = a - 0.9, at = (l, o = 0) => [hand[0] + Math.cos(wa) * l - Math.sin(wa) * o, hand[1] + Math.sin(wa) * l + Math.cos(wa) * o];
         if (wp === 'sword' || wp === 'great') { const k = wp === 'great' ? 1.35 : 1; poly([at(4, -4 * k), at(30 * k, -3 * k), at(38 * k), at(30 * k, 3 * k), at(4, 4 * k)], st === 'knight' ? '#4a2a7a' : '#d8dce8'); limb([at(3, -8), at(3, 8)], 2, 2, sub); line([at(7), at(32 * k)], LINE, 1.2); for (let r = 9; r < 28 * k; r += 6) dot(...at(r, -1.8), 0.9, ey); limb([at(-7), at(0)], 1.8, 1.8, '#5a3420'); dot(...at(-9), 2.4, '#ffe9a0'); }
         for (const q of [hand, [-9, 26], [9, 26]]) { dot(q[0], q[1], 3.6, LINE); dot(q[0], q[1], 2.5, sub); }
@@ -191,7 +197,7 @@
         const d = Math.hypot(e.x - S.x, e.y - S.y); if (d < 100) S.ph = (S.ph + d / (e.r * 2.2)) % 1;
         if (S.move !== o.move) { S.move = o.move; S.t0 = now; }
         S.x = e.x; S.y = e.y; S.seen = now;
-        let A = o.ma === 1 ? -o.p : o.ma === 2 ? o.p : o.ma === 3 ? 1 - o.p : 0;      // -1:ため 〜 +1:攻撃
+        mot = o.ma | 0; let A = SBMotion.curve(o.ma, o.p);      // -1:ため 〜 +1:攻撃
         const poked = acts[o.key]; if (poked && now - poked < 1.4) { const t = now - poked; A = t < 0.45 ? -t / 0.45 : Math.max(0, 1 - (t - 0.45) / 0.9); }
         if (o.move) { const t = now - S.t0; A = t < 0.7 ? -t / 0.7 : Math.max(0, 1 - (t - 0.7) / 0.8); }
         const k = o.kind || kindOf(e.def.name), sc = k === 'scorpion';
@@ -216,7 +222,7 @@
         const s = e.r / 30, left = o.ma && o.ang != null ? Math.cos(o.ang) < 0 : o.left;
         ctx.save(); ctx.translate(e.x, e.y); ctx.scale(left ? -s : s, s); ctx.imageSmoothingEnabled = false;
         if (o.key && ST_BOSS.test(o.key)) for (let i = 0; i < 26; i++) { const u = (now * 0.6 + i * 0.618) % 1; ctx.globalAlpha = 1 - u; ctx.fillStyle = AURA[o.key] || '#c06aff'; ctx.fillRect(Math.sin(i * 7.3) * 42 + Math.sin(now * 3 + i) * 3, 30 - u * 85, 2.5, 4 * (1 - u) + 1); }
-        ctx.globalAlpha = 1; ctx.drawImage(cv, -110 / 1.5, -100 / 1.5, W0 / 1.5, H0 / 1.5); ctx.restore();
+        ctx.globalAlpha = 1; SBMotion.pose(ctx, A, now, S.ph, 28, 1); SBMotion.trail(ctx, mot, cv, -110 / 1.5, -100 / 1.5, W0 / 1.5, H0 / 1.5, 1); ctx.drawImage(cv, -110 / 1.5, -100 / 1.5, W0 / 1.5, H0 / 1.5); ctx.restore();
     }
     // 大討伐戦の技が出たら、ボスに振りかぶって攻撃させる
     const poke = key => { const n = performance.now() / 1000; if (!acts[key] || n - acts[key] > 1.4) acts[key] = n; };

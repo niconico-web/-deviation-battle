@@ -333,6 +333,16 @@ function showNPCDialogue(npcId) {
     
     document.body.appendChild(modal);
     
+    // 治療師：会話画面からポーションを買う
+    if (npcId === 'healer' && window.SBPotion) {
+        const buyBtn = document.createElement('button');
+        buyBtn.type = 'button';
+        buyBtn.className = 'btn btn-primary';
+        buyBtn.textContent = '💊 ポーションを買う';
+        buyBtn.addEventListener('click', () => { modal.remove(); SBPotion.openShop(); });
+        modal.querySelector('.npc-dialogue').appendChild(buyBtn);
+    }
+    
     // イベントリスナー
     modal.querySelector('.close').addEventListener('click', () => modal.remove());
     modal.addEventListener('click', (e) => {

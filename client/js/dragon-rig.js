@@ -1,4 +1,29 @@
 // フレイムドラゴンの骨格アニメーション（点のつながり＋ドット化）。描画だけで当たり判定は変えない。
+// 全モンスター共通の動き：ため（ぐっと引いて震える）→ 一気に踏み込む（行き過ぎる）→ 揺れながら戻る
+window.SBMotion = {
+    curve(ma, p) {
+        p = Math.max(0, Math.min(1, p || 0));
+        if (ma === 1) return -(1 - Math.pow(1 - p, 3));
+        if (ma === 2) { const q = p - 1; return 1 + 2.7 * q * q * q + 1.7 * q * q; }
+        if (ma === 3) return (1 - p) * (1 - p) * Math.cos(p * 9);
+        return 0;
+    },
+    // 体全体の傾き・伸び縮み・踏み込み・呼吸（foot＝足元の高さ、u＝大きさの単位）
+    pose(ctx, A, now, ph, foot, u) {
+        const s = Math.max(0, A), w = Math.max(0, -A), br = Math.sin(now * 2.6 + ph * 6.3) * 0.018;
+        ctx.translate((s * 9 - w * 6 + (w > 0.75 ? Math.sin(now * 70) * 1.3 : 0)) * u, foot);
+        ctx.rotate(s * 0.11 - w * 0.1);
+        ctx.scale(1 + s * 0.11 + w * 0.07 - br, 1 - s * 0.08 - w * 0.09 + br);
+        ctx.translate(0, -foot);
+    },
+    // 踏み込み中の残像
+    trail(ctx, ma, img, x, y, w, h, u) {
+        if (ma !== 2) return;
+        const a0 = ctx.globalAlpha;
+        for (const k of [2, 1]) { ctx.globalAlpha = a0 * (k === 2 ? 0.14 : 0.28); ctx.drawImage(img, x - k * 11 * u, y, w, h); }
+        ctx.globalAlpha = a0;
+    }
+};
 (function () {
     const BASE = {};
     const PX = 2.6, W = 210, H = 150, CX = 100, CY = 90;            // ドットの粗さと、下描きキャンバスの大きさ
@@ -126,7 +151,9 @@
         if (window.SBPixelize) window.SBPixelize(d, W, H);
         g.putImageData(im, 0, 0);
         ctx.save(); ctx.translate(e.x, e.y); ctx.scale(dir * s, s); ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(cv, -CX * PX, -CY * PX + e.r / s - 72, W * PX, H * PX);
+        const mA = SBMotion.curve(o.ma, o.p), ix = -CX * PX, iy = -CY * PX + e.r / s - 72;
+        SBMotion.pose(ctx, mA * 0.7, now, 0, e.r / s, 1.4); SBMotion.trail(ctx, o.ma, cv, ix, iy, W * PX, H * PX, 1.4);
+        ctx.drawImage(cv, ix, iy, W * PX, H * PX);
         ctx.restore();
         if (fire) {      // ブレス：口から粒を扇状に流す（予告の範囲に合わせて長さ580・幅105度）
             const oy = e.r - 72 * s, mx = e.x + dir * (hd[0] + Math.cos(ha) * 47) * s, my = e.y + oy + (hd[1] + Math.sin(ha) * 47) * s;
