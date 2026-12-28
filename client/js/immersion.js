@@ -118,7 +118,7 @@
                 if (audio() && !SBSound.isMuted()) { blip(95, 40, 0.16, 0.45); if (final) blip(80, 38, 0.12, 0.3, gap / 2); }
             }
             if (final) edge(ctx, w, h, 0.22 + 0.25 * Math.max(0, drum / gap));
-            if (lastT > 0) { lastT -= dt; banner(ctx, w, h, '死闘', 'あと少し。だが、敵も本気だ', Math.max(0, lastT), 2.2, '#ff2a2a'); }
+            if (lastT > 0) { lastT -= dt; banner(ctx, w, h, '死闘', '敵も本気だ', Math.max(0, lastT), 2.2, '#ff2a2a'); }
             // 予告の中にいるとき：着弾が近いほど速く鳴る
             warn -= dt;
             if (s.danger) {

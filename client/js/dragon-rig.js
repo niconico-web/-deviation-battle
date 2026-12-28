@@ -57,8 +57,8 @@
     /* o: { move:技ID, ang:向き, ma:近接の段階, p:その進み具合, left, flash } */
     // 色違いの竜と、翼なしの獣（狼・犬・獅子）
     const PALS = [[/双界/, ['#3a1048', '#7a2a8a', '#b048b0', '#ff90e0']], [/フロスト|氷/, ['#12304a', '#2f6f9f', '#5fa8d8', '#bfe8ff']], [/屍|虚無|終焉|アビス/, ['#1c1230', '#44306a', '#6a50a0', '#a080e0']], [/次元|バハムート|星/, ['#101848', '#2a3a9a', '#4a68d0', '#80c0ff']]];
-    const isDragon = n => /ドラゴン|竜|バハムート/.test(n || '') && !/騎士|近衛|蒸気/.test(n || '');
-    const isBeast = n => /ウルフ|狼|猟犬|番犬|溶岩犬|の獅子|索引の獣|蜃気楼の獣|深淵の獣|形無き獣/.test(n || '');
+    const isDragon = n => /ドラゴン|ドレイク|ティアマト|竜|バハムート/.test(n || '') && !/騎士|近衛/.test(n || '');
+    const isBeast = n => /ウルフ|狼|猟犬|番犬|溶岩犬|スフィンクス|の獅子|索引の獣|蜃気楼の獣|深淵の獣|形無き獣/.test(n || '');
     function draw(ctx, e, o) {
         const name = e.def.name, beast = isBeast(name), pal = (PALS.find(x => x[0].test(name || '')) || [])[1] || (beast ? ['#2c2630', '#66606e', '#8e8896', '#c8c4d0'] : null);
         if (!BASE.body) Object.assign(BASE, C);

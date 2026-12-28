@@ -53,12 +53,19 @@
         fusion: ['#4a3a68', '#e0b850', '#e8d0e0', '#ff4aff', 'great', 'both', 'horn'],
         goblin: ['#6a4a2a', '#3a2a1a', '#6aa83a', '#ffd030', 'club', '', 'ears'], orc: ['#5a4038', '#8a8a90', '#5a8a48', '#ff5030', 'axe', '', ''],
         bone: ['#4a4450', '#8a2a2a', '#e8e4d0', '#ff5030', 'sword', '', ''], undead: ['#4a5a4a', '#8a8068', '#a8c090', '#e0ff60', '', '', ''],
+        witch: ['#3a1a5a', '#48a048', '#d8e8c0', '#a0ff60', 'staff', '', 'hat'], vamp: ['#2a0a14', '#c01830', '#e8d8e0', '#ff2040', 'sword', '#4a0a18', 'ears'],
+        fallen: ['#241830', '#e0b850', '#e8d0d8', '#ff3050', 'great', '#2a1838', 'halo'], reaper: ['#141018', '#6a6a78', '#e0e0d8', '#60ffb0', 'scythe', '', 'hood'],
+        forge: ['#6a2a18', '#ffa030', '#d8905a', '#ffe060', 'hammer', '', 'horn'], zeus: ['#e8e0c8', '#e8b020', '#f0c8a0', '#40c8ff', 'bolt', '', 'crown'],
+        santa: ['#c01828', '#ffffff', '#f0c8a0', '#202838', 'sack', '', 'hood'], bot: ['#58687a', '#e8a030', '#c0c8d8', '#40f0ff', 'great', 'gear', 'helm'],
+        priest: ['#d8d0b8', '#8a2a4a', '#b8c0c8', '#ffb030', 'staff', 'gear', 'crown'], clock: ['#2a3458', '#d8b050', '#e0d8c8', '#60e0ff', 'spear', 'gear', 'crown'],
+        voidk: ['#120820', '#8030c0', '#08040c', '#e060ff', 'great', '#1c0830', 'crown'],
         soldier: ['#8a94a8', '#3a5ab0', '#e8c0a0', '#202838', 'sword', '', 'helm']
     };
     KIND.human = (c, T, A, ph, st) => {
         const [main, sub, skin, ey, wp, wing, top] = ST[st] || ST.soldier, br = Math.sin(T * 2.4), w = Math.sin(ph * 6.3), lean = A * 7;
         const hx = lean, hy = -30 + br, sx = lean * 0.7, sy = -14 + br;
-        if (wing === 'jet') for (const d of [-1, 1]) { poly([[sx, sy], [sx + d * 52, sy - 16], [sx + d * 44, sy + 2], [sx, sy + 10]], sub); dot(sx + d * 30, sy + 8 + Math.random() * 3, 4, '#ffa030'); }
+        if (wing === 'gear') { for (let i = 0; i < 16; i++) { const q = T * 0.8 + i * Math.PI / 8; limb([[sx + Math.cos(q) * 30, sy + Math.sin(q) * 30], [sx + Math.cos(q) * 40, sy + Math.sin(q) * 40]], 3, 2, sub); } g.strokeStyle = sub; g.lineWidth = 6; g.beginPath(); g.arc(sx, sy, 29, 0, 7); g.stroke(); }
+        else if (wing === 'jet') for (const d of [-1, 1]) { poly([[sx, sy], [sx + d * 52, sy - 16], [sx + d * 44, sy + 2], [sx, sy + 10]], sub); dot(sx + d * 30, sy + 8 + Math.random() * 3, 4, '#ffa030'); }
         else if (wing) for (const d of [-1, 1]) { const f = Math.sin(T * 3) * 6, col = wing === 'both' ? (d < 0 ? '#ffffff' : '#4a1028') : wing; poly([[sx, sy], [sx + d * 30, sy - 34 - f], [sx + d * 62, sy - 26 - f], [sx + d * 46, sy - 12], [sx + d * 52, sy + 8], [sx + d * 30, sy], [sx + d * 24, sy + 18], [sx, sy + 8]], col);
             g.strokeStyle = 'rgba(20,8,24,0.55)'; g.lineWidth = 1; for (const [tx, ty] of [[62, -26], [46, -12], [52, 8], [30, 0], [24, 18]]) { g.beginPath(); g.moveTo(sx + d * 14, sy - 14); g.quadraticCurveTo(sx + d * (tx * 0.7), sy + ty - 12 - f / 2, sx + d * tx, sy + ty - (ty < -20 ? f : 0)); g.stroke(); }
             limb([[sx + d * 4, sy - 4], [sx + d * 30, sy - 34 - f], [sx + d * 62, sy - 26 - f]], 3, 1, sub); dot(sx + d * 30, sy - 35 - f, 2.5, '#ffe9a0'); }
@@ -91,6 +98,10 @@
         if (wp === 'sword' || wp === 'great') { const k = wp === 'great' ? 1.35 : 1; poly([at(4, -4 * k), at(30 * k, -3 * k), at(38 * k), at(30 * k, 3 * k), at(4, 4 * k)], st === 'knight' ? '#4a2a7a' : '#d8dce8'); limb([at(3, -8), at(3, 8)], 2, 2, sub); line([at(7), at(32 * k)], LINE, 1.2); for (let r = 9; r < 28 * k; r += 6) dot(...at(r, -1.8), 0.9, ey); limb([at(-7), at(0)], 1.8, 1.8, '#5a3420'); dot(...at(-9), 2.4, '#ffe9a0'); }
         for (const q of [hand, [-9, 26], [9, 26]]) { dot(q[0], q[1], 3.6, LINE); dot(q[0], q[1], 2.5, sub); }
         if (wp === 'staff' || wp === 'spear') { limb([at(-18), at(32)], 2, 2, '#8a5a2b'); if (wp === 'staff') dot(...at(36), 6 + br, ey); else poly([at(30, -6), at(46), at(30, 6)], '#e8f4ff'); }
+        if (wp === 'scythe') { limb([at(-20), at(34)], 2, 2, '#5a3a2a'); poly([at(34, -3), at(30, -28), at(12, -36), at(26, -22), at(27, -2)], '#d8e8f0'); }
+        if (wp === 'hammer') { limb([at(-6), at(28)], 3, 3, '#5a3a2a'); poly([at(22, -14), at(38, -14), at(38, 14), at(22, 14)], '#8a94a8'); }
+        if (wp === 'bolt') poly([at(-10, -3), at(14, -8), at(10, 1), at(34, -5), at(46, 0), at(16, 8), at(20, 0)], '#fff070');
+        if (wp === 'sack') { dot(...at(14), 14, LINE); dot(...at(14), 12, '#f0ece0'); limb([at(0), at(6)], 3, 5, sub); }
         if (wp === 'club') limb([at(0), at(28)], 3, 8, '#8a5a2b');
         if (wp === 'axe') { limb([at(-6), at(30)], 2.5, 2.5, '#8a5a2b'); poly([at(18, -2), at(14, -16), at(32, -18), at(28, -2)], '#b8c0cc'); }
         if (wp === 'guns' || wp === 'cannon') { const b = A > 0 ? A : 0; limb([hand, [hand[0] + 22 - b * 5, hand[1] - 2]], wp === 'cannon' ? 6 : 3.5, wp === 'cannon' ? 5 : 2.5, '#4a4f60'); if (b > 0.4) dot(hand[0] + 30, hand[1] - 2, 4 + b * 4, '#ffd050'); }
@@ -111,9 +122,69 @@
     const acts = {}, ST_BOSS = /necro|ningen|knight|gunman|keeper|machine|angel|devil|fusion|kraken/;
     const AURA = { ningen: '#ffcf6a', gunman: '#ff7a40', keeper: '#ffe680', machine: '#7fd8ff', angel: '#ffffff', devil: '#ff3050', kraken: '#60d0e0' };
     const HUMAN = [['devil', /悪魔 ザーク/], ['angel', /天使 ヴェルス|天使兵/], ['fusion', /ヴェルスザーク/], ['goblin', /ゴブリン|ホブ/], ['orc', /オーク|トロール/], ['bone', /骸骨/], ['undead', /ゾンビ|ミイラ|亡者/], ['soldier', /戦士|騎士|石像兵|機械兵|近衛|裂け目の兵|星屑の兵/]];
-    const RULES = [['serpent', /蛇|ヨルムン|サンドワーム|歪みの虫/], ['scorpion', /サソリ/], ['spider', /蜘蛛/], ['slime', /スライム/], ['flyer', /コウモリ|嵐の鷲|ガルーダ/]];
-    const styleOf = n => (HUMAN.find(r => r[1].test(n || '')) || [])[0];
-    const kindOf = n => /インクリーズ|増殖|ワールドワーム/.test(n || '') ? null : (RULES.find(r => r[1].test(n || '')) || [])[0] || (styleOf(n) ? 'human' : null);
+    // ゴーレム・巨像：[影, 本体, 明るい面, 核の光, 飾り]
+    const GOLEM = [[/フロスト|アイス|氷/, ['#1e4a70', '#5a9cc8', '#c8ecff', '#80f0ff', 'ice']], [/黄金|守護/, ['#6a4410', '#c8902a', '#ffe080', '#60e0ff', '']],
+        [/泥/, ['#2e2014', '#6a4a2a', '#a07848', '#c8ff50', 'moss']], [/鋼|鉄|メカ/, ['#2a3040', '#667088', '#b8c4d8', '#ff5030', 'bolt']], [/炉心|溶岩|ノヴァ/, ['#1c1014', '#4a2a28', '#7a4a3a', '#ffa020', 'lava']], [/./, ['#38323a', '#706660', '#b0a498', '#ffb040', 'moss']]];
+    KIND.golem = (c, T, A, ph, name) => {
+        const [dk, mid, lit, core, deco] = GOLEM.find(x => x[0].test(name || ''))[1];
+        const br = Math.sin(T * 2), w = Math.sin(ph * 6.3), lean = A * 8;
+        const rock = (p, col) => {      // 角ばった岩：上の面を明るく、ひびを入れる
+            poly(p, col || mid); const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cy = p.reduce((a, q) => a + q[1], 0) / p.length;
+            poly([p[0], p[1], [cx, cy]], lit); g.strokeStyle = deco === 'lava' ? core : dk; g.lineWidth = 1.6; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 4, cy + 6); g.lineTo(cx + 1, cy + 11); g.stroke();
+        };
+        const arm = (d, col) => {      // ため：両腕を振り上げる → 地面にたたきつける
+            const up = Math.max(0, -A), hit = Math.max(0, A), x = lean + d * (34 - up * 8 + hit * (d > 0 ? 8 : -2)), y = 16 - up * 62 + hit * 16 + (d * w) * 4;
+            rock([[lean + d * 20, -30], [lean + d * 36, -26], [x + d * 8, y - 8], [x - d * 6, y - 8]], col);
+            rock([[x - 13, y - 9], [x + 9, y - 13], [x + 16, y + 6], [x + 6, y + 17], [x - 12, y + 12]], col);
+            for (let i = -1; i < 2; i++) rock([[x + i * 8 - 4, y + 12], [x + i * 8 + 4, y + 12], [x + i * 8, y + 19]], col);
+        };
+        arm(-1, dk);
+        for (const d of [-1, 1]) { const x = d * 13 + d * w * 5, y = -Math.max(0, d * Math.cos(ph * 6.3)) * 5; rock([[x - 9, 8], [x + 9, 8], [x + 8, 24 + y], [x - 8, 24 + y]], d < 0 ? dk : mid); rock([[x - 11, 24 + y], [x + 9, 23 + y], [x + 15, 36 + y], [x - 13, 36 + y]], d < 0 ? dk : mid); }
+        rock([[-14, 0], [14, 0], [11, 13], [-11, 13]], dk);
+        rock([[lean - 24, -38 + br], [lean + 22, -40 + br], [lean + 31, -20], [lean + 16, 4], [lean - 16, 4], [lean - 31, -19]]);
+        for (const d of [-1, 1]) rock([[lean + d * 13, -44 + br], [lean + d * 30, -52 + br], [lean + d * 41, -34], [lean + d * 22, -24]]);
+        dot(lean, -18, 10, LINE); dot(lean, -18, 7.5 + br * 0.8, core); dot(lean - 2, -20, 2.5, '#ffffff');
+        rock([[lean - 11, -52 + br], [lean + 9, -55 + br], [lean + 15, -41], [lean + 8, -33], [lean - 10, -35]]);
+        for (const x of [0, 8]) dot(lean + x, -43 + br, 2.6, core);
+        if (deco === 'ice') for (const [x, y, h] of [[-30, -48, 18], [-20, -46, 11], [30, -48, 16], [0, -54, 13]]) poly([[lean + x - 5, y], [lean + x + 1, y - h], [lean + x + 6, y]], '#e0f8ff');
+        if (deco === 'moss') for (let i = 0; i < 16; i++) dot(lean + (i % 2 ? 1 : -1) * (14 + (i * 7) % 22), -42 + (i * 5) % 9, 2.6, i % 3 ? '#4a8a30' : '#78b840');
+        if (deco === 'bolt') for (const x of [-25, -15, 15, 25]) { dot(lean + x, -30, 2.4, LINE); dot(lean + x, -30, 1.4, lit); }
+        arm(1);
+    };
+    KIND.whale = (c, T, A) => {
+        const y = Math.sin(T * 1.6) * 4, f = Math.sin(T * 3) * 9, o = Math.max(0, A) * 14, x = A * 8;
+        limb([[x - 20, y], [x - 48, y + 4], [x - 60, y - 6 + f]], 17, 4, c); poly([[x - 58, y - 6 + f], [x - 74, y - 24 + f], [x - 66, y - 4 + f], [x - 74, y + 14 + f]], c);
+        limb([[x - 22, y], [x + 22, y - 4]], 24, 28, c); limb([[x - 8, y + 16], [x + 26, y + 16 + o]], 9, 12, '#c8d8e8');
+        for (let k = 0; k < 6; k++) limb([[x - 6 + k * 7, y + 17], [x - 2 + k * 7, y + 24]], 0.8, 0.8, '#58708a');
+        poly([[x - 4, y + 10], [x - 30, y + 40 + f / 2], [x + 12, y + 18]], c); poly([[x - 16, y - 22], [x - 24, y - 46], [x + 2, y - 27]], c);
+        limb([[x + 14, y + 8], [x + 48, y + 6 + o / 2]], 1.5, 1.5, LINE); eye(x + 28, y - 8, 5);
+        for (let k = 0; k < 14; k++) dot(x - 24 + (k * 17) % 46, y - 20 + (k * 7) % 22, 1.8, k % 3 ? '#e0f0ff' : '#ffe080');
+    };
+    KIND.tree = (c, T, A) => {
+        const sway = Math.sin(T * 1.4) * 3, hit = Math.max(0, A), wood = '#5a3a24';
+        for (const d of [-1, 1]) { limb([[d * 8, 16], [d * 30, 32], [d * 52, 40]], 9, 2, wood); limb([[d * 14, -10], [d * (42 + hit * 10), -28 + hit * 46], [d * (48 + hit * 22), -6 + hit * 40 - Math.max(0, -A) * 30]], 8, 3, wood); }
+        limb([[0, 36], [sway, -30]], 20, 14, wood);
+        for (let k = 0; k < 16; k++) { const a = k * 2.4, r = 8 + (k * 7) % 28; dot(sway + Math.cos(a) * r, -40 + Math.sin(a) * r * 0.6, 13, k % 3 ? c : '#3a6a30'); }
+        for (let k = -1; k < 2; k++) limb([[k * 7, 14], [k * 10, 34]], 1, 1, '#2e1c10');
+        eye(-8 + sway, -12, 4); eye(8 + sway, -12, 4); dot(sway, 2 + hit * 3, 4 + hit * 7, LINE);
+    };
+    KIND.orb = (c, T, A) => {
+        const y = -6 + Math.sin(T * 2) * 4, r = 24 + Math.max(0, A) * 6;
+        const rg = far => { for (let i = 0; i < 18; i++) { const a = T + i * Math.PI / 9, s = Math.sin(a); if (s < 0 === far) { const p = [Math.cos(a) * 52, y + s * 17 + Math.cos(a) * 9]; poly([[p[0], p[1] - 6], [p[0] + 4, p[1]], [p[0], p[1] + 6], [p[0] - 4, p[1]]], c); } } };
+        rg(true);
+        for (let k = 0; k < 6; k++) { const a = k * 1.047 + 0.5; limb([[Math.cos(a) * r, y + Math.sin(a) * r], [Math.cos(a) * (r + 16), y + Math.sin(a) * (r + 16) + Math.sin(T * 3 + k) * 6], [Math.cos(a) * (r + 24 + A * 12), y + Math.sin(a) * (r + 30)]], 6, 1, '#2a1440'); }
+        dot(0, y, r + 2, LINE); dot(0, y, r, '#2a1440'); dot(0, y, r * 0.62, '#e8e0f0'); dot(4, y, r * 0.4, c); dot(5, y, r * 0.2, LINE); dot(0, y - 7, 3, '#fff');
+        rg(false);
+    };
+    // 名前ごとの割り当て（上から順に調べる）
+    const BOSS = [['human', /魔女/, 'witch'], ['human', /伯爵/, 'vamp'], ['human', /ルシフェル/, 'fallen'], ['human', /ケルビム|メタトロン|セレスティアル/, 'angel'],
+        ['human', /ヘパイストス/, 'forge'], ['human', /ゼウス/, 'zeus'], ['human', /グリム/, 'reaper'], ['human', /三太郎/, 'santa'], ['human', /クロノ|時計守/, 'clock'],
+        ['human', /番人|巫女|裁定者|アルカディア|ビショップ|ゲートキーパー|回廊主|キーパー/, 'priest'], ['human', /ウォーデン|グラディエーター|オートマ|ゴッドマキナ/, 'bot'], ['human', /アビス・オブ/, 'voidk'],
+        ['kraken', /クラーケン/], ['whale', /鯨|リヴァイアサン/], ['tree', /樹母|腐った古木/], ['orb', /廻ルモノ|グラビトン/]];
+    const bossOf = n => BOSS.find(r => r[1].test(n || ''));
+    const RULES = [['golem', /ゴーレム|巨神|タイタン|巨像|石像|泥の巨人|鋼の巨兵|鉄の巨兵|守護像|炉心の巨人/],['serpent', /蛇|ヨルムン|サンドワーム|歪みの虫/], ['scorpion', /サソリ/], ['spider', /蜘蛛/], ['slime', /スライム/], ['flyer', /コウモリ|嵐の鷲|ガルーダ/]];
+    const styleOf = n => { const b = bossOf(n); return b ? b[2] : (HUMAN.find(r => r[1].test(n || '')) || [])[0]; };
+    const kindOf = n => /インクリーズ|増殖|ワールドワーム/.test(n || '') ? null : (bossOf(n) || RULES.find(r => r[1].test(n || '')) || [])[0] || (styleOf(n) ? 'human' : null);
     function draw(ctx, e, o) {
         const now = performance.now() / 1000; let S = states.get(e.id);
         if (!S || now - S.seen > 1) states.set(e.id, S = { x: e.x, y: e.y, ph: ((parseInt(e.id) || 0) % 7) / 7, seen: now, t0: now });
@@ -127,7 +198,7 @@
         const R = 0.5, W = W0 * R, H = H0 * R;
         if (cv.width !== W) { cv.width = W; cv.height = H; }
         g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(1.5 * R, 0, 0, 1.5 * R, 110 * R, 100 * R);
-        KIND[sc ? 'spider' : k](o.color || '#8a4a9a', now, A, S.ph, k === 'human' ? o.key || styleOf(e.def.name) : sc);
+        KIND[sc ? 'spider' : k](o.color || '#8a4a9a', now, A, S.ph, k === 'human' ? o.key || styleOf(e.def.name) : k === 'golem' ? e.def.name : sc);
         g.setTransform(1, 0, 0, 1, 0, 0);
         const im = g.getImageData(0, 0, W, H), a = im.data;
         for (let i = 0; i < a.length; i += 4) a[i + 3] = a[i + 3] > 70 ? 255 : 0;
