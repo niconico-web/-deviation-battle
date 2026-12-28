@@ -278,7 +278,7 @@ function showNPCDialogue(npcId) {
     );
     
     const modal = document.createElement('div');
-    modal.className = 'modal';
+    modal.className = 'modal show';
     modal.id = 'npcDialogueModal';
     
     let questButtons = '';

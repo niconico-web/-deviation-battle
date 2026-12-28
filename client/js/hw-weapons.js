@@ -435,6 +435,27 @@
         { id: 'rk_stone',   kind: 'risk', risk: true, key: 'rk_stone',   name: '石の肌',     range: [0.20, 0.40], mods: v => ({ defPct: v * 1.5, dr: v * 0.4, moveSpd: -0.25 }),   desc: v => `⚠ 移動速度 -25%／防御力 +${pct(v * 1.5)}／被ダメージ -${pct(v * 0.4)}` },
         { id: 'rk_wager',   kind: 'risk', risk: true, key: 'rk_wager',   name: '大博打',     range: [0.40, 0.90], mods: v => ({ critRate: v * 0.5, critDmg: v * 1.5, nonCritDown: 0.45 }), desc: v => `⚠ クリティカルでない攻撃のダメージ -45%／クリティカル率 +${pct(v * 0.5)}／クリティカルダメージ +${pct(v * 1.5)}` }
     ];
+
+    // ---------- 追加能力（変換・条件つきダメージ・命中時効果・リロード）----------
+    const hsAdd = (id, key, name, a, b, desc, extra) => EFFECTS.push(Object.assign({ id: id, kind: 'stat', key: key, name: name, range: [a, b], desc: desc }, extra || {}));
+    [['fire', '炎'], ['water', '水'], ['wind', '風'], ['earth', '土'], ['thunder', '雷']].forEach(([el, n]) => {
+        hsAdd('cv_' + el, 'conv:' + el, n + '化', 0.20, 0.45, v => `物理ダメージの${pct(Math.min(1, v))}を${n}に変換（変換分は1.2倍）`);
+        hsAdd('gn_' + el, 'gain:' + el, n + 'の追撃', 0.06, 0.14, v => `物理ダメージの${pct(v)}を${n}ダメージとして追加`);
+    });
+    hsAdd('to_phys', 'toPhys', '属性の物質化', 0.20, 0.40, v => `武器の属性を失うかわりに、物理ダメージ +${pct(v)}（属性のある武器で発動）`);
+    [['near', '接近戦', '近くの敵'], ['far', '狙撃手', '離れた敵'], ['lowme', '背水', '自分のHPが35%以下のとき'], ['fullme', '万全', '自分のHPが満タンのとき'],
+     ['still', '不動', '立ち止まっているとき'], ['moving', '疾走', '移動しているとき'], ['burn', '火刑', '燃えている敵'], ['poison', '腐食', '毒の敵'],
+     ['bleed', '傷口狙い', '出血中の敵'], ['slow', '追い打ち', '減速中の敵'], ['stun', '無慈悲', 'スタン中の敵']].forEach(([k, n, t]) =>
+        hsAdd('if_' + k, 'if:' + k, n, 0.12, 0.28, v => `${t}へのダメージ +${pct(v)}`));
+    [['bleed', '裂傷', '出血'], ['burn', '着火', '燃焼'], ['poison', '毒塗り', '毒'], ['slow', '足止め', '減速'], ['weaken', '威圧', '弱体化'], ['curse', '呪詛', '呪い']].forEach(([k, n, t]) =>
+        hsAdd('on_' + k, 'on:' + k, n, 0.08, 0.20, v => `命中時${pct(v)}で${t}を与える`));
+    hsAdd('lucky', 'lucky', '幸運の一撃', 0.05, 0.12, v => `${pct(v)}でダメージが2倍`);
+    hsAdd('fifth', 'fifth', '五連の極み', 0.40, 0.90, v => `5回目の命中ごとにダメージ +${pct(v)}`);
+    hsAdd('gamble', 'gamble', '乱高下', 0.30, 0.60, v => `ダメージが -${pct(v / 2)}〜+${pct(v)} の間でばらつく`);
+    hsAdd('e_gain', 'eOnHit', '気力吸収', 0.6, 1.4, v => `命中時エネルギー +${v.toFixed(1)}`);
+    hsAdd('mag_up', 'magUp', '大容量', 2, 4, v => `弾数 +${Math.round(v)}`, { int: true, ranged: true });
+    hsAdd('rl_fast', 'reloadFast', '早業装填', 0.10, 0.25, v => `リロード時間 -${pct(Math.min(0.6, v))}`, { ranged: true });
+    hsAdd('last_shot', 'lastShot', '最後の一発', 0.30, 0.70, v => `弾の残りが2発以下のときダメージ +${pct(v)}`, { ranged: true });
     const EFFECT_BY_ID = {};
     EFFECTS.forEach(e => { EFFECT_BY_ID[e.id] = e; });
 
@@ -491,7 +512,8 @@
         const sockets = rint(rar.sockets[0], rar.sockets[1]);
         const nFx = rint(rar.fx[0], rar.fx[1]);
 
-        const fxPool = EFFECTS.slice();
+        const kind = TYPES[base.type] && TYPES[base.type].kind;
+        const fxPool = EFFECTS.filter(e => !e.ranged || kind === 'proj' || kind === 'lasers');      // 弾の能力は遠距離武器だけ
         const effects = [];
         for (let i = 0; i < nFx && fxPool.length; i++) {
             const e = takeFx(fxPool);

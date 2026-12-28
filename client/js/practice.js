@@ -1585,6 +1585,37 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         finish(winnerId === myId, d);
     }
 
+    // 追加能力：条件つきのダメージ補正と命中時の状態異常
+    let hsCount = 0;
+    function hsMods(e, dmg, o) {
+        const st = e.st || {}, d = dist(me.x, me.y, e.x, e.y), still = performance.now() - (me.movedAt || 0) > 300;
+        const cond = { near: d < 110, far: d > 240, lowme: me.hp <= me.maxHp * 0.35, fullme: me.hp >= me.maxHp, still: still, moving: !still,
+            burn: st.burnT > 0, poison: st.poisonT > 0, bleed: st.bleedT > 0, slow: st.slowT > 0, stun: st.stunT > 0 };
+        let m = 1;
+        Object.keys(cond).forEach(k => { if (cond[k]) m += A('if:' + k); });
+        if (RANGED && me.ammo != null && me.ammo <= 2) m += A('lastShot');
+        if (A('fifth') && ++hsCount % 5 === 0) m += A('fifth');
+        const g = A('gamble'); if (g) m *= 1 + rnd(-g / 2, g);
+        if (Math.random() < A('lucky')) m *= 2;
+        [['bleed', dmg * 0.2], ['burn', dmg * 0.25], ['poison', dmg * 0.2], ['slow', 1], ['weaken', 1], ['curse', 1]].forEach(([k, v]) => {
+            if (Math.random() < A('on:' + k)) o.st = Object.assign({}, o.st, { [k]: v });
+        });
+        const eg = A('eOnHit'); if (eg && me.energy < P.maxEnergy) { me.energy = Math.min(P.maxEnergy, me.energy + eg); updateEnergyUI(); }
+        return dmg * m;
+    }
+    // 追加能力：物理⇔属性の変換。属性の追加ぶんも含めた合計ダメージを返す
+    function hsElements(e, dmg, els, o) {
+        if (!SE) return dmg;
+        if (els.length && A('toPhys')) return dmg * (1 + A('toPhys'));
+        const conv = SE.BASE.map(id => [id, A('conv:' + id)]).filter(x => x[1] > 0), total = conv.reduce((s, x) => s + x[1], 0);
+        const weak = SE.weakOf(e.def && e.def.name), mul = id => (weak.weak === id ? 1.6 : (weak.resist === id ? 0.5 : 1)) * (1 + A('elAtk:' + id) + A('elAtkAll'));
+        let out = dmg * Math.max(0, 1 - total);
+        conv.forEach(([id, v]) => { out += dmg * (v / Math.max(1, total)) * 1.2 * mul(id); if (Math.random() < 0.35) elemStyle(e, dmg * v, id, o); o.elc = o.elc || SE.ELEMS[id].color; });
+        SE.BASE.forEach(id => { out += dmg * A('gain:' + id) * mul(id); });
+        if (els.length) out += elemHit(e, dmg, els, o);
+        return out;
+    }
+
     function dealHit(e, dmg, o) {
         o = o || {};
         if (e.pvp) { dealPvp(e, dmg, o); return; }
@@ -1600,7 +1631,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (window.Summoner && dmg > 0) dmg = Summoner.dealMul(e, dmg, o);               // サモナー：憑依中の攻撃力など
         o = Object.assign({}, o); if (dmg > 0) dmg = accAttack(dmg, o);
         const els = SE ? (o.el !== undefined ? o.el : WEL) : [];
-        if (els && els.length && dmg > 0) dmg += elemHit(e, dmg, els, o);
+        if (dmg > 0 && (!o.el || o.el.length)) { dmg = hsMods(e, dmg, o); dmg = hsElements(e, dmg, els || [], o); }      // 連鎖などの派生ヒット（el: []）には乗せない
+        else if (els && els.length && dmg > 0) dmg += elemHit(e, dmg, els, o);
         const d = { eid: e.id, dmg: dmg, st: o.st || null, kx: o.kx || 0, ky: o.ky || 0, by: myId, crit: !!o.crit, sp: !!o.sp };      // sp：精霊の攻撃（ソウルは得られない）
         if (dmg > 0) {
             run.stats.dmg += dmg;
@@ -2078,10 +2110,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     function cancelGuard() { if (me.gch > 0) { const long = me.gch > 0.5; me.gch = 0; if (long) popups.push({ x: me.x, y: me.y - 30, t: 0.7, text: '溜め中断', c: '#ff9a9a' }); } }      // ポンと押しただけ（パリィ）のときは出さない
     // ---------- リロード（遠距離武器だけ）----------
-    const magSize = () => MAG_SIZE;
+    const magSize = () => MAG_SIZE + Math.round(A('magUp'));
     function startReload() {
         if (!RANGED || me.dead || run.phase !== 'run' || me.reloadT > 0 || me.cast || me.ammo == null || me.ammo >= magSize()) return;
-        me.reloadT = RELOAD_SEC;
+        me.reloadT = RELOAD_SEC * (1 - Math.min(0.6, A('reloadFast')));
         popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: 'リロード！', c: '#ffd9a0' });
     }
     // ---------- 持ち込みポーション（1種類だけ。対人戦では使えない）----------
@@ -4179,7 +4211,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
             if (FAST) fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.2, life: 0.2, c: '#64d8ff' });
             if (me.dashT <= 0 && me.dashBlast) { const v = me.dashBlast; me.dashBlast = 0; fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 130, t: 0.3, life: 0.3, c: '#cfe8ff' }); enemies.forEach(e => { if (e.hp > 0 && dist(e.x, e.y, me.x, me.y) < 140 + e.r) dealHit(e, weapon.dmg * P.atkMul * v, { kx: (e.x - me.x) * 3, ky: (e.y - me.y) * 3 }); }); }
-        } else if (!stunned) { moveSolid(me, mx * sp * dt, my * sp * dt, me.r); }
+        } else if (!stunned) { if (mx || my) me.movedAt = performance.now(); moveSolid(me, mx * sp * dt, my * sp * dt, me.r); }
         pushOutOfRocks(me, me.r);
         if (input.aimOn && !isTouch) me.ang = Math.atan2(input.aimY - (VH / 2 + (me.y - camBase.y)), input.aimX - (VW / 2 + (me.x - camBase.x)));
         if (!stunned && wantsAttack() && me.atkCd <= 0 && !(me.reloadT > 0) && !(RANGED && me.ammo <= 0) && run.phase === 'run' && (!window.ClassPerks || ClassPerks.attackOk())) { doAttack(); if (window.ClassPerks) ClassPerks.afterAttack(); }
