@@ -113,13 +113,14 @@ try { if (window.matchMedia('(pointer: coarse)').matches) document.documentEleme
                     <input id="playerName" type="text" placeholder="名前を入力" autocomplete="nickname">
                     <div class="stat-allocation">
                         <h3>ステータス配分</h3>
-                        <p id="statAllocationDesc">持ち点250ポイントを自由に振り分けてください。</p>
+                        <p id="statAllocationDesc">持ち点300ポイントを自由に振り分けてください。</p>
                         <div class="stat-inputs">
                             <label>HP: <input id="statMaxHp" type="number" value="50" min="10" max="100" step="1"></label>
                             <label>攻撃: <input id="statAtk" type="number" value="50" min="10" max="100" step="1"></label>
                             <label>防御: <input id="statDef" type="number" value="50" min="10" max="100" step="1"></label>
                             <label>速さ: <input id="statSpeed" type="number" value="50" min="10" max="100" step="1"></label>
                             <label>特殊: <input id="statSpecial" type="number" value="50" min="10" max="100" step="1"></label>
+                            <label>技量: <input id="statDex" type="number" value="50" min="10" max="100" step="1"></label>
                             <label>学年:
                                 <select id="statGrade">
                                     <option value="1">小学1年</option>
@@ -137,7 +138,7 @@ try { if (window.matchMedia('(pointer: coarse)').matches) document.documentEleme
                                 </select>
                             </label>
                         </div>
-                        <p id="remainingPoints" class="remaining-points">残り持ち点：0 / 250</p>
+                        <p id="remainingPoints" class="remaining-points">残り持ち点：0 / 300</p>
                     </div>
                     <button type="button" class="btn btn-primary" id="createCharBtn">キャラクター作成</button>
                 </div>
