@@ -1464,6 +1464,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
 
     function boomAt(x, y, r, dmg, c, o) {
+        if (window.BossFX) BossFX.boom(Object.assign({}, o, { x: x, y: y, r: r, c: c || '#ff5a5a' }));
         const d = { x: x, y: y, r: r, dmg: dmg, c: c };
         if (o) Object.keys(o).forEach(k => { if (o[k] != null && o[k] !== false) d[k] = o[k]; });
         onBoom(d);
@@ -6329,6 +6330,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         rocks.forEach(k => { if (pxOn) { SBPix.drawRock(ctx, k.x, k.y, k.r); return; } ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(k.x + 4, k.y + 6, k.r, 0, 7); ctx.fill(); ctx.fillStyle = '#6b6f78'; ctx.beginPath(); ctx.arc(k.x, k.y, k.r, 0, 7); ctx.fill(); ctx.fillStyle = '#868b95'; ctx.beginPath(); ctx.arc(k.x - k.r * 0.25, k.y - k.r * 0.3, k.r * 0.55, 0, 7); ctx.fill(); });
         // 予告範囲
         telegraphs.forEach(t => { if (wmHidden(t.x)) return; drawTele(t); });
+        if (window.BossFX) BossFX.draw(ctx, telegraphs.filter(t => !wmHidden(t.x)));
         // 敵
         drawDomains();
         enemies.forEach(e => drawEnemy(e));
@@ -6851,6 +6853,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.textBaseline = 'alphabetic';
         ctx.restore();
         if ((!e.boss || e.mel) && e.ma > 1) drawMeleeFx(e);      // 攻撃のドット絵エフェクト（飲み込み・爪・叩きつけ…）
+        if (window.MeleeFX && (!e.boss || e.mel) && e.ma) { const K = MK_BY_I[e.mk | 0]; MeleeFX.draw(ctx, e, { k: K.i, p: meleeP(e).p, R: (K.R || K.reach) * mrc(e) + e.r, col: e.def.color || '#ff7a5a', near: Math.hypot(me.x - e.x, me.y - e.y) < 320, shake: addShake }); }
         if (SE && (e.boss || e.elite) && !e.pvp) {   // 弱点（×1.6）と耐性（×0.5）の属性
             const wk = SE.weakOf(e.def && e.def.name);
             ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
