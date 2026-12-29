@@ -116,7 +116,13 @@ window.SBMotion = {
         } else if (m === 'fd_dive') {
             flap = Math.sin(now * 14); neck = [84, -12]; ha = 0.35; open = 0.7; paw = [84, 44];
         }
-        if (o.ma === 1) { const k = ease(o.p); paw = [mix(56, 84, k), mix(66, -58, k)]; lean = -10 * k; open = 0.5 * k; neck = [58, -38]; }
+        if (o.cast && o.ma) {      // 火球・ブレス：大きく息を吸って、口を突き出して吐く
+            const k = ease(o.p);
+            if (o.ma === 1) { neck = [mix(66, 34, k), mix(-26, -66, k)]; ha = -0.5 * k; open = 0.35 * k; lean = -10 * k; flap = k * 0.8; }
+            else if (o.ma === 2) { neck = [94, -8]; ha = aim; open = 1; lean = 10; }
+            else { neck = [mix(94, 66, k), mix(-8, -26, k)]; open = 1 - k; lean = mix(10, 0, k); }
+        }
+        else if (o.ma === 1) { const k = ease(o.p); paw = [mix(56, 84, k), mix(66, -58, k)]; lean = -10 * k; open = 0.5 * k; neck = [58, -38]; }
         else if (o.ma === 2) { const k = ease(o.p * 1.4), a = mix(-1.9, 0.9, k); paw = [52 + Math.cos(a) * 72, -6 + Math.sin(a) * 66]; lean = 14 * k; neck = [86, -10]; ha = 0.4; open = 0.8; }
         else if (o.ma === 3) { const k = ease(o.p); paw = [mix(97, 56, k), mix(46, 66, k)]; lean = mix(14, 0, k); }
         // 下描き（右向き）。原点は胴の中心

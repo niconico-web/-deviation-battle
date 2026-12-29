@@ -12,7 +12,7 @@
     let muted = false;
     try { muted = localStorage.getItem(STORE_KEY) === '0'; } catch (e) { /* noop */ }
 
-    let ctx = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null;
+    let ctx = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null, sfxRev = null, PV = 1, combo = 0, comboAt = 0;      // PV＝今鳴らす効果音の高さ（毎回少し変える）
     let bgmName = null, bgmStep = 0, bgmNextTime = 0, bgmTimer = null;
     const lastPlay = new Map();   // 連打でSEが重なりすぎないよう、名前ごとの最小間隔
 
@@ -24,7 +24,12 @@
             try { ctx = new AC(); } catch (e) { return null; }
             master = ctx.createGain(); master.gain.value = muted ? 0 : 0.55; master.connect(ctx.destination);
             musicBus = ctx.createGain(); musicBus.gain.value = 0.42; musicBus.connect(master);
-            sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+            sfxBus = ctx.createGain(); sfxBus.gain.value = 1.15;
+            const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5; comp.attack.value = 0.003; comp.release.value = 0.18;      // 重ねても割れず、まとまって前に出る
+            sfxBus.connect(comp); comp.connect(master);
+            const il = Math.floor(ctx.sampleRate * 0.7), ir = ctx.createBuffer(2, il, ctx.sampleRate);
+            for (let ch = 0; ch < 2; ch++) { const x = ir.getChannelData(ch); for (let i = 0; i < il; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / il, 3.2); }
+            const rv = ctx.createConvolver(); rv.buffer = ir; sfxRev = ctx.createGain(); sfxRev.gain.value = 0.35; sfxRev.connect(rv); rv.connect(comp);      // 大きい音の余韻
             const len = Math.floor(ctx.sampleRate * 1);
             noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
             const d = noiseBuf.getChannelData(0);
@@ -41,13 +46,15 @@
         const dur = o.dur || 0.15;
         const osc = c.createOscillator(), g = c.createGain();
         osc.type = o.type || 'square';
-        osc.frequency.setValueAtTime(Math.max(20, o.f), t0);
-        if (o.f2) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2), t0 + dur);
+        const pv = o.bus ? 1 : PV;
+        osc.frequency.setValueAtTime(Math.max(20, o.f * pv), t0);
+        if (o.f2) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2 * pv), t0 + dur);
         const v = o.vol == null ? 0.25 : o.vol;
         g.gain.setValueAtTime(0.0001, t0);
         g.gain.exponentialRampToValueAtTime(v, t0 + Math.min(o.att || 0.01, dur * 0.6));
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         osc.connect(g); g.connect(o.bus || sfxBus);
+        if (o.rev && sfxRev) g.connect(sfxRev);
         osc.start(t0); osc.stop(t0 + dur + 0.05);
     }
     function noise(o) {
@@ -65,21 +72,40 @@
         g.gain.exponentialRampToValueAtTime(v, t0 + 0.008);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         src.connect(f); f.connect(g); g.connect(o.bus || sfxBus);
+        if (o.rev && sfxRev) g.connect(sfxRev);
         src.start(t0); src.stop(t0 + dur + 0.05);
     }
     const N2F = m => 440 * Math.pow(2, (m - 69) / 12);   // MIDIノート番号 → 周波数
 
     // ---------- 効果音 ----------
     // 連打されるSEは最小間隔を空ける（hit が毎フレーム鳴り続けるのを防ぐ）
-    const MIN_GAP = { hit: 0.05, crit: 0.07, swing: 0.08, coin: 0.05, hurt: 0.15, die: 0.1 };
+    const MIN_GAP = { hit: 0.045, crit: 0.07, swing: 0.08, coin: 0.05, hurt: 0.15, die: 0.07, boom: 0.09, swipe: 0.1, heavy: 0.15, charge: 0.25 };
+    // 部品：低音のドン／はじける瞬間の音／金属のキーン
+    const thump = (f, dur, vol, o) => tone(Object.assign({ f: f, f2: 38, dur: dur, vol: vol, type: 'sine', att: 0.003 }, o));
+    const snap = (vol, o) => noise(Object.assign({ dur: 0.025, vol: vol, f: 4200, filter: 'highpass' }, o));
+    const ring = (f, dur, vol, o) => { tone(Object.assign({ f: f, dur: dur, vol: vol, type: 'sine', att: 0.002 }, o)); tone(Object.assign({ f: f * 1.51, dur: dur * 0.7, vol: vol * 0.6, type: 'sine', att: 0.002 }, o)); };
     const SFX = {
         click:   () => tone({ f: 880, f2: 660, dur: 0.05, vol: 0.12, type: 'square' }),
-        swing:   () => noise({ dur: 0.12, vol: 0.22, f: 2600, f2: 500, q: 2 }),
-        hit:     () => { noise({ dur: 0.07, vol: 0.3, f: 900, f2: 200, q: 1 }); tone({ f: 160, f2: 70, dur: 0.08, vol: 0.28, type: 'square' }); },
-        crit:    () => { noise({ dur: 0.09, vol: 0.35, f: 1400, f2: 250, q: 1.5 }); tone({ f: 220, f2: 60, dur: 0.12, vol: 0.32, type: 'sawtooth' }); },
-        hurt:    () => { tone({ f: 240, f2: 90, dur: 0.18, vol: 0.3, type: 'sawtooth' }); noise({ dur: 0.12, vol: 0.2, f: 500, f2: 150, q: 1 }); },
-        die:     () => tone({ f: 320, f2: 50, dur: 0.28, vol: 0.25, type: 'square' }),
-        bossdie: () => { tone({ f: 200, f2: 40, dur: 0.5, vol: 0.35, type: 'sawtooth' }); noise({ dur: 0.4, vol: 0.3, f: 700, f2: 100, q: 1 }); },
+        swing:   () => { noise({ dur: 0.13, vol: 0.28, f: 900, f2: 4200, q: 2.5 }); noise({ dur: 0.1, vol: 0.14, f: 5000, f2: 1200, q: 4, delay: 0.04 }); },
+        hit:     () => { snap(0.3); thump(210, 0.11, 0.55); noise({ dur: 0.08, vol: 0.38, f: 1300, f2: 220, q: 0.9 }); tone({ f: 320, f2: 80, dur: 0.06, vol: 0.14, type: 'square' }); },
+        crit:    () => { snap(0.45, { dur: 0.045 }); thump(260, 0.24, 0.75, { rev: 1 }); noise({ dur: 0.16, vol: 0.45, f: 2400, f2: 180, q: 0.8, rev: 1 }); ring(1760, 0.3, 0.13, { delay: 0.015, rev: 1 }); },
+        hurt:    () => { thump(150, 0.2, 0.6); tone({ f: 260, f2: 70, dur: 0.2, vol: 0.28, type: 'sawtooth' }); noise({ dur: 0.14, vol: 0.3, f: 700, f2: 120, q: 1 }); },
+        die:     () => { thump(180, 0.14, 0.45); noise({ dur: 0.18, vol: 0.3, f: 3000, f2: 300, q: 0.7, rev: 1 }); tone({ f: 520, f2: 1300, dur: 0.09, vol: 0.16, type: 'triangle', delay: 0.03 }); tone({ f: 1560, dur: 0.1, vol: 0.1, type: 'sine', delay: 0.09 }); },
+        bossdie: () => { thump(140, 0.9, 0.85, { rev: 1 }); noise({ dur: 0.9, vol: 0.5, f: 2600, f2: 60, q: 0.6, filter: 'lowpass', rev: 1 }); [0, 0.16, 0.3].forEach(d => { snap(0.35, { delay: d }); thump(220, 0.18, 0.45, { delay: d, rev: 1 }); }); ring(880, 1.1, 0.12, { delay: 0.35, rev: 1 }); },
+        boom:    () => { snap(0.3); thump(120, 0.42, 0.7, { rev: 1 }); noise({ dur: 0.4, vol: 0.38, f: 1800, f2: 80, q: 0.7, filter: 'lowpass', rev: 1 }); },
+        swipe:   () => noise({ dur: 0.14, vol: 0.24, f: 700, f2: 3200, q: 2 }),
+        heavy:   () => { noise({ dur: 0.2, vol: 0.34, f: 400, f2: 2600, q: 2, rev: 1 }); thump(130, 0.3, 0.55, { delay: 0.1, rev: 1 }); },
+        charge:  () => tone({ f: 240, f2: 760, dur: 0.45, vol: 0.07, type: 'triangle', att: 0.3 }),
+        bosscharge: () => { tone({ f: 55, f2: 220, dur: 0.55, vol: 0.26, type: 'sawtooth', att: 0.4 }); noise({ dur: 0.55, vol: 0.14, f: 300, f2: 3600, q: 3 }); },
+        cast_fire:    () => { noise({ dur: 0.45, vol: 0.45, f: 300, f2: 1500, q: 0.8, rev: 1 }); thump(170, 0.25, 0.45); [0.08, 0.15, 0.24, 0.3].forEach(d => snap(0.12, { delay: d })); },
+        cast_ice:     () => { [2093, 2637, 3136].forEach((f, i) => ring(f, 0.22, 0.09, { delay: i * 0.035, rev: 1 })); noise({ dur: 0.2, vol: 0.2, f: 6000, filter: 'highpass' }); },
+        cast_thunder: () => { snap(0.55, { dur: 0.05, f: 2500 }); noise({ dur: 0.35, vol: 0.45, f: 3500, f2: 90, q: 0.6, filter: 'lowpass', rev: 1 }); tone({ f: 1600, f2: 60, dur: 0.16, vol: 0.2, type: 'sawtooth' }); },
+        cast_rock:    () => { thump(100, 0.3, 0.65); noise({ dur: 0.3, vol: 0.35, f: 500, f2: 150, q: 1.5, rev: 1 }); },
+        cast_poison:  () => { [0, 0.06, 0.13].forEach(d => tone({ f: 180, f2: 620, dur: 0.08, vol: 0.2, type: 'sine', delay: d })); noise({ dur: 0.25, vol: 0.18, f: 1200, f2: 500, q: 4 }); },
+        cast_slime:   () => { tone({ f: 420, f2: 90, dur: 0.18, vol: 0.34, type: 'sine' }); tone({ f: 150, f2: 480, dur: 0.14, vol: 0.2, type: 'sine', delay: 0.07 }); },
+        cast_slash:   () => { noise({ dur: 0.18, vol: 0.34, f: 1500, f2: 6500, q: 3 }); ring(2350, 0.28, 0.1, { delay: 0.03, rev: 1 }); },
+        cast_beast:   () => { tone({ f: 190, f2: 85, dur: 0.3, vol: 0.3, type: 'sawtooth', rev: 1 }); noise({ dur: 0.25, vol: 0.3, f: 900, f2: 2600, q: 2 }); },
+        cast_dark:    () => { tone({ f: 620, f2: 90, dur: 0.35, vol: 0.22, type: 'sawtooth', rev: 1 }); tone({ f: 630, f2: 96, dur: 0.35, vol: 0.18, type: 'square', rev: 1 }); thump(90, 0.3, 0.4); },
         correct: () => { tone({ f: N2F(76), dur: 0.09, vol: 0.22, type: 'sine' }); tone({ f: N2F(81), dur: 0.14, vol: 0.22, type: 'sine', delay: 0.08 }); },
         wrong:   () => tone({ f: 200, f2: 110, dur: 0.22, vol: 0.22, type: 'square' }),
         coin:    () => { tone({ f: 990, dur: 0.06, vol: 0.16, type: 'square' }); tone({ f: 1320, dur: 0.12, vol: 0.16, type: 'square', delay: 0.06 }); },
@@ -105,7 +131,10 @@
             if (now - last < gap) return;
             lastPlay.set(name, now);
         }
+        PV = 0.94 + Math.random() * 0.12;      // 同じ音の連打が単調にならないように
+        if (name === 'hit' || name === 'crit') { combo = now - comboAt < 0.7 ? Math.min(12, combo + 1) : 0; comboAt = now; PV *= 1 + combo * 0.028; }      // 当て続けると音が上がっていく
         try { fn(); } catch (e) { /* 音が出なくてもゲームは続く */ }
+        PV = 1;
     }
 
     // ---------- BGM：その場で作曲する ----------
