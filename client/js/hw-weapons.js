@@ -456,6 +456,29 @@
     hsAdd('mag_up', 'magUp', '大容量', 2, 4, v => `弾数 +${Math.round(v)}`, { int: true, ranged: true });
     hsAdd('rl_fast', 'reloadFast', '早業装填', 0.10, 0.25, v => `リロード時間 -${pct(Math.min(0.6, v))}`, { ranged: true });
     hsAdd('last_shot', 'lastShot', '最後の一発', 0.30, 0.70, v => `弾の残りが2発以下のときダメージ +${pct(v)}`, { ranged: true });
+
+    // ---------- 組み合わせ能力（条件×効果・周期・連鎖・爆発）。wide の印は抽選で別枠にする ----------
+    const wide = { wide: true };
+    const CONDS = [['near', '接近', '近くの敵への命中時'], ['far', '遠当て', '離れた敵への命中時'], ['lowme', '背水', '自分のHP35%以下で'], ['fullme', '万全', '自分のHP満タンで'],
+        ['still', '不動', '立ち止まって'], ['moving', '疾走', '移動しながら'], ['burn', '火刑', '燃えている敵に'], ['poison', '腐食', '毒の敵に'], ['bleed', '血追い', '出血中の敵に'],
+        ['slow', '追い打ち', '減速中の敵に'], ['stun', '無慈悲', 'スタン中の敵に'], ['curse', '呪縛', '呪われた敵に'], ['boss', '王殺し', 'ボスに'], ['mob', '掃討', 'ボス以外に'],
+        ['lowfoe', '介錯', 'HP30%以下の敵に'], ['fullfoe', '初撃', 'HP満タンの敵に'], ['crowd', '乱戦', '周りに敵が3体以上いるとき'], ['duel', '決闘', '周りの敵が1体だけのとき'],
+        ['lowen', '枯渇', 'エネルギー30%以下で'], ['highen', '充溢', 'エネルギー80%以上で'], ['dashed', '韋駄天', 'ステップ後2秒以内に'], ['hurt', '逆襲', '被弾後3秒以内に'],
+        ['calm', '明鏡', '5秒間被弾していないとき'], ['opening', '電撃戦', '戦闘開始から30秒間']];
+    const REWARDS = [['dmg', 'の猛撃', 0.10, 0.24, v => `ダメージ +${pct(v)}`], ['crit', 'の眼', 0.06, 0.15, v => `${pct(v)}で会心（1.6倍）`],
+        ['cdmg', 'の牙', 0.20, 0.45, v => `会心ダメージ +${pct(v)}`], ['en', 'の泉', 0.5, 1.2, v => `命中でエネルギー +${v.toFixed(1)}`],
+        ['stun', 'の鉄槌', 0.03, 0.08, v => `${pct(v)}でスタン（ボス以外）`], ['guard', 'の盾', 0.05, 0.12, v => `命中の${pct(v)}で1.5秒守りが固くなる`], ['push', 'の波動', 0.4, 1.0, v => `ノックバック +${pct(v)}`]];
+    CONDS.forEach(([c, cn, ct]) => REWARDS.forEach(([r, rn, a, b, d]) => hsAdd('c_' + c + '_' + r, 'c:' + c + ':' + r, cn + rn, a, b, v => `${ct}、${d(v)}`, wide)));
+    [[3, '三拍子'], [7, '七星'], [10, '十全']].forEach(([n, nm]) => [['dmg', '撃', n * 0.08, n * 0.14, v => `ダメージ +${pct(v)}`], ['boom', '爆', n * 0.10, n * 0.18, v => `周囲に${pct(v)}の爆発`],
+        ['stun', '縛', 0.3, 0.7, v => `${pct(v)}でスタン`], ['en', '気', n * 0.8, n * 1.4, v => `エネルギー +${v.toFixed(1)}`]].forEach(([r, rn, a, b, d]) =>
+        hsAdd('n_' + n + '_' + r, 'n:' + n + ':' + r, nm + 'の' + rn, a, b, v => `${n}回目の命中ごとに、${d(v)}`, wide)));
+    [['fire', '炎'], ['water', '水'], ['wind', '風'], ['earth', '土'], ['thunder', '雷']].forEach(([el, n]) => {
+        hsAdd('nova_' + el, 'nova:' + el, n + '爆', 0.05, 0.12, v => `命中時${pct(v)}で${n}の爆発（周囲に50%）`, wide);
+        hsAdd('chain_' + el, 'chain:' + el, n + '連鎖', 0.08, 0.20, v => `命中時${pct(v)}で${n}が近くの敵2体へ連鎖（40%）`, wide);
+    });
+    const SICK = [['burn', '燃焼'], ['poison', '毒'], ['bleed', '出血'], ['slow', '減速'], ['stun', 'スタン'], ['curse', '呪い']];
+    SICK.forEach(([x, xn]) => SICK.slice(0, 4).filter(p => p[0] !== x).forEach(([y, yn]) =>
+        hsAdd('x_' + x + '_' + y, 'x:' + x + ':' + y, xn + 'から' + yn, 0.15, 0.35, v => `${xn}の敵に命中時${pct(v)}で${yn}も与える`, wide)));
     const EFFECT_BY_ID = {};
     EFFECTS.forEach(e => { EFFECT_BY_ID[e.id] = e; });
 
@@ -464,7 +487,9 @@
     function pickFx(pool) {
         const risky = pool.filter(e => e.risk), safe = pool.filter(e => !e.risk);
         const useRisk = risky.length && (!safe.length || Math.random() < 0.12), src = useRisk ? risky : safe;
-        return src[Math.floor(Math.random() * src.length)];
+        // 新しい組み合わせ能力は数が多いので、抽選を半々に分ける（元からある能力が出なくならないように）
+        const a = src.filter(e => !e.wide), b = src.filter(e => e.wide), list = b.length && (!a.length || Math.random() < 0.5) ? b : a;
+        return list[Math.floor(Math.random() * list.length)];
     }
     // ---------- 乱数ユーティリティ ----------
     const rnd = (a, b) => a + Math.random() * (b - a);

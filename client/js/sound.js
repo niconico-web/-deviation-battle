@@ -225,6 +225,40 @@
         if (F.build && bi === 6 && sp % 2 === 0) s(0.5 + sp / 20);      // 最後の2小節：スネアのロールで盛り上げる
     }
 
+    // ---------- BGM用の楽器：残響・こだま・左右の広がり ----------
+    let fxIn = null, echoIn = null, echoNode = null, padBus = null;
+    function musicFx(c) {
+        if (fxIn) return;
+        const len = Math.floor(c.sampleRate * 1.8), ir = c.createBuffer(2, len, c.sampleRate);
+        for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
+        const rv = c.createConvolver(); rv.buffer = ir; fxIn = c.createGain(); fxIn.gain.value = 0.5; fxIn.connect(rv); rv.connect(musicBus);
+        echoIn = c.createGain(); echoNode = c.createDelay(1.5); const fb = c.createGain(), lp = c.createBiquadFilter();
+        fb.gain.value = 0.32; lp.type = 'lowpass'; lp.frequency.value = 2600;
+        echoIn.connect(echoNode); echoNode.connect(lp); lp.connect(fb); fb.connect(echoNode); lp.connect(musicBus);
+        padBus = c.createGain(); padBus.connect(musicBus);
+    }
+    // o: f, dur, vol, type, att, delay, det(ずらした音を重ねる), cut(こもり具合), vib(ゆれ), pan(左右), rev, echo, pad
+    function voice(o) {
+        const c = ac(); if (!c || muted) return; musicFx(c);
+        const t0 = c.currentTime + (o.delay || 0), dur = o.dur, g = c.createGain(), f = c.createBiquadFilter(), v = o.vol;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(v, t0 + Math.min(o.att || 0.01, dur * 0.6));
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0001, v * 0.55), t0 + dur * 0.7);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.06);
+        f.type = 'lowpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(o.cut || 5000, t0);
+        f.frequency.exponentialRampToValueAtTime(Math.max(200, (o.cut || 5000) * 0.45), t0 + dur);
+        (o.det ? [-o.det, o.det] : [0]).forEach(dt => {
+            const osc = c.createOscillator(); osc.type = o.type || 'triangle'; osc.frequency.value = o.f; osc.detune.value = dt;
+            if (o.vib && dur > 0.25) { const l = c.createOscillator(), a = c.createGain(); l.frequency.value = 5.5; a.gain.setValueAtTime(0, t0); a.gain.linearRampToValueAtTime(o.vib, t0 + dur * 0.6); l.connect(a); a.connect(osc.detune); l.start(t0); l.stop(t0 + dur + 0.1); }
+            osc.connect(f); osc.start(t0); osc.stop(t0 + dur + 0.1);
+        });
+        f.connect(g);
+        let out = g;
+        if (o.pan && c.createStereoPanner) { out = c.createStereoPanner(); out.pan.value = o.pan; g.connect(out); }
+        out.connect(o.pad ? padBus : musicBus);
+        if (o.rev) { const s = c.createGain(); s.gain.value = o.rev; out.connect(s); s.connect(fxIn); }
+        if (o.echo) { const s = c.createGain(); s.gain.value = o.echo; out.connect(s); s.connect(echoIn); }
+    }
     function scheduleStep(T, step, t) {
         const sd = 60 / T.bpm / 4, delay = Math.max(0, t - ctx.currentTime), nF = T.form.length;
         const bar = Math.floor(step / 16), sp = step % 16, sec = Math.floor(bar / 8) % nF, bi = bar % 8, loop = Math.floor(bar / (8 * nF));
@@ -239,19 +273,34 @@
         else if (bs === 'drive') { if (sp % 2 === 0 || sp % 4 === 3) at({ f: N2F(sp === 14 ? oct : rt), dur: sd * 1.6, vol: sp % 4 === 0 ? 0.32 : 0.2, type: 'sawtooth' }); }
         else if (bs === 'walk') { const w = { 0: rt, 4: fifth, 8: oct, 12: fifth }[sp]; if (w) at({ f: N2F(w), dur: sd * 3.6, vol: 0.3, type: bt }); }
         else if (bs === 'off') { if (sp === 0) at({ f: N2F(rt), dur: sd * 2, vol: 0.32, type: bt }); if (sp === 2 || sp === 6 || sp === 10 || sp === 14) at({ f: N2F(rt), dur: sd * 1.6, vol: 0.24, type: bt }); }
-        // 持続する和音（パッド）
-        if (F.pad && sp === 0) [0, 2, 4].forEach(o => at({ f: N2F(degNote(T, d + o, 0)), dur: sd * 15.5, vol: 0.035, type: 'triangle', att: sd * 3 }));
-        // アルペジオ
+        const c = ac(); musicFx(c);
+        const V = o => { o.delay = delay; voice(o); };
+        const busy = F.drums === 'drive' || F.drums === 'epic' || F.drums === 'rock';
+        if (sp === 0) echoNode.delayTime.setValueAtTime(Math.min(1.4, sd * 3), c.currentTime);      // 付点8分のこだま
+        // 盛り上がる段落では、キックに合わせて和音を一瞬ひっこめる（うねり）
+        if (busy && sp % 4 === 0) { const g = padBus.gain; g.setValueAtTime(0.35, t); g.linearRampToValueAtTime(1, t + sd * 3); }
+        // 持続する和音（パッド）：7度を足して左右に広げる
+        if (F.pad && sp === 0) [0, 2, 4, 6].forEach((o, i) => V({ f: N2F(degNote(T, d + o, 0)), dur: sd * 15.5, vol: i === 3 ? 0.014 : 0.024, type: 'sawtooth', det: 9, cut: 1500, att: sd * 4, pan: (i - 1.5) * 0.4, rev: 0.5, pad: 1 }));
+        // アルペジオ：段落と周回で形が変わり、左右に揺れる
         if (F.arp) {
             const every = F.arp === '16' ? 1 : 2;
-            if (sp % every === 0) { const k = (sp / every) | 0, seq = [0, 2, 4, 7, 4, 2, 4, 2], n = seq[k % seq.length]; at({ f: N2F(degNote(T, d + n, 1)), dur: sd * every * 0.9, vol: 0.05, type: 'square' }); }
+            const pats = [[0, 2, 4, 7, 4, 2, 4, 2], [0, 4, 7, 9, 7, 4, 2, 4], [7, 4, 2, 0, 2, 4, 7, 11]], seq = pats[(sec + loop) % 3];
+            if (sp % every === 0) { const k = (sp / every) | 0; V({ f: N2F(degNote(T, d + seq[k % 8], 1)), dur: sd * every * 0.9, vol: k % 4 === 0 ? 0.045 : 0.03, type: 'square', cut: 3200, pan: k % 2 ? 0.45 : -0.45, echo: 0.3 }); }
         }
-        // 旋律
+        // 旋律：2つの波を重ね、長い音はゆらす
         if (F.lead && T._m && T._m.mel[sp]) {
-            const dg = T._m.mel[sp], ln = T._m.len[sp] || 2;
-            at({ f: N2F(degNote(T, dg, 0)), dur: sd * Math.min(6, Math.max(1.6, ln * 0.95)), vol: T.lv || 0.1, type: T.lw || 'square', att: 0.012 });
-            if (F.harm) at({ f: N2F(degNote(T, dg - 2, 0)), dur: sd * Math.min(6, Math.max(1.6, ln * 0.9)), vol: (T.lv || 0.1) * 0.55, type: 'sawtooth', att: 0.015 });
+            const dg = T._m.mel[sp], ln = T._m.len[sp] || 2, dur = sd * Math.min(6, Math.max(1.6, ln * 0.95)), vol = (T.lv || 0.1) * 0.8;
+            V({ f: N2F(degNote(T, dg, 0)), dur: dur, vol: vol, type: T.lw || 'square', det: 6, cut: 4200, att: 0.015, vib: 18, rev: 0.35, echo: 0.22 });
+            if (F.harm) V({ f: N2F(degNote(T, dg - 2, 0)), dur: dur * 0.95, vol: vol * 0.5, type: 'sawtooth', det: 8, cut: 2600, att: 0.02, pan: -0.3, rev: 0.3 });
+            if (loop > 0 && F.harm && sp % 8 === 0) V({ f: N2F(degNote(T, dg, 1)), dur: dur, vol: vol * 0.25, type: 'sine', pan: 0.35, rev: 0.6 });      // 2周目から：上の音を重ねる
         }
+        // 対旋律：旋律の後半4小節で、ゆったりした線が応える
+        if (F.lead && F.pad && bi >= 4 && sp % 8 === 4) V({ f: N2F(degNote(T, d + (sp === 4 ? 4 : 2) + (bi % 2 ? 2 : 0), 0)), dur: sd * 7, vol: 0.035, type: 'triangle', det: 5, att: sd, vib: 14, pan: 0.5, rev: 0.6 });
+        // 鈴の音：段落の区切りに
+        if (bi % 4 === 0 && sp === 0) V({ f: N2F(degNote(T, d + 4, 2)), dur: sd * 10, vol: 0.03, type: 'sine', pan: -0.5, rev: 0.8, echo: 0.4 });
+        // ドラムの細かい刻み（小さな音）と、次の段落へ向かう上昇音
+        if (busy && (sp === 7 || sp === 15) && bi % 2 === 1) at({ noise: 1, dur: 0.05, vol: 0.035, f: 1900, q: 1 });
+        if (F.build && bi === 6 && sp === 0) at({ noise: 1, dur: sd * 31, vol: 0.05, f: 500, f2: 7000, q: 2 });
         drums(T, F, bi, sp, last, at);
     }
     let cur = null, lastVar = {};

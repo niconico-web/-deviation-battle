@@ -1586,7 +1586,45 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
 
     // 追加能力：条件つきのダメージ補正と命中時の状態異常
-    let hsCount = 0;
+    let hsCount = 0, hsStart = 0;
+    const HS_WIDE = Object.keys(agg.stats).filter(k => /^(c|n|x|nova|chain):/.test(k)).map(k => k.split(':').concat(k));
+    function hsTrack() {      // 被弾・ステップの時刻を覚える（組み合わせ能力の条件用）
+        const now = performance.now(); if (!hsStart && run.phase === 'run') hsStart = now;
+        if (me.hp < me.lastHp) me.hurtAt = now; me.lastHp = me.hp;
+        if (me.dashT > 0) me.dashedAt = now;
+    }
+    function hsWide(e, dmg, o, cond) {
+        const now = performance.now(), around = (x, y, r) => enemies.filter(z => z.hp > 0 && !z.pvp && dist(z.x, z.y, x, y) < r);
+        const near = around(me.x, me.y, 280).length, st = e.st || {};
+        Object.assign(cond, { curse: st.curseT > 0, boss: !!e.boss, mob: !e.boss, lowfoe: e.hp <= (e.maxHp || e.hp) * 0.3, fullfoe: e.hp >= (e.maxHp || Infinity),
+            crowd: near >= 3, duel: near === 1, lowen: me.energy <= P.maxEnergy * 0.3, highen: me.energy >= P.maxEnergy * 0.8,
+            dashed: now - (me.dashedAt || -1e9) < 2000, hurt: now - (me.hurtAt || -1e9) < 3000, calm: now - (me.hurtAt || hsStart) > 5000, opening: now - hsStart < 30000 });
+        let mul = 1;
+        const add = (k, v) => { o.st = Object.assign({}, o.st, { [k]: v }); };
+        const sick = { burn: dmg * 0.25, poison: dmg * 0.2, bleed: dmg * 0.2, slow: 1 };
+        const gainEn = v => { me.energy = Math.min(P.maxEnergy, me.energy + v); updateEnergyUI(); };
+        const blast = (rate, r, max, color) => { fx.push({ k: 'ring', x: e.x, y: e.y, r: 0, max: r, t: 0.3, life: 0.3, c: color }); around(e.x, e.y, r).filter(z => z !== e).slice(0, max).forEach(z => dealHit(z, dmg * rate, { el: [] })); };
+        const elMul = (z, id) => { const w = SE.weakOf(z.def && z.def.name); return w.weak === id ? 1.6 : (w.resist === id ? 0.5 : 1); };
+        HS_WIDE.forEach(([type, a, b, key]) => {
+            const v = A(key);
+            if (type === 'c' && cond[a]) {
+                if (b === 'dmg') mul += v;
+                else if (b === 'crit') { if (!o.crit && Math.random() < v) { o.crit = true; mul *= 1.6; } }
+                else if (b === 'cdmg') { if (o.crit) mul += v; }
+                else if (b === 'en') gainEn(v);
+                else if (b === 'stun') { if (Math.random() < v) add('stun', 1); }
+                else if (b === 'guard') { if (Math.random() < v) me.fortifyT = Math.max(me.fortifyT || 0, 1.5); }
+                else if (b === 'push') { o.kx = (o.kx || 0) * (1 + v); o.ky = (o.ky || 0) * (1 + v); }
+            } else if (type === 'n' && hsCount % Number(a) === 0) {
+                if (b === 'dmg') mul += v; else if (b === 'boom') blast(v, 110, 8, '#ffd84a'); else if (b === 'stun') { if (Math.random() < v) add('stun', 1); } else gainEn(v);
+            } else if (type === 'x' && cond[a]) { if (Math.random() < v) add(b, sick[b]); }
+            else if ((type === 'nova' || type === 'chain') && SE && SE.ELEMS[a] && Math.random() < v) {
+                if (type === 'nova') blast(0.5 * elMul(e, a), 120, 10, SE.ELEMS[a].color);
+                else around(e.x, e.y, 220).filter(z => z !== e).slice(0, 2).forEach(z => { fx.push({ k: 'line', x: e.x, y: e.y, x2: z.x, y2: z.y, t: 0.2, life: 0.2, c: SE.ELEMS[a].color }); dealHit(z, dmg * 0.4 * elMul(z, a), { el: [] }); });
+            }
+        });
+        return mul;
+    }
     function hsMods(e, dmg, o) {
         const st = e.st || {}, d = dist(me.x, me.y, e.x, e.y), still = performance.now() - (me.movedAt || 0) > 300;
         const cond = { near: d < 110, far: d > 240, lowme: me.hp <= me.maxHp * 0.35, fullme: me.hp >= me.maxHp, still: still, moving: !still,
@@ -1594,7 +1632,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         let m = 1;
         Object.keys(cond).forEach(k => { if (cond[k]) m += A('if:' + k); });
         if (RANGED && me.ammo != null && me.ammo <= 2) m += A('lastShot');
-        if (A('fifth') && ++hsCount % 5 === 0) m += A('fifth');
+        hsCount++;
+        if (A('fifth') && hsCount % 5 === 0) m += A('fifth');
+        if (HS_WIDE.length) m *= hsWide(e, dmg, o, cond);
         const g = A('gamble'); if (g) m *= 1 + rnd(-g / 2, g);
         if (Math.random() < A('lucky')) m *= 2;
         [['bleed', dmg * 0.2], ['burn', dmg * 0.25], ['poison', dmg * 0.2], ['slow', 1], ['weaken', 1], ['curse', 1]].forEach(([k, v]) => {
@@ -2142,6 +2182,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // 溜め・バリアの時間を進める（updateMe の頭で毎フレーム呼ぶ）
     function tickCharge(dt) {
         tickReload(dt);
+        hsTrack();
         if (potCd > 0) potCd -= dt;
         if (me.gMsgT > 0) me.gMsgT -= dt;
         if (me.guardCd > 0) me.guardCd -= dt;
