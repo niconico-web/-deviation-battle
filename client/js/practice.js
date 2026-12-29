@@ -868,7 +868,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (s.blindT > 0) s.blindT -= dt;
             e.dmgMul = s.blindT > 0 ? 0.5 : (s.weakenT > 0 ? 0.65 : 1);
             if (dot > 0 && !e.inv) { e.hp -= dot * dt; if (e.hp <= 0) { killEnemy(e, null); continue; } }
-            if (s.stunT > 0) { s.stunT -= dt; if (e.ma === 1) { e.ma = 0; e.mt = 0; e.mcd = 0.8; } continue; }      // 溜めている最中にスタンしたら、攻撃は中断
+            if (s.stunT > 0) { s.stunT -= dt; if (e.ma === 1) { if (e.mk >= 6 && e.tgIds) telegraphs = telegraphs.filter(t => e.tgIds.indexOf(t.id) < 0); e.ma = 0; e.mt = 0; e.mcd = 0.8; } continue; }      // 溜めている最中にスタンしたら、攻撃は中断
             const slow = s.slowT > 0 ? 0.45 : 1; if (s.slowT > 0) s.slowT -= dt;
             e.t += dt;
             // ノックバック
@@ -882,10 +882,12 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (e.boss) { updateBoss(e, FAST ? dt * 2.2 : dt, tgt, d, ang, slow); }
             else if (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank') { if (!meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los)) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; } }      // 近づいたら、接触ではなく「攻撃モーション」で攻撃する
             else if (e.arch === 'ranged') {
+                if (!meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los, true)) {
                 const want = (d > 320 || !los) ? 1 : (d < 200 ? -0.8 : 0);
                 e.x += mvx * sp * dt * want;
                 e.y += mvy * sp * dt * want;
-                if (e.t > 1.5 && d < 640 && los) { e.t = rnd(0, 0.4); bullet(e.x, e.y, ang, 300, ed(e), 7, 3.4, e.def.color); if (e.elite) { bullet(e.x, e.y, ang + 0.22, 300, ed(e), 7, 3.4, e.def.color); bullet(e.x, e.y, ang - 0.22, 300, ed(e), 7, 3.4, e.def.color); } }
+                if (e.t > 1.5 && d < 720 && los && window.SBTactics) { e.t = rnd(-0.6, 0); e.mk = 6; e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; e.tgIds = []; if (e.elite) e.t = 0.3; } else if (e.t > 1.5 && d < 720 && los) { e.t = rnd(0, 0.4); bullet(e.x, e.y, ang, 300, ed(e), 7, 3.4, e.def.color); if (e.elite) { bullet(e.x, e.y, ang + 0.22, 300, ed(e), 7, 3.4, e.def.color); bullet(e.x, e.y, ang - 0.22, 300, ed(e), 7, 3.4, e.def.color); } if (window.SBTactics) { const f = tacFam(e); eBullets.slice(e.elite ? -3 : -1).forEach(b => { b.fx = f; b.c = SBTactics.COL[f]; }); } }
+                }
             } else if (e.arch === 'charger') {
                 if (e.state === 0) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; if (d < 340 && e.t > 1.4 && los) { e.state = 1; e.t = 0; e.aim = ang; } }
                 else if (e.state === 1) { if (e.t > 0.7) { e.state = 2; e.t = 0; } }
@@ -1490,6 +1492,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         else if (d.sh === 'line') fx.push({ k: 'line', x: d.x, y: d.y, x2: d.x + Math.cos(d.a) * d.r, y2: d.y + Math.sin(d.a) * d.r, t: 0.25, life: 0.25, c: col, w: d.w || 60 });
         else fx.push({ k: 'ring', x: d.x, y: d.y, r: 0, max: d.r, t: 0.35, life: 0.35, c: col, fill: true });
         if (d.shk) addShake(d.shk, 0.2);
+        if (window.SBSound && d.dmg > 0 && dist(me.x, me.y, d.x, d.y) < 700) SBSound.sfx('boom');
         if (!me.dead && (d.dmg > 0 || d.qst) && inShape(d, me.x, me.y, me.r)) { if (d.dmg > 0) hurtMe(d.dmg, { stun: !!d.stun }); if (d.qst && QB) QB.status(d.qst); }
     }
 
@@ -4268,7 +4271,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         // 接触ダメージ
         for (const e of enemies) {
             if (e.pvp || e.hp <= 0 || e.st.stunT > 0 || e.air > 20 || e.noContact || airborne()) continue;      // 跳んでいる間は、体当たりも当たらない
-            if (!e.boss && (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank')) { meleeHitCheck(e); continue; }      // 近接の敵：触れてもダメージなし。攻撃モーションの「攻撃」の瞬間にだけ当たる
+            if (!e.boss && (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank' || (e.arch === 'ranged' && e.ma))) { meleeHitCheck(e); continue; }      // 近接の敵：触れてもダメージなし。攻撃モーションの「攻撃」の瞬間にだけ当たる
             if (e.boss && e.mel && e.state === 0) { meleeHitCheck(e); continue; }      // ボスの通常攻撃：触れてもダメージなし。モーションの「攻撃」の瞬間にだけ当たる（突進・技の最中の接触は従来どおり）
             if (e.arch === 'ranged' && !e.boss) continue;      // 遠距離の敵は弾で攻撃する（体当たりはしない）
             if (e.arch === 'charger' && !e.boss && e.state !== 2) continue;      // 突進の敵は、突進中だけ当たる
@@ -5479,7 +5482,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const fullRows = ((snapSeq + 1) % 16) === 0;      // 16回に1回は、全員ぶんの名前・絵文字・色を送る（途中から入った人・取りこぼした人のため）
         return {
             e: enemies.map(e => { const fl = ((e.sn = (e.sn || 0) + 1) <= 4) || fullRows; return [e.id, fl ? e.def.icon : 0, fl ? e.def.color : 0, Math.round(e.x), Math.round(e.y), Math.round(e.hp), e.maxHp, e.r, e.boss ? 1 : 0, e.state, fl ? e.def.name : 0, fl ? (e.arch || 'chaser') : 0, e.elite ? 1 : 0, e.dmgMul || 1, Math.round(e.air || 0), (e.inv ? 1 : 0) | (e.echo ? 2 : 0) | (e.boss && !e.echo && bdef(e).gate ? 4 : 0) | (e.valve ? 8 : 0) | (e.mel ? 16 : 0), e.ma > 0 ? [e.ma, Math.round(e.mt * 100), Math.round((e.maim || 0) * 100), e.mk | 0, e.mn | 0, Math.round(e.mL || 0)] : 0, e.boss && e.mv ? [e.mv.def.id, +e.mv.ang.toFixed(2)] : 0]; }),
-            b: eBullets.map(b => [b.id, Math.round(b.x), Math.round(b.y), b.r, b.c, b.kd || 0, b.kd ? +Math.atan2(b.vy, b.vx).toFixed(2) : 0, b.refl || 0]),
+            b: eBullets.map(b => [b.id, Math.round(b.x), Math.round(b.y), b.r, b.c, b.kd || 0, b.kd ? +Math.atan2(b.vy, b.vx).toFixed(2) : 0, b.refl || 0, b.fx || 0]),
             t: telegraphs.map(t => [t.id, t.x, t.y, t.r, +t.t.toFixed(2), t.max, t.c, t.sh || '', t.a != null ? +t.a.toFixed(2) : 0, t.arc != null ? +t.arc.toFixed(2) : 0, t.ri || 0, t.w || 0, t.stun ? 1 : 0, t.live ? 1 : 0]),
             k: run.kills, n: run.need, tm: Math.round(run.time), bs: run.bossSpawned ? 1 : 0, g: G,
             rs: RUSH_ON ? [RS.ph, RS.st, Math.round(RS.limit - RS.t), Math.round(RS.inter)] : 0,
@@ -5515,7 +5518,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         });
         if (Object.keys(snapStat).length > enemies.length + 160) { const keep = {}; enemies.forEach(e => { if (snapStat[e.id]) keep[e.id] = snapStat[e.id]; }); snapStat = keep; }
         const oldB = {}; eBullets.forEach(x => { oldB[x.id] = x; });
-        eBullets = s.b.map(a => { const o = oldB[a[0]]; const bvx = o && o.sx != null ? clamp((a[1] - o.sx) / dtH, -1800, 1800) : 0, bvy = o && o.sx != null ? clamp((a[2] - o.sy) / dtH, -1800, 1800) : 0; return { id: a[0], x: o ? o.x : a[1], y: o ? o.y : a[2], tx: a[1], ty: a[2], sx: a[1], sy: a[2], vx: bvx, vy: bvy, hist: pushHist(o && o.hist, a[1], a[2], htS), r: a[3], c: a[4], kd: a[5] || 0, ang: a[6] || 0, refl: a[7] || 0, dmg: 0, dm: 0 }; });
+        eBullets = s.b.map(a => { const o = oldB[a[0]]; const bvx = o && o.sx != null ? clamp((a[1] - o.sx) / dtH, -1800, 1800) : 0, bvy = o && o.sx != null ? clamp((a[2] - o.sy) / dtH, -1800, 1800) : 0; return { id: a[0], x: o ? o.x : a[1], y: o ? o.y : a[2], tx: a[1], ty: a[2], sx: a[1], sy: a[2], vx: bvx, vy: bvy, hist: pushHist(o && o.hist, a[1], a[2], htS), r: a[3], c: a[4], kd: a[5] || 0, ang: a[6] || 0, fx: a[8] || 0, refl: a[7] || 0, dmg: 0, dm: 0 }; });
         // クライアント側の弾はダメージ値を持たないので、ホストが送った値で最小限の被弾を行う（体当たり相当）
         telegraphs = s.t.map(a => ({ id: a[0], x: a[1], y: a[2], r: a[3], t: a[4], max: a[5], c: a[6], sh: a[7] || null, a: a[8], arc: a[9], ri: a[10], w: a[11], stun: !!a[12], live: !!a[13] }));
         const bulletDmg = fdm('ranged', false, false); for (let i = 0; i < eBullets.length; i++) eBullets[i].dmg = bulletDmg;
@@ -6339,7 +6342,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (QB) QB.drawZones(ctx);
         drawHealer();
         // 敵弾
-        eBullets.forEach(b => { if (wmHidden(b.x)) return; if (b.kd === 1) { drawSword(b); return; } if (b.refl === 1) { ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, 0, 7); ctx.stroke(); } if (pxOn && SBPix.drawBullet) { SBPix.drawBullet(ctx, b.x, b.y, b.r, b.c || '#ff6a5a', { vx: b.vx, vy: b.vy }); return; } ctx.fillStyle = b.c || '#ff6a5a'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.4, 0, 7); ctx.fill(); });
+        eBullets.forEach(b => { if (wmHidden(b.x)) return; if (b.kd === 1) { drawSword(b); return; } if (b.fx && window.SBTactics) { SBTactics.drawShot(ctx, b, performance.now() / 1000); return; } if (b.refl === 1) { ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, 0, 7); ctx.stroke(); } if (pxOn && SBPix.drawBullet) { SBPix.drawBullet(ctx, b.x, b.y, b.r, b.c || '#ff6a5a', { vx: b.vx, vy: b.vy }); return; } ctx.fillStyle = b.c || '#ff6a5a'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.4, 0, 7); ctx.fill(); });
         // 自分の弾
         if (pxOn && SBPix.drawBullet) { myShots.forEach(s => { if (s.kd === 1) drawSword(s); else if (s.tx >= 0 && MY_TEX[s.tx] && SBPix.drawTex) SBPix.drawTex(ctx, MY_TEX[s.tx], s.x, s.y, Math.atan2(s.vy, s.vx), s.ts); else SBPix.drawBullet(ctx, s.x, s.y, s.r, s.c, { vx: s.vx, vy: s.vy, arrow: !!s.ar }); }); ghostShots.forEach(s => { if (s.kd === 1) drawSword(s); else if (s.tp && SBPix.drawTex) SBPix.drawTex(ctx, s.tp, s.x, s.y, Math.atan2(s.vy || 0, s.vx || 0), s.ts); else SBPix.drawBullet(ctx, s.x, s.y, s.r, s.c, { vx: s.vx || 0, vy: s.vy || 0 }); }); }
         else {
@@ -6640,9 +6643,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         slash: { i: 2, shape: 'cone', wind: 0.5, strike: 0.22, rec: 0.5, cd: 0.4, reach: 60, arc: 1.7, dm: 1.25, lunge: 20 },
         slam: { i: 3, shape: 'ring', wind: 0.9, strike: 0.3, rec: 0.9, cd: 0.6, reach: 55, dm: 1.6, lunge: 0 },
         pounce: { i: 4, shape: 'lunge', wind: 0.32, strike: 0.28, rec: 0.5, cd: 0.4, reach: 120, dm: 1.15, lunge: 110 },
-        swipe: { i: 5, shape: 'cone', wind: 0.5, strike: 0.22, rec: 0.5, cd: 0.4, reach: 50, arc: 1.5, dm: 1.25, lunge: 16 }
+        swipe: { i: 5, shape: 'cone', wind: 0.5, strike: 0.22, rec: 0.5, cd: 0.4, reach: 50, arc: 1.5, dm: 1.25, lunge: 16 },
+        cast: { i: 6, shape: 'none', wind: 0.55, strike: 0.22, rec: 0.45, cd: 0.4, reach: 50, lunge: 0 },      // 遠距離の通常攻撃（enemy-tactics.js）
+        mid: { i: 7, shape: 'none', wind: 0.65, strike: 0.3, rec: 0.6, cd: 0.4, reach: 50, lunge: 0 }      // 中距離の技
     };
-    const MK_BY_I = [MK.engulf, MK.claw, MK.slash, MK.slam, MK.pounce, MK.swipe];
+    const MK_BY_I = [MK.engulf, MK.claw, MK.slash, MK.slam, MK.pounce, MK.swipe, MK.cast, MK.mid];
     //  ボスの通常攻撃：ザコと同じモーション（溜め→ドット攻撃→硬直）。範囲と粒は大きめ（mrc）。名前で系統を選ぶ
     function mrc(e) { return e.boss ? 1.9 : 1; }      // ボスは届く範囲が広い
     function bossMeleeOK(e) { const b = bdef(e); return !!(e.boss && !e.echo && !e.vz && !b.stand); }      // 歩いて近づくボスだけ（門・ギミック専用の据え置きボスは対象外）
@@ -6665,23 +6670,44 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return 5;
     }
     const meleeDone = {};      // 敵ID → 最後にダメージを判定した攻撃の通し番号（同じ攻撃で2回当たらないように）
-    function meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los) {      // ホストだけ。true を返したら、この敵はこのフレーム、普通には動かない
+    function meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los, noTac) {      // ホストだけ。true を返したら、この敵はこのフレーム、普通には動かない
         if (!e.ma) {
             e.mcd = (e.mcd == null ? 0.4 : e.mcd) - dt;
-            if (e.mk == null) e.mk = meleeKindOf(e);
+            if (e.mk == null || e.mk >= 6) e.mk = meleeKindOf(e);
             const K = MK_BY_I[e.mk];
             if (e.mcd <= 0 && los && d < e.r + 14 + K.reach * mrc(e)) { e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; }
-            else return false;
+            else return noTac ? false : tryTactic(e, dt, d, ang, los, K);
             return true;
         }
         const K = MK_BY_I[e.mk | 0]; e.mt += dt;
         if (e.ma === 1) {
-            if (e.mt < K.wind * 0.65) { e.maim = ang; e.mL = d; }      // 溜めの前半は標的を追って向きを合わせ、後半で向きを固定（動けば避けられる）
-            if (e.mt >= K.wind) { e.ma = 2; e.mt = 0; e.mn = (e.mn | 0) + 1; }
+            if (e.mt < K.wind * 0.65 && K !== MK.mid) { e.maim = ang; e.mL = d; }      // 溜めの前半は標的を追って向きを合わせ、後半で向きを固定（動けば避けられる）
+            if (e.mt >= K.wind) {
+                e.ma = 2; e.mt = 0; e.mn = (e.mn | 0) + 1;
+                if (K === MK.cast && window.SBTactics) SBTactics.cast(tacFam(e), e, e.x + Math.cos(e.maim) * e.mL, e.y + Math.sin(e.maim) * e.mL, tacApi(e, K));
+            }
         } else if (e.ma === 2) {
+            if (K === MK.mid && e.dash) { const v = e.dash / K.strike * dt; e.x = clamp(e.x + Math.cos(e.maim) * v, 40, WORLD_W - 40); e.y = clamp(e.y + Math.sin(e.maim) * v, 40, WORLD_H - 40); }
             if (K.lunge) { const v = K.lunge / K.strike * dt; e.x += Math.cos(e.maim) * v; e.y += Math.sin(e.maim) * v; }
             if (e.mt >= K.strike) { e.ma = 3; e.mt = 0; }
         } else if (e.mt >= K.rec) { e.ma = 0; e.mt = 0; e.mcd = K.cd * (0.8 + Math.random() * 0.5) * (e.boss && e.enraged ? 0.7 : 1); }
+        return true;
+    }
+    // ---- 距離別の技（中身は enemy-tactics.js）----
+    function tacFam(e) { return SBTactics.family((e.boss && bdef(e).name) || (e.def && e.def.name)); }
+    function tacApi(e, K) {
+        return { wind: K.wind, dmg: ed(e),
+            tg: (x, y, r, t, dmg, c, o) => { telegraph(x, y, r, t, dmg, c, o); (e.tgIds || (e.tgIds = [])).push(telegraphs[telegraphs.length - 1].id); },
+            shot: (x, y, a, spd, dmg, r, life, c, f) => bullet(x, y, a, spd, dmg, r, life, c, 0, { fx: f }) };
+    }
+    function tryTactic(e, dt, d, ang, los, K0) {      // 近接が届かない距離：中距離の技か、遠距離の通常攻撃を出す
+        if (!window.SBTactics || e.pvp) return false;
+        e.rcd = (e.rcd == null ? rnd(1.0, 3.5) : e.rcd) - dt;
+        if (e.rcd > 0 || !los || d < e.r + 14 + K0.reach * mrc(e) || d > 720) return false;
+        if (!e.boss && enemies.filter(o => !o.boss && o.ma && o.mk >= 6).length >= 4) { e.rcd = rnd(0.4, 0.9); return false; }      // ザコが一斉に撃つと避けられないので、同時は4体まで
+        e.mk = d < 330 ? 7 : 6; e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; e.dash = 0; e.tgIds = [];
+        e.rcd = (e.mk === 7 ? 4.2 : 2.8) * (e.boss ? (e.enraged ? 0.75 : 1) : 1.6) * rnd(0.85, 1.25);
+        if (e.mk === 7) e.dash = SBTactics.mid(tacFam(e), e, d, ang, tacApi(e, MK.mid)).dash || 0;
         return true;
     }
     function meleeP(e) {      // 今のフェーズの進み具合 { p: 0〜1, el: 経過秒 }（ゲストは、スナップショットが届いてからの時間を足す）
@@ -6697,7 +6723,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return { t: 'k', x: e.x, y: e.y, a: a, len: e.r + K.reach * mrc(e) + 25, arc: K.arc };
     }
     function meleeHitCheck(e) {      // 各自の画面で：攻撃の瞬間に、自分が範囲に入っていたらダメージ（1回の攻撃につき1回）
-        if (e.pvp || e.hp <= 0 || me.dead || airborne()) return;      // 跳んでいる間は、地上の近接攻撃に当たらない
+        if (e.pvp || e.hp <= 0 || me.dead || airborne() || e.mk >= 6) return;      // 跳んでいる間は、地上の近接攻撃に当たらない（技と飛び道具は予告・弾で判定）
         if (!(e.ma === 2 || (e.ma === 3 && (e.mt || 0) < 0.12))) return;
         if (meleeDone[e.id] === e.mn) return; meleeDone[e.id] = e.mn;
         if (e.boss) addShake(5, 0.18);      // ボスの一撃：画面が揺れる
@@ -6713,6 +6739,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     let MS = 1;      // 粒の大きさの倍率（ボスは大きい）
     function mDot(x, y, s, c, a) { s *= MS; ctx.globalAlpha = a; ctx.fillStyle = c; ctx.fillRect(Math.round((x - s / 2) / 3) * 3, Math.round((y - s / 2) / 3) * 3, s, s); }      // ドット（3px の格子に吸着）
     function drawMeleeTele(e) {
+        if (e.mk >= 6) return;
         const P = meleeP(e), sh = meleeShape(e), p = P.p;
         ctx.save(); ctx.fillStyle = 'rgba(255,60,60,' + (0.10 + 0.2 * p).toFixed(3) + ')'; ctx.strokeStyle = 'rgba(255,110,110,' + (0.5 + 0.4 * p).toFixed(3) + ')'; ctx.lineWidth = 2;
         ctx.beginPath();
@@ -6730,6 +6757,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         bx *= kb; st *= kb; sq *= kb; ctx.translate(e.x + Math.cos(a) * bx, e.y + Math.sin(a) * bx); ctx.rotate(a); ctx.scale(1 + st, 1 - sq); ctx.rotate(-a); ctx.translate(-e.x, -e.y);
     }
     function drawMeleeFx(e) {
+        if (e.mk >= 6) return;
         const K = MK_BY_I[e.mk | 0], P = meleeP(e), p = P.p, sh = meleeShape(e), a = e.maim || 0, col = (e.def && e.def.color) || '#ff7a5a', id = e.id | 0, strike = e.ma === 2;
         MS = e.boss ? 1.5 : 1;
         ctx.save();
@@ -6831,7 +6859,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.fillStyle = fl ? '#fff' : (e.def.color || '#a44'); ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); if (!pxE && !pxB) ctx.fill(); ctx.globalAlpha = 1;
         if (qpx) { SBPix.drawTex(ctx, qpx, e.x, e.y, 0, Math.max(1, Math.round(e.r * 2 / Math.max(qpx.cols, qpx.rows)))); if (fl) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill(); } }
         else if (rig && window.BossRig && /双界の覇竜/.test(e.def.name)) BossRig.draw(ctx, 'duality', e, e.x, e.y, e.r / 62, { ph: G.ph === 2 ? 2 : 1, move: e.mv ? e.mv.def.id : (e.mvn || null), ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, flash: fl });
-        else if (rig) DragonRig.draw(ctx, e, { move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.mv ? e.mv.ang : (e.mvn ? e.mva : (e.ma ? e.maim : null)), ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
+        else if (rig) DragonRig.draw(ctx, e, { move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.mv ? e.mv.ang : (e.mvn ? e.mva : (e.ma ? e.maim : null)), ma: e.ma | 0, cast: e.mk >= 6, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
         else if (crk) CreatureRig.draw(ctx, e, { kind: crk, color: e.def.color, move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.maim, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
         else if (pxB) SBPix.drawBoss(ctx, e.x, e.y, e.r, e.def.name, e.def.icon, e.def.color, { flash: fl, left: me.x < e.x });
         if (pxE && !rig && !crk) SBPix.drawEnemy(ctx, e.x, e.y, e.r, e.arch, e.def.color || '#a44', { flash: fl, left: me.x < e.x, seed: (e.id | 0) * 1.7, now: performance.now() });
@@ -6853,7 +6881,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.textBaseline = 'alphabetic';
         ctx.restore();
         if ((!e.boss || e.mel) && e.ma > 1) drawMeleeFx(e);      // 攻撃のドット絵エフェクト（飲み込み・爪・叩きつけ…）
-        if (window.MeleeFX && (!e.boss || e.mel) && e.ma) { const K = MK_BY_I[e.mk | 0]; MeleeFX.draw(ctx, e, { k: K.i, p: meleeP(e).p, R: (K.R || K.reach) * mrc(e) + e.r, col: e.def.color || '#ff7a5a', near: Math.hypot(me.x - e.x, me.y - e.y) < 320, shake: addShake }); }
+        if (window.SBTactics) SBTactics.sound(e, me);
+        if (window.MeleeFX && (!e.boss || e.mel) && e.ma && e.mk < 6) { const K = MK_BY_I[e.mk | 0]; MeleeFX.draw(ctx, e, { k: K.i, p: meleeP(e).p, R: (K.R || K.reach) * mrc(e) + e.r, col: e.def.color || '#ff7a5a', near: Math.hypot(me.x - e.x, me.y - e.y) < 320, shake: addShake }); }
         if (SE && (e.boss || e.elite) && !e.pvp) {   // 弱点（×1.6）と耐性（×0.5）の属性
             const wk = SE.weakOf(e.def && e.def.name);
             ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
