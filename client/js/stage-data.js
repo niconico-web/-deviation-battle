@@ -535,6 +535,15 @@
     //  ・宝箱（ミミックの罠あり）／ボス部屋（行かなくてもよい）。宝箱から武器と特殊アイテムが出る
     // ============================================================
     add({
+        id: 'abyss_corridor', world: 6, corridor: true, abyss: true, anyChar: true, power: { hp: 1, dmg: 1, spd: 1 }, reqOverride: 1000,
+        name: '奈落の回廊', icon: '💀', ilvl: 46, bg: '#2a1018', bg2: '#14060a',
+        unlock: { flag: 'corridorOpen', text: 'ボスラッシュをクリアすると解放されます（難易度は問いません）' },
+        desc: '負ければ装備もコインも失う回廊。ときどき他の冒険者と出会う。倒せば、相手の持ち物はあなたのもの。',
+        enemies: [E('迷宮の影', '👤', 'chaser', '#b0a0d0')],
+        boss: { name: '回廊のボス', icon: '😈', color: '#ff4a6a', patterns: ['radial'], stand: true },
+        drops: [], bossDrops: []
+    });
+    add({
         id: 'infinite_corridor', world: 6, corridor: true, anyChar: true, power: { hp: 1, dmg: 1, spd: 1 }, reqOverride: 1000,
         name: '無限回廊', icon: '🌀', ilvl: 46, bg: '#262033', bg2: '#15101f',
         unlock: { flag: 'corridorOpen', text: 'ボスラッシュをクリアすると解放されます（難易度は問いません）' },
@@ -742,6 +751,7 @@
     MATS.gate_world4 = { mob: [], elite: [], boss: [['void_essence', 1], ['mithril_ore', .9], ['abyss_gem', .8], ['chaos_orb', .6], ['dragon_soul', .5], ['primeval_core', .5]] };
     MATS.gate_world5 = { mob: [], elite: [], boss: [['void_essence', 1], ['abyss_gem', 1], ['chaos_orb', .8], ['dragon_soul', .6], ['primeval_core', .6]] };
     ['std_gate', 'std_time', 'std_cause', 'std_loop', 'eternal_throne'].forEach(id => { MATS[id] = MATS.god_throne; });
+    MATS.abyss_corridor = MATS.void_throne || MATS.god_throne;
     MATS.infinite_corridor = MATS.void_throne || MATS.god_throne;   // 無限回廊：深いほど、レアな素材を落とす敵が出てくる（stage.js が階層に応じて表を選ぶ）
     S.forEach(st => { st.mats = MATS[st.id] || { mob: [], elite: [], boss: [] }; });
 

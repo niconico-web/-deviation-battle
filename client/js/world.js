@@ -1429,6 +1429,7 @@
         // プレイヤーデータのコピーを作成（バトル用に準備）
         const battlePlayer = {
             ...player,
+            dex: (window.SBPoints && SBPoints.dex) ? SBPoints.dex(player) : 50,
             hp: player.maxHp || player.hp || 100,
             maxHp: player.maxHp || player.hp || 100
         };

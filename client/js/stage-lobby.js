@@ -150,7 +150,7 @@
                 const c = hack.cleared[s.id] || 0;
                 if (s.rush || s.corridor) {
                     const un = stageUnlocked(s), best = s.rush ? Math.max.apply(null, [0].concat(Object.keys(hack.rushBest || {}).map(k => hack.rushBest[k] | 0))) : (hack.corridorBest | 0);
-                    return '<div class="sbl-card' + (s.id === selId ? ' sel' : '') + '" data-id="' + s.id + '" style="' + (un ? 'border-color:#ffd84a' : 'opacity:.7') + '"><div style="font-size:1.5rem">' + (un ? s.icon : '🔒') + '</div><b>' + esc(s.name) + '</b><small style="color:#ffd36a">' + (s.rush ? 'フェーズ制ボス連戦' : '無限に続く迷宮') + '</small><small>' + (un ? (s.rush ? (c ? '✔ 制覇 ' + c + '回' : (best ? '最高：フェーズ' + best + 'まで' : '未挑戦')) : (best ? '最深：地下' + best + '階' : '未挑戦')) : '🔒 ' + esc(s.unlock.text)) + '</small></div>';
+                    return '<div class="sbl-card' + (s.id === selId ? ' sel' : '') + '" data-id="' + s.id + '" style="' + (un ? 'border-color:#ffd84a' : 'opacity:.7') + '"><div style="font-size:1.5rem">' + (un ? s.icon : '🔒') + '</div><b>' + esc(s.name) + '</b><small style="color:#ffd36a">' + (s.rush ? 'フェーズ制ボス連戦' : (s.abyss ? '負ければ全ロスト・PvPあり' : '無限に続く迷宮')) + '</small><small>' + (un ? (s.rush ? (c ? '✔ 制覇 ' + c + '回' : (best ? '最高：フェーズ' + best + 'まで' : '未挑戦')) : (best ? '最深：地下' + best + '階' : '未挑戦')) : '🔒 ' + esc(s.unlock.text)) + '</small></div>';
                 }
                 return '<div class="sbl-card' + (s.id === selId ? ' sel' : '') + '" data-id="' + s.id + '"><div style="font-size:1.5rem">' + s.icon + '</div><b>' + esc(s.name) + '</b><small>推奨Lv ' + s.ilvl + (s.mini ? '・ミニ' : '') + '</small><small style="color:#ffd36a">推奨合計 ' + fmtBig(s.req || 0) + (s.bossHp ? '　ボスHP ' + fmtBig(s.bossHp) : '') + '</small><small>ボス：' + esc(s.boss.name) + '</small><small>' + (c ? '✔ クリア ' + c + '回' : '未クリア') + '</small></div>';
             }).join('') + '</div>';
@@ -185,6 +185,17 @@
                 '<div class="sbl-sec">装備中：<span style="color:' + HW.rarityOf(eq).color + '">' + esc(eq.name) + '</span></div>' +
                 (un ? '<div><button class="sbl-btn green" id="sbSolo">ソロで出発</button><button class="sbl-btn" id="sbCreate">部屋を作って募集</button><button class="sbl-btn orange" id="sbQuick">クイック参加</button></div>' + roomsHtml() : '');
             bindDetail(true);
+        }
+        function renderAbyss(s) {
+            const un = stageUnlocked(s), eq = HW.getEquipped(hack);
+            detEl.innerHTML =
+                '<h3 style="margin:0 0 4px">' + s.icon + ' ' + esc(s.name) + '</h3><div style="font-size:.85rem;color:#b8c4e0">' + esc(s.desc) + '</div>' +
+                (un ? '' : '<div style="margin:8px 0;padding:8px;border:2px solid #ffb86a;border-radius:8px;color:#ffd9a0;font-weight:bold">🔒 ' + esc(s.unlock.text) + '</div>') +
+                '<div style="margin:8px 0;padding:10px;border:2px solid #ff6a6a;border-radius:8px;background:rgba(120,20,30,.35);color:#ffd0d0;font-size:.85rem;line-height:1.7"><b>⚠ 負けると失うもの</b><br>装備中の武器・防具・アクセサリー／所持コインの全額／この冒険で手に入れた物<br>敵に倒される・相手に倒される・あきらめる・途中で閉じる、のすべてが「負け」です。</div>' +
+                '<div style="font-size:.82rem;line-height:1.7">・ときどき攻略中の冒険者と遭遇して戦う。勝てば相手が失った物を奪える<br>・<b>脱出ゲート</b>から脱出すれば、装備もコインも戦利品も持ち帰れる</div>' +
+                '<div class="sbl-sec">持ち込む武器：<span style="color:' + HW.rarityOf(eq).color + '">' + esc(eq.name) + '</span></div>' +
+                (un ? '<button class="sbl-btn green" id="sbSolo">覚悟して潜る</button>' : '');
+            bindDetail(false);
         }
         // 無限回廊の詳細
         function renderCorr(s) {
@@ -228,6 +239,7 @@
         function renderDetail() {
             const s = window.getStageById(selId);
             if (s.rush) { renderRush(s); return; }
+            if (s.abyss) { renderAbyss(s); return; }
             if (s.corridor) { renderCorr(s); return; }
             const DIFFS = window.STAGE_DATA.DIFFS;
             const eq = HW.getEquipped(hack);
