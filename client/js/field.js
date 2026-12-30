@@ -519,7 +519,7 @@
         try { if (p.equippedWeapon && window.HW && HW.rIdx) rar = Math.max(0, HW.rIdx(p.equippedWeapon.rarity)); } catch (e) { /* 既定 */ }
         try { if (window.SBMastery) { ml = SBMastery.weaponLevel(wt, p); sl = SBMastery.level('study', p); } } catch (e) { /* 既定 */ }
         let ex = {}; try { if (window.SBExtend) ex = SBExtend.forField(p); } catch (e) { /* 既定 */ } S.ex = ex;      // Extend（フィールドで効くもの）
-        return { w: wt, T: T, sp: sp, sk: sk, dx: dx, rar: rar, ml: ml, sl: sl, ex: ex };
+        return { w: wt, dw: p.equippedWeapon && p.equippedWeapon.dex != null ? (p.equippedWeapon.dex ? 1 : 0) : null, T: T, sp: sp, sk: sk, dx: dx, rar: rar, ml: ml, sl: sl, ex: ex };
     }
     function syncBuild(force) {
         const now = Date.now(); if (!force && now - S.buildAt < 2000) return; S.buildAt = now;
