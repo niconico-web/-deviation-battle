@@ -148,6 +148,7 @@ require("./socket/boss")(io);
 require("./socket/ranking")(io);
 require("./socket/social")(io);
 require("./socket/stage")(io);
+require("./socket/abyss")(io);
 require("./socket/dungeon")(io);
 require("./socket/disconnect")(io);
 require("./socket/world")(io);

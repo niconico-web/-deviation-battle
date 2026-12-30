@@ -22,9 +22,11 @@
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return null;
             try { ctx = new AC(); } catch (e) { return null; }
-            master = ctx.createGain(); master.gain.value = muted ? 0 : 0.55; master.connect(ctx.destination);
+            master = ctx.createGain(); master.gain.value = muted ? 0 : 0.55; const clip = ctx.createWaveShaper(), curve = new Float32Array(1025);
+            for (let i = 0; i < 1025; i++) { const x = i / 512 - 1, a = Math.abs(x); curve[i] = Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); }
+            clip.curve = curve; master.connect(clip); clip.connect(ctx.destination);
             musicBus = ctx.createGain(); musicBus.gain.value = 0.42; musicBus.connect(master);
-            sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+            sfxBus = ctx.createGain(); sfxBus.gain.value = 1.1; sfxBus.connect(master);
             const len = Math.floor(ctx.sampleRate * 1);
             noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
             const d = noiseBuf.getChannelData(0);
@@ -69,9 +71,135 @@
     }
     const N2F = m => 440 * Math.pow(2, (m - 69) / 12);   // MIDIノート番号 → 周波数
 
+    // ---------- ソウルライク風の効果音：波形を先に作っておき、鳴らすときは再生するだけ（軽くて割れない） ----------
+    const SR = 32000, TAU = Math.PI * 2;
+    function make(len, parts) {      // parts を足し合わせ → 軽く歪ませる → 残響 → 音量をそろえる
+        const d = new Float32Array(Math.floor(SR * len));
+        parts.layers.forEach(fn => fn(d));
+        if (parts.low) {      // 重心を下げる：低い成分を持ち上げる
+            let a = 0, b = 0; const c = 1 - Math.exp(-TAU * 230 / SR);
+            for (let i = 0; i < d.length; i++) { a += (d[i] - a) * c; b += (a - b) * c; d[i] += b * parts.low; }
+        }
+        const drive = parts.drive || 1.4;
+        for (let i = 0; i < d.length; i++) d[i] = Math.tanh(d[i] * drive);
+        if (parts.rev) [[0.0437, 0.72], [0.0611, 0.7], [0.0831, 0.66]].forEach(([t, fb]) => {      // くし形の残響（石造りの広間）
+            const n = Math.floor(t * SR), buf = new Float32Array(n); let lp = 0;
+            for (let i = 0; i < d.length; i++) { const out = buf[i % n]; lp += (out - lp) * 0.3; buf[i % n] = d[i] + lp * fb; d[i] += out * parts.rev / 3; }
+        });
+        let pk = 0; for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+        const k = (parts.peak || 0.8) / (pk || 1), fade = Math.floor(SR * 0.02);
+        for (let i = 0; i < d.length; i++) d[i] *= k * Math.min(1, i / 24, (d.length - i) / fade);      // 頭と尻の「プツッ」を防ぐ
+        return d;
+    }
+    // ノイズ（帯域を f0→f1 に動かす）。mode 'l'こもり 'b'帯域 'h'鋭い。grain：ザラザラ（肉や岩が裂ける感じ）
+    const nz = (at, dur, f0, f1, vol, mode, q, grain, att) => d => {
+        let lo = 0, bd = 0, g = 1; const s0 = Math.floor(at * SR), n = Math.floor(dur * SR), a = (att || 0.002) * SR;
+        for (let i = 0; i < n && s0 + i < d.length; i++) {
+            const u = i / n, fc = Math.min(SR / 6.5, f0 * Math.pow(f1 / f0, u)), F = 2 * Math.sin(Math.PI * fc / SR), x = Math.random() * 2 - 1;
+            lo += F * bd; const hi = x - lo - bd / (q || 1); bd += F * hi;
+            if (grain && i % 110 === 0) g = Math.pow(Math.random(), grain) * 2.2;
+            d[s0 + i] += (mode === 'l' ? lo : mode === 'h' ? hi : bd) * vol * g * Math.min(1, i / a) * Math.pow(1 - u, 2.2);
+        }
+    };
+    // 音程が下がる低音（ドン）
+    const boomLo = (at, dur, f0, f1, vol) => d => { let ph = 0; const s0 = Math.floor(at * SR), n = Math.floor(dur * SR); for (let i = 0; i < n && s0 + i < d.length; i++) { const u = i / n; ph += TAU * f0 * Math.pow(f1 / f0, u) / SR; d[s0 + i] += Math.sin(ph) * vol * Math.min(1, i / 40) * Math.pow(1 - u, 2); } };
+    // 金属：整数倍でない倍音を、少しずらした2本ずつ重ねて「ギィン」とうならせる
+    const metal = (at, dur, base, vol) => d => [1, 1.41, 2.13, 2.76, 3.57, 4.69, 6.11].forEach((r, k) => [1, 1.0067].forEach(det => {
+        const f = base * r * det; if (f > SR * 0.45) return;
+        const s0 = Math.floor(at * SR), n = Math.floor(dur * SR), decay = 4 + k * 1.3, w = TAU * f / SR;
+        for (let i = 0; i < n && s0 + i < d.length; i++) d[s0 + i] += Math.sin(w * i + k) * vol / (1 + k * 0.35) * Math.exp(-decay * i / n);
+    }));
+    // うなる声・魔力（のこぎり波）
+    const growl = (at, dur, f0, f1, vol, att) => d => { let ph = 0, lp = 0; const s0 = Math.floor(at * SR), n = Math.floor(dur * SR); for (let i = 0; i < n && s0 + i < d.length; i++) { const u = i / n; ph = (ph + f0 * Math.pow(f1 / f0, u) * (1 + 0.04 * Math.sin(i / SR * 190)) / SR) % 1; lp += ((ph * 2 - 1) - lp) * 0.22; d[s0 + i] += lp * vol * Math.min(1, u / (att || 0.02)) * Math.pow(1 - u, 1.4); } };
+
+    const click = at => nz(at, 0.012, 5000, 3000, 1.6, 'h', 0.8);
+    const SOULS = {      // 名前: [長さ(秒), 作り方, 音量, 種類の数]
+        hit:     [0.65, () => ({ low: 1.4, drive: 2.2, rev: 0.32, layers: [click(0), nz(0, 0.26, 2400, 260, 1.1, 'b', 1.3, 2), nz(0.015, 0.45, 900, 110, 1, 'l', 1, 1), boomLo(0, 0.38, 130, 38, 1.5), metal(0, 0.3, 520, 0.1)] }), 0.65, 4],      // ズシャッ
+        crit:    [1.8, () => ({ low: 1.5, drive: 2.4, rev: 0.55, layers: [click(0), metal(0, 1.5, 330, 0.34), nz(0.02, 0.55, 3400, 220, 1.3, 'b', 1.1, 2), nz(0.04, 0.8, 1100, 80, 1.1, 'l', 1, 1), boomLo(0, 0.85, 105, 28, 1.7), boomLo(0.09, 0.6, 72, 30, 0.9)] }), 0.8, 3],          // ガキィン＋ズシャァ
+        guard:   [1.7, () => ({ low: 0.9, drive: 1.9, rev: 0.6, layers: [click(0), click(0.008), metal(0, 1.6, 440, 0.45), metal(0.004, 0.8, 1180, 0.18), boomLo(0, 0.45, 140, 42, 1.3), nz(0, 0.3, 1200, 150, 0.8, 'l', 1, 1)] }), 0.8, 2],      // ガキィン！
+        swing:   [0.36, () => ({ low: 1.2, rev: 0.12, layers: [nz(0, 0.34, 160, 1500, 1, 'b', 2, 0, 0.14)] }), 0.36, 3],
+        hurt:    [1.0, () => ({ low: 1.6, drive: 2.6, rev: 0.35, layers: [click(0), boomLo(0, 0.6, 100, 28, 1.8), nz(0, 0.35, 700, 90, 1.3, 'l', 1.2, 2), nz(0.03, 0.22, 1800, 500, 0.6, 'b', 1.5, 3), growl(0.02, 0.35, 100, 52, 0.6)] }), 0.8, 2],
+        die:     [1.2, () => ({ low: 1.3, drive: 2, rev: 0.45, layers: [nz(0, 0.75, 2800, 140, 1.2, 'b', 1, 2), boomLo(0.04, 0.65, 90, 28, 1.3), nz(0.12, 0.8, 600, 70, 0.9, 'l', 1, 1)] }), 0.65, 3],
+        bossdie: [3.6, () => ({ low: 1.5, drive: 2.2, rev: 0.75, layers: [click(0), metal(0, 3.4, 110, 0.4), boomLo(0, 2.2, 90, 22, 1.7), nz(0, 2.4, 2000, 60, 1.2, 'l', 1, 1), boomLo(0.5, 1.6, 68, 24, 1.4), metal(0.5, 2.6, 165, 0.25)] }), 0.9, 1],
+        boom:    [1.5, () => ({ low: 1.7, drive: 2.6, rev: 0.5, layers: [click(0), boomLo(0, 1.1, 85, 23, 1.8), nz(0, 1.3, 1500, 55, 1.4, 'l', 1, 1)] }), 0.65, 3],
+        slash:   [0.45, () => ({ low: 0.5, drive: 2.4, rev: 0.2, layers: [nz(0, 0.11, 7500, 900, 1.6, 'b', 1.1, 0, 0.012), click(0.03), nz(0.035, 0.22, 3200, 350, 1.1, 'b', 1, 3), boomLo(0.03, 0.2, 160, 45, 0.9)] }), 0.6, 4],      // ズバッ
+        shing:   [1.5, () => ({ rev: 0.55, layers: [nz(0, 0.16, 1800, 5000, 0.9, 'h', 1.2, 0, 0.11), click(0.12), metal(0.12, 1.3, 2350, 0.34), metal(0.125, 0.9, 3520, 0.16), metal(0.12, 0.35, 1180, 0.14)] }), 0.5, 2],      // シャキーン
+        // ---- 武器ごとの攻撃音 ----
+        atk_heavy:   [0.55, () => ({ low: 1.3, rev: 0.2, layers: [nz(0, 0.45, 90, 750, 1.3, 'b', 1.8, 0, 0.22)] }), 0.45, 3],                    // ブォン
+        atk_thrust:  [0.22, () => ({ layers: [nz(0, 0.18, 1400, 5200, 1, 'b', 3, 0, 0.05)] }), 0.34, 3],                                          // シュッ
+        atk_whip:    [0.5, () => ({ drive: 2, rev: 0.3, layers: [nz(0, 0.18, 300, 3000, 0.7, 'b', 3, 0, 0.14), click(0.19), nz(0.19, 0.06, 5000, 2000, 1.8, 'h', 1)] }), 0.45, 3],      // ヒュパァン
+        atk_fist:    [0.16, () => ({ layers: [nz(0, 0.13, 300, 1500, 1.1, 'b', 2, 0, 0.04)] }), 0.36, 3],
+        atk_pistol:  [0.55, () => ({ drive: 3, rev: 0.3, layers: [click(0), nz(0, 0.07, 3500, 1200, 1.8, 'b', 0.7), boomLo(0, 0.18, 220, 55, 1.2), nz(0.02, 0.3, 1500, 200, 0.6, 'l', 1)] }), 0.45, 3],      // パァン
+        atk_shotgun: [1.0, () => ({ low: 1.4, drive: 3.2, rev: 0.45, layers: [click(0), nz(0, 0.18, 3000, 500, 1.8, 'b', 0.6, 2), boomLo(0, 0.5, 130, 30, 1.7), nz(0.03, 0.6, 1200, 90, 0.9, 'l', 1, 1), click(0.42), click(0.52)] }), 0.6, 2],      // ドガンッ・ガシャ
+        atk_cannon:  [1.3, () => ({ low: 1.6, drive: 2.8, rev: 0.55, layers: [click(0), boomLo(0, 0.9, 90, 24, 1.8), nz(0, 1.0, 1800, 60, 1.3, 'l', 1, 1), metal(0.03, 0.4, 210, 0.15)] }), 0.6, 2],
+        atk_bow:     [0.5, () => ({ rev: 0.15, layers: [growl(0, 0.2, 190, 140, 1.1, 0.005), click(0), nz(0.03, 0.32, 3800, 1300, 0.8, 'b', 4, 0, 0.04)] }), 0.45, 3],      // ビィン・ヒュッ
+        atk_throw:   [0.45, () => ({ layers: [nz(0, 0.13, 600, 1800, 1, 'b', 4, 0, 0.06), nz(0.12, 0.13, 700, 2100, 0.8, 'b', 4, 0, 0.06), nz(0.24, 0.15, 800, 2400, 0.6, 'b', 4, 0, 0.07)] }), 0.36, 3],      // ヒュンヒュン
+        atk_magic:   [0.6, () => ({ rev: 0.5, layers: [metal(0, 0.45, 1250, 0.16), nz(0, 0.3, 700, 4500, 0.7, 'b', 6, 0, 0.12), boomLo(0.02, 0.2, 500, 900, 0.3)] }), 0.36, 3],      // キュイン
+        atk_saw:     [0.4, () => ({ drive: 3, layers: [growl(0, 0.36, 95, 120, 1.2, 0.08), nz(0, 0.36, 900, 1500, 0.7, 'b', 2, 4)] }), 0.34, 3],
+        // ---- 武器ごとの命中音 ----
+        hit_shot:    [0.3, () => ({ drive: 2.4, rev: 0.15, layers: [click(0), nz(0, 0.1, 2600, 700, 1.3, 'b', 2, 2), boomLo(0, 0.1, 200, 70, 1)] }), 0.5, 4],      // ビシッ
+        hit_arrow:   [0.4, () => ({ low: 0.8, drive: 2, rev: 0.15, layers: [click(0), boomLo(0, 0.16, 180, 60, 1.4), nz(0, 0.1, 900, 250, 1, 'l', 1.5, 2), growl(0.02, 0.22, 130, 125, 0.25)] }), 0.55, 4],      // ドスッ
+        hit_blunt:   [0.75, () => ({ low: 1.7, drive: 2.6, rev: 0.35, layers: [click(0), boomLo(0, 0.5, 110, 30, 1.8), nz(0, 0.3, 700, 90, 1.3, 'l', 1.2, 3), metal(0, 0.18, 180, 0.12)] }), 0.7, 3],      // ドゴォ
+        hit_punch:   [0.3, () => ({ low: 1.3, drive: 2.2, layers: [boomLo(0, 0.2, 190, 55, 1.4), nz(0, 0.08, 1500, 300, 1, 'b', 1, 1)] }), 0.6, 4],      // バシッ
+        hit_pierce:  [0.35, () => ({ low: 0.7, drive: 2.2, rev: 0.15, layers: [click(0), nz(0, 0.16, 5200, 1100, 1.2, 'b', 2.5, 3), boomLo(0.02, 0.15, 150, 50, 1)] }), 0.55, 4],      // ザクッ
+        hit_whip:    [0.3, () => ({ drive: 2.6, rev: 0.25, layers: [click(0), nz(0, 0.09, 6500, 2500, 1.8, 'h', 1), boomLo(0, 0.08, 250, 90, 0.7)] }), 0.5, 3],      // パシィン
+        hit_magic:   [0.6, () => ({ rev: 0.5, layers: [click(0), metal(0, 0.4, 880, 0.2), nz(0, 0.25, 3000, 400, 0.8, 'b', 2, 2), boomLo(0, 0.25, 140, 45, 0.9)] }), 0.5, 3],
+        swipe:   [0.22, () => ({ layers: [nz(0, 0.2, 600, 2400, 0.9, 'b', 2, 0, 0.05)] }), 0.18, 2],
+        heavy:   [1.2, () => ({ low: 1.6, drive: 2.2, rev: 0.45, layers: [nz(0, 0.34, 100, 1100, 1, 'b', 2, 0, 0.2), boomLo(0.22, 0.75, 85, 25, 1.8), nz(0.22, 0.6, 1000, 90, 1.1, 'l', 1, 2), metal(0.22, 0.5, 240, 0.12)] }), 0.75, 2],
+        charge:  [0.45, () => ({ layers: [nz(0, 0.45, 300, 2200, 0.8, 'b', 5, 0, 0.35)] }), 0.16, 1],
+        bosscharge: [0.8, () => ({ low: 1.4, rev: 0.35, layers: [growl(0, 0.75, 48, 130, 1, 0.5), nz(0, 0.75, 200, 1800, 0.6, 'b', 3, 1, 0.5)] }), 0.5, 1],
+        cast_fire:    [0.8, () => ({ low: 1.3, drive: 2, rev: 0.3, layers: [nz(0, 0.7, 500, 1500, 1.2, 'b', 0.8, 1, 0.08), boomLo(0, 0.35, 140, 40, 0.9)] }), 0.55, 2],
+        cast_ice:     [0.8, () => ({ rev: 0.45, layers: [click(0), metal(0, 0.6, 2100, 0.22), metal(0.05, 0.5, 2750, 0.16), nz(0, 0.25, 4800, 3000, 0.7, 'h', 1, 3)] }), 0.45, 2],
+        cast_thunder: [1.0, () => ({ low: 1.3, drive: 3, rev: 0.4, layers: [click(0), nz(0, 0.12, 4800, 2500, 1.6, 'h', 1, 2), nz(0.02, 0.9, 1800, 70, 1.2, 'l', 1, 2), boomLo(0.02, 0.5, 90, 30, 1)] }), 0.6, 2],
+        cast_rock:    [0.7, () => ({ low: 1.5, drive: 2, rev: 0.25, layers: [boomLo(0, 0.4, 90, 30, 1.3), nz(0, 0.55, 800, 140, 1.3, 'l', 1.3, 3)] }), 0.55, 2],
+        cast_poison:  [0.6, () => ({ rev: 0.2, layers: [nz(0, 0.5, 1100, 380, 1.2, 'b', 5, 3, 0.03)] }), 0.4, 2],
+        cast_slime:   [0.45, () => ({ layers: [boomLo(0, 0.22, 380, 70, 1), nz(0.03, 0.3, 700, 250, 0.9, 'l', 2, 2)] }), 0.45, 2],
+        cast_slash:   [0.8, () => ({ low: 0.8, drive: 1.7, rev: 0.35, layers: [nz(0, 0.24, 900, 5000, 1.2, 'b', 3, 0, 0.1), metal(0.09, 0.6, 760, 0.34), click(0.09)] }), 0.55, 2],
+        cast_beast:   [0.6, () => ({ drive: 2.5, rev: 0.25, layers: [growl(0, 0.5, 170, 75, 1), nz(0, 0.4, 800, 2000, 0.6, 'b', 2, 2, 0.05)] }), 0.5, 2],
+        cast_dark:    [0.9, () => ({ low: 1.3, drive: 1.6, rev: 0.55, layers: [growl(0, 0.7, 320, 55, 0.8), growl(0, 0.7, 329, 58, 0.6), boomLo(0, 0.45, 80, 32, 0.8)] }), 0.5, 2]
+    };
+    // 武器の種類 → { atk: 振る・撃つ音, hit: 当たった音 }。一覧に無い種類は、飛び道具なら魔法、それ以外は斬る・打つの標準の音
+    const WSND = {};
+    [['sword dagger katana dual_swords twinblade claws fan scythe rapier nightblade voidblade gatekey', 'swing', 'slash'],
+     ['greatsword axe halberd gunblade gearblade', 'atk_heavy', 'slash'], ['chainsaw', 'atk_saw', 'slash'],
+     ['hammer flail eater rod xmasbag', 'atk_heavy', 'hit_blunt'], ['fist boots', 'atk_fist', 'hit_punch'],
+     ['spear lance trident abysstrident', 'atk_thrust', 'hit_pierce'], ['whip kusarigama', 'atk_whip', 'hit_whip'],
+     ['pistol magicgun', 'atk_pistol', 'hit_shot'], ['shotgun', 'atk_shotgun', 'hit_shot'], ['cannon mortar railgun orbital', 'atk_cannon', 'boom'],
+     ['bow crossbow comet', 'atk_bow', 'hit_arrow'], ['chakram boomerang', 'atk_throw', 'slash'], ['sling', 'atk_throw', 'hit_blunt'],
+     ['wand tome scepter esper prism bit chime supportstaff necromance unbreakable', 'atk_magic', 'hit_magic']
+    ].forEach(([types, atk, hit]) => types.split(' ').forEach(t => { WSND[t] = { atk: atk, hit: hit }; }));
+    const weaponSound = (type, kind) => WSND[type] || (kind === 'proj' ? { atk: 'atk_magic', hit: 'hit_magic' } : { atk: 'swing', hit: 'hit' });
+    const bufs = new Map(), voices = [];
+    function bufOf(name, i) {
+        const key = name + i; let b = bufs.get(key);
+        if (!b) { const S = SOULS[name], data = make(S[0], S[1]()); b = ctx.createBuffer(1, data.length, SR); b.getChannelData(0).set(data); bufs.set(key, b); }
+        return b;
+    }
+    function warm() {      // 戦闘中に作って引っかからないよう、すき間の時間に1つずつ作っておく
+        const list = []; Object.keys(SOULS).forEach(n => { for (let i = 0; i < SOULS[n][3]; i++) list.push([n, i]); });
+        const next = () => { const x = list.shift(); if (!x || !ctx) return; try { bufOf(x[0], x[1]); } catch (e) { return; } setTimeout(next, 60); };
+        setTimeout(next, 300);
+    }
+    // 雑魚の音は「まとめ枠」で1つにする。鳴っている間に重なった分は鳴らさず、今の音を少しだけ大きくする（数の多さは伝わる）
+    const MERGE = { atk: 0.5, charge: 0.9, boom: 0.35 }, merged = {};      // 枠ごとの、まとめる時間（秒）
+    function souls(name, slot) {
+        const c = ac(); if (!c || muted) return;
+        const S = SOULS[name], m = slot && merged[slot];
+        if (m && c.currentTime - m.at < MERGE[slot]) { m.n = Math.min(3, m.n + 1); m.g.gain.setTargetAtTime(m.vol * (1 + m.n * 0.1), c.currentTime, 0.02); return; }
+        const src = c.createBufferSource(), g = c.createGain();
+        src.buffer = bufOf(name, Math.floor(Math.random() * S[3])); src.playbackRate.value = 0.94 + Math.random() * 0.12; g.gain.value = S[2];
+        src.connect(g); g.connect(sfxBus); src.start();
+        if (slot) merged[slot] = { at: c.currentTime, g: g, vol: S[2], n: 0 };
+        // 重なりすぎると音が濁るので、同じ音は2つ・全体で7つまで（古いものから素早く消す）
+        voices.push({ name: name, g: g, src: src, end: c.currentTime + S[0] * 1.1 });
+        for (let i = voices.length - 1; i >= 0; i--) if (voices[i].end < c.currentTime) voices.splice(i, 1);
+        const same = voices.filter(v => v.name === name);
+        const old = same.length > 2 ? same[0] : voices.length > 7 ? voices[0] : null;
+        if (old) { voices.splice(voices.indexOf(old), 1); old.g.gain.setTargetAtTime(0, c.currentTime, 0.015); try { old.src.stop(c.currentTime + 0.08); } catch (e) { /* 停止済み */ } }
+    }
+
     // ---------- 効果音 ----------
-    // 連打されるSEは最小間隔を空ける（hit が毎フレーム鳴り続けるのを防ぐ）
-    const MIN_GAP = { hit: 0.05, crit: 0.07, swing: 0.08, coin: 0.05, hurt: 0.15, die: 0.1 };
+    const MIN_GAP = { hit_shot: 0.07, hit_arrow: 0.07, hit_blunt: 0.1, hit_punch: 0.07, hit_pierce: 0.07, hit_whip: 0.07, hit_magic: 0.09, slash: 0.07, shing: 0.3, hit: 0.07, crit: 0.12, swing: 0.1, coin: 0.05, hurt: 0.15, die: 0.1, boom: 0.14, swipe: 0.15, heavy: 0.2, charge: 0.4, bosscharge: 0.4 };
     const SFX = {
         click:   () => tone({ f: 880, f2: 660, dur: 0.05, vol: 0.12, type: 'square' }),
         swing:   () => noise({ dur: 0.12, vol: 0.22, f: 2600, f2: 500, q: 2 }),
@@ -96,8 +224,9 @@
         chest:   () => { tone({ f: N2F(72), dur: 0.1, vol: 0.18, type: 'triangle' }); tone({ f: N2F(79), dur: 0.16, vol: 0.18, type: 'triangle', delay: 0.09 }); }
     };
 
-    function sfx(name) {
-        const fn = SFX[name]; if (!fn) return;
+    function sfx(name, opt) {
+        const slot = name === 'boom' ? 'boom' : opt && opt.mob ? (name === 'charge' ? 'charge' : 'atk') : null;
+        const fn = SOULS[name] ? () => souls(name, slot) : name.indexOf('cast_') === 0 ? () => souls('cast_dark', slot) : SFX[name]; if (!fn) return;
         const now = ac() ? ctx.currentTime : 0;
         const gap = MIN_GAP[name] || 0;
         if (gap) {
@@ -310,7 +439,7 @@
         if (!tr) { bgmNextTime = 0; return; }
         const stepDur = 60 / tr.bpm / 4;
         if (!bgmNextTime || bgmNextTime < c.currentTime) bgmNextTime = c.currentTime + 0.05;
-        while (bgmNextTime < c.currentTime + 0.18) {
+        while (bgmNextTime < c.currentTime + 0.3) {
             scheduleStep(tr, bgmStep, bgmNextTime + ((bgmStep & 1) ? (tr.swing || 0) * stepDur : 0));      // 裏拍を少し遅らせる（ノリ）
             bgmNextTime += stepDur;
             bgmStep++;
@@ -366,7 +495,7 @@
     let started = false;
     function boot() {
         if (started) return; started = true;
-        ac();
+        ac(); warm();
         if (!bgmName) bgm(defaultBgm());
         if (!bgmTimer) bgmTimer = setInterval(bgmTick, 40);
         sfx('click');   // 起動の合図（音が出るかの確認も兼ねる）
@@ -394,5 +523,5 @@
         }, 0);
     });
 
-    window.SBSound = { sfx, bgm, setMuted, isMuted, toggleMute, ac };
+    window.SBSound = { weapon: weaponSound, sounds: SOULS, render: n => make(SOULS[n][0], SOULS[n][1]()), rate: SR, sfx, bgm, setMuted, isMuted, toggleMute, ac };
 })();

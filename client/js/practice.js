@@ -87,10 +87,12 @@
     const CHARGE_SEC = { laser: 0.8, barrage: 1.2, domain: 1.5, summon: 1.2, skeleton: 1.2, beast: 1.4, minefield: 0.5, turret: 0.6, totem: 0.8, drone: 0.6 };
     const CHARGE_NAME = { laser: 'レーザー', barrage: '包囲弾幕', domain: '結界（領域）', summon: 'ミニオン召喚', skeleton: '骸骨召喚', beast: '召喚獣', minefield: '地雷原', turret: '固定砲台', totem: 'トーテム', drone: 'ドローン' };
     const DEP_KIND = { skeleton: 'chaser', beast: 'chaser', minefield: 'mine', turret: 'turret', totem: 'totem', drone: 'drone' };      // 召喚・設置系（action-skills.js の DEPLOY）。Extendの「召喚物〜」が効く
-    // 守りの溜め：ボタンを押し続けて GUARD_CHARGE 秒溜めると、GUARD_SEC 秒のあいだ相手の攻撃を完全に防ぐバリアが張れる（そのあいだ動ける）。使ったあとは GUARD_CD 秒使えない
-    const GUARD_CHARGE = 3, GUARD_SEC = 3, GUARD_CD = 15;
-// ジャストパリィ：敵の攻撃が当たる直前（PARRY_WINDOW秒以内）にバリアボタンを押す（長押しでなく、ポンと押す）と、受けるダメージが1になる。押したあと PARRY_CD 秒は次のパリィが効かない（連打でごまかせない）
+    // ガード：ボタンを押している間は構え（移動は遅くなり、攻撃・回避・スキルは出せない）。当たる攻撃は自動でジャストパリィになる
+    const GUARD_SEC = 3, GUARD_SLOW = 0.45;      // GUARD_SEC はスキルの「結界」の表示に使う
+// ジャストパリィ：敵の攻撃が当たる直前（PARRY_WINDOW秒以内）にガードボタンを押す（長押しでなく、ポンと押す）と、受けるダメージが1になる。押したあと PARRY_CD 秒は次のパリィが効かない（連打でごまかせない）
 const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
+// ボタンを押しっぱなしにしている間は、当たる攻撃がすべて自動でジャストパリィになる。そのぶんスタンゲージが溜まり、満タンで自分がスタンする
+const SG_ADD = 20, SG_WAIT = 3.5, SG_DECAY = 20;      // 1回で+20（5回続けるとスタン）。3.5秒パリィしなければ毎秒20ずつ減る
     const START_ENERGY = 40;       // 開始時のエネルギー（0だと最初の攻撃ができないため）
     let ENERGY_MAX = 100;          // 特殊ステータスで上限が増える（下の P を作った直後に決める）
     // 状態は受信側で補間するため、毎秒12回で十分な滑らかさを保てる。
@@ -119,8 +121,9 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ---------- プレイヤーの戦闘ステータス ----------
     let base = { maxHp: 50, atk: 70, def: 50, speed: 30, special: 50 };
     try { const s = getStatsFromPlayer(pdata, true); if (s) base = Object.assign(base, s); } catch (e) { /* 既定値のまま */ }
-    // 武器が参照するステータス：刀・双剣・銃・弓は「技量」を参照する（技量1ポイントは攻撃2.5ポイントぶん。基礎値50）。ほかの武器は攻撃を参照する（フィールドの FieldCombat と同じ決まり）
-    const DEX_WEAPONS = ['katana', 'dual_swords', 'pistol', 'bow'];
+    // 武器が参照するステータス：HW.DEX_TYPES の武器は「技量」を参照する（技量1ポイントは攻撃2.5ポイントぶん。基礎値50）。ほかの武器は攻撃を参照する（フィールドの FieldCombat と同じ決まり）
+    const DEX_WEAPONS = HW.DEX_TYPES;
+    const BLADES = ['sword', 'greatsword', 'dagger', 'dual_swords', 'katana', 'axe', 'halberd', 'scythe', 'twinblade', 'rapier', 'claws', 'fan', 'gunblade', 'gearblade', 'chainsaw', 'chakram'];
     let dexVal = 50; try { if (window.SBPoints && SBPoints.dex) dexVal = SBPoints.dex(pdata); } catch (e) { /* 既定の50 */ }
     const atkRef = DEX_WEAPONS.indexOf(weapon.type) >= 0 ? Math.max(base.atk * 0.6, base.atk + (dexVal - 50) * 2.5) : base.atk;
     const P = {
@@ -451,6 +454,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
 
     // ---------- ネットワーク ----------
     function netSend(t, d) {
+        if (ABYSS) { if (DUEL && socket) socket.emit('abyss:relay', { t: t, d: d }); return; }
         if (!socket || !room) return;
         const packet = { t: t, d: d };
         // 位置・状態同期は次の更新で必ず置き換わる。一時的に回線が詰まった際、
@@ -470,6 +474,77 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     function queueHit(d) { hitQ.push(d); if (hitQ.length >= 24) flushHits(); }
     function partyCount() { return 1 + Object.keys(allies).length; }
     function partyScale() { return 1 + 0.65 * (partyCount() - 1); }
+
+    // ================= 奈落の回廊：負けたら装備とコインを失う。ときどき他の冒険者と出会う =================
+    const ABYSS = !!stage.abyss && !DBG && !!window.SBAbyssRisk;
+    let DUEL = null, abyssStake = null, abyssTimer = 0;
+    function abyssPacket() {      // 倒されたら相手に渡るもの（装備中の装備・コイン・袋の中身）
+        return { weapons: abyssStake.weapons.concat(BAG.weapons), armors: abyssStake.armors.concat(BAG.armors), accs: abyssStake.accs.concat(BAG.accs),
+            coins: abyssStake.coins + (run.stats.coins | 0), items: BAG.items, mats: BAG.mats, orbs: BAG.orbs };
+    }
+    function abyssStart() {
+        abyssStake = SBAbyssRisk.mark();
+        if (typeof io !== 'function') { announce('通信できないため、他の冒険者とは出会いません', 3000); }
+        else {
+            socket = io({ transports: ['websocket', 'polling'] });
+            socket.on('connect', () => socket.emit('abyss:enter', { id: myId, name: myName, stake: abyssPacket() }));
+            socket.on('abyss:meet', abyssMeet);
+            socket.on('abyss:msg', m => { if (DUEL && m && m.from === DUEL.id) onMsg(m); });
+            socket.on('abyss:win', abyssWin);
+            socket.on('abyss:draw', () => { if (DUEL) { announce('相手は闇の中へ消えた…', 2600); abyssResume(); } });
+            socket.on('disconnect', () => { if (DUEL && run.phase === 'run') finish(false, { reason: 'pvp' }); });      // 決闘中の切断は負け（相手には戦利品が渡るので、残すと2つに増えてしまう）
+        }
+        abyssTimer = setInterval(() => {
+            if (run.phase !== 'run') return;
+            SBAbyssRisk.beat();
+            if (socket && socket.connected) socket.emit('abyss:state', { floor: CF.floor, busy: CF.inBoss || me.dead, stake: abyssPacket() });
+        }, 3000);
+    }
+    function abyssClearField() { enemies = []; eBullets = []; telegraphs = []; myShots = []; ghostShots = []; myBlades = []; ghostBlades = []; minions = []; domains = []; fx = []; }
+    function abyssMeet(m) {
+        if (!m || !m.foe) return;
+        if (run.phase !== 'run' || me.dead || DUEL || CF.inBoss || !CF.on) { socket.emit('abyss:decline'); return; }      // 出会えない状態なら断る（相手だけが決闘状態にならないように）
+        socket.emit('abyss:ready');
+        DUEL = { id: String(m.foe.id), name: String(m.foe.name), myFloor: CF.floor };
+        CF.seed = m.seed >>> 0; CF.floor = m.floor | 0; CF.saved = null; CF.exit = null; CF.flows = new Map(); G = {};
+        abyssClearField(); corrScaleFloor(CF.floor); corrGen(CF.floor, false); corrPlaceMe();
+        const start = { x: me.x, y: me.y };
+        const far = CF.props.find(p => p.k === 'stairs');      // 2人は同じ迷路の、離れた場所から始まる
+        if (m.side === 1 && far) { me.x = far.x; me.y = far.y; }
+        CF.props = [];      // 決闘中は、階段・脱出ゲート・宝箱は使えない
+        const at = m.side === 1 || !far ? start : far, sx = at.x, sy = at.y;
+        allies[DUEL.id] = { id: DUEL.id, name: DUEL.name, x: sx, y: sy, tx: sx, ty: sy, hp: 100, maxHp: 100, dead: false, ang: 0, rar: 'normal', r: 15 };
+        me.inv = 3; CF.fade = 0.6;
+        if (window.SBSound) SBSound.sfx('bosscharge');
+        announce('⚔ ' + DUEL.name + ' と遭遇！　倒せば相手の装備とコインを奪える', 3600);
+    }
+    function abyssResume() {      // 決闘の終わり：元の階層を作り直して、探索を続ける
+        if (!DUEL) return;
+        const f = DUEL.myFloor;
+        delete allies[DUEL.id]; delete pvpDummies[DUEL.id]; DUEL = null;
+        if (run.phase !== 'run') return;
+        CF.floor = f; CF.seed = (Math.random() * 4294967295) >>> 0; CF.flows = new Map();
+        abyssClearField(); corrScaleFloor(f); corrGen(f, true); corrPlaceMe(); CF.fade = 0.6;
+    }
+    function abyssWin(d) {      // 相手を倒した：相手が失ったものを袋へ（脱出できれば自分のもの）
+        if (run.phase !== 'run' || me.dead || !d) return;
+        const s = d.stake || {}, fresh = x => Object.assign({}, x, { id: x.id + '_a' + Math.random().toString(36).slice(2, 7) }), list = v => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object').slice(0, 60);
+        list(s.weapons).forEach(w => { const c = fresh(w); BAG.weapons.push(c); run.stats.loot.push(c); });
+        list(s.armors).forEach(a => BAG.armors.push(fresh(a)));
+        list(s.accs).forEach(a => BAG.accs.push(fresh(a)));
+        list(s.orbs).forEach(o => BAG.orbs.push(o));
+        ['items', 'mats'].forEach(k => Object.keys(s[k] || {}).forEach(id => { const n = Math.max(0, Math.min(9999, s[k][id] | 0)); if (n) BAG[k][id] = (BAG[k][id] || 0) + n; }));
+        const coins = Math.max(0, Math.floor(Number(s.coins) || 0));
+        run.stats.coins += coins;
+        announce('🏆 ' + String(d.name || '相手') + ' を倒した！　🪙' + coins + ' と装備' + (list(s.weapons).length + list(s.armors).length + list(s.accs).length) + '個を奪った（脱出して持ち帰ろう）', 4200);
+        if (window.SBSound) SBSound.sfx('bossdie');
+        abyssResume();
+    }
+    function abyssFinish(escaped) {      // 冒険の終わり
+        clearInterval(abyssTimer);
+        if (escaped) { SBAbyssRisk.clear(); if (socket) socket.emit('abyss:leave'); }
+        else { if (socket) socket.emit('abyss:dead'); SBAbyssRisk.forfeit(); }
+    }
 
     function setupNet() {
         if (typeof io !== 'function') return false;
@@ -624,7 +699,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 if (!isHost && !PVP) applySnap(d);
                 break;
             case 'pvph':
-                if (PVP && d.to === myId) hurtPvp(d.f, d.kx, d.ky, d.st, m.from, d.pj);
+                if ((PVP || DUEL) && d.to === myId) hurtPvp(d.f, d.kx, d.ky, d.st, m.from, d.pj);
                 break;
             case 'pvpd':   // 誰かが誰かに与えた実ダメージ（最大HPに対する%）：時間切れの勝敗に使う
                 if (PVP && d && d.by) tallyDmg(String(d.by).slice(0, 60), clamp(Number(d.p) || 0, 0, 100000));
@@ -670,6 +745,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (/^Digit[1-4]$/.test(e.code)) quizPick(parseInt(e.code.slice(5), 10) - 1);
         if (e.code.indexOf('Arrow') === 0 || e.code === 'Space') e.preventDefault();
     });
+    window.addEventListener('blur', () => { me.guardHeld = false; });      // 別の画面に移ったら、押しっぱなし扱いを解除
     window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyB') cancelGuard(); });
     canvas.addEventListener('mousemove', (e) => { input.aimX = e.clientX / ZOOM; input.aimY = e.clientY / ZOOM; input.aimOn = true; });
     canvas.addEventListener('mousedown', (e) => { if (e.button === 2) { doDash(); return; } input.mouseDown = true; input.aimX = e.clientX / ZOOM; input.aimY = e.clientY / ZOOM; input.aimOn = true; });
@@ -868,7 +944,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (s.blindT > 0) s.blindT -= dt;
             e.dmgMul = s.blindT > 0 ? 0.5 : (s.weakenT > 0 ? 0.65 : 1);
             if (dot > 0 && !e.inv) { e.hp -= dot * dt; if (e.hp <= 0) { killEnemy(e, null); continue; } }
-            if (s.stunT > 0) { s.stunT -= dt; if (e.ma === 1) { e.ma = 0; e.mt = 0; e.mcd = 0.8; } continue; }      // 溜めている最中にスタンしたら、攻撃は中断
+            if (s.stunT > 0) { s.stunT -= dt; if (e.ma === 1) { if (e.mk >= 6 && e.tgIds) telegraphs = telegraphs.filter(t => e.tgIds.indexOf(t.id) < 0); e.ma = 0; e.mt = 0; e.mcd = 0.8; } continue; }      // 溜めている最中にスタンしたら、攻撃は中断
             const slow = s.slowT > 0 ? 0.45 : 1; if (s.slowT > 0) s.slowT -= dt;
             e.t += dt;
             // ノックバック
@@ -882,10 +958,13 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (e.boss) { updateBoss(e, FAST ? dt * 2.2 : dt, tgt, d, ang, slow); }
             else if (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank') { if (!meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los)) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; } }      // 近づいたら、接触ではなく「攻撃モーション」で攻撃する
             else if (e.arch === 'ranged') {
+                // 遠距離型は近づかれても撃つだけ（近接攻撃はしない）。撃つ動きの途中だけ meleeUpdate で進める
+                if (e.ma) meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los, true); else {
                 const want = (d > 320 || !los) ? 1 : (d < 200 ? -0.8 : 0);
                 e.x += mvx * sp * dt * want;
                 e.y += mvy * sp * dt * want;
-                if (e.t > 1.5 && d < 640 && los) { e.t = rnd(0, 0.4); bullet(e.x, e.y, ang, 300, ed(e), 7, 3.4, e.def.color); if (e.elite) { bullet(e.x, e.y, ang + 0.22, 300, ed(e), 7, 3.4, e.def.color); bullet(e.x, e.y, ang - 0.22, 300, ed(e), 7, 3.4, e.def.color); } }
+                if (e.t > 1.5 && d < 720 && los && window.SBTactics) { e.t = rnd(-0.6, 0); e.mk = 6; e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; e.tgIds = []; if (e.elite) e.t = 0.3; } else if (e.t > 1.5 && d < 720 && los) { e.t = rnd(0, 0.4); bullet(e.x, e.y, ang, 300, ed(e), 7, 3.4, e.def.color); if (e.elite) { bullet(e.x, e.y, ang + 0.22, 300, ed(e), 7, 3.4, e.def.color); bullet(e.x, e.y, ang - 0.22, 300, ed(e), 7, 3.4, e.def.color); } if (window.SBTactics) { const f = tacFam(e); eBullets.slice(e.elite ? -3 : -1).forEach(b => { b.fx = f; b.c = SBTactics.COL[f]; }); } }
+                }
             } else if (e.arch === 'charger') {
                 if (e.state === 0) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; if (d < 340 && e.t > 1.4 && los) { e.state = 1; e.t = 0; e.aim = ang; } }
                 else if (e.state === 1) { if (e.t > 0.7) { e.state = 2; e.t = 0; } }
@@ -1490,6 +1569,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         else if (d.sh === 'line') fx.push({ k: 'line', x: d.x, y: d.y, x2: d.x + Math.cos(d.a) * d.r, y2: d.y + Math.sin(d.a) * d.r, t: 0.25, life: 0.25, c: col, w: d.w || 60 });
         else fx.push({ k: 'ring', x: d.x, y: d.y, r: 0, max: d.r, t: 0.35, life: 0.35, c: col, fill: true });
         if (d.shk) addShake(d.shk, 0.2);
+        if (window.SBSound && d.dmg > 0 && dist(me.x, me.y, d.x, d.y) < 700) SBSound.sfx('boom');
         if (!me.dead && (d.dmg > 0 || d.qst) && inShape(d, me.x, me.y, me.r)) { if (d.dmg > 0) hurtMe(d.dmg, { stun: !!d.stun }); if (d.qst && QB) QB.status(d.qst); }
     }
 
@@ -1541,7 +1621,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (by) { const pct = +(lost / me.maxHp * 100).toFixed(2); tallyDmg(by, pct); netSend('pvpd', { by: by, p: pct }); }   // 実際に減った分を「与ダメージ」として、全員の画面で記録する
         if (kx || ky) { moveSolid(me, clamp(kx, -400, 400) * 0.05, clamp(ky, -400, 400) * 0.05, me.r); }
         if (me.hp <= 0 && AB('guts') && !(me.gutsT > 0)) { me.hp = 1; me.gutsT = 45; me.inv = Math.max(me.inv, 1.0); popups.push({ x: me.x, y: me.y - 40, t: 1.3, text: '根性！ HP1で耐えた', c: '#ffd84a', big: true }); }
-        if (me.hp <= 0) { me.hp = 0; me.dead = true; me.stunT = 0; me.orb = null; announce('倒れた…　決着を見届けよう', 2400); }
+        if (me.hp <= 0) { me.hp = 0; me.dead = true; me.stunT = 0; me.orb = null; if (ABYSS) finish(false, { reason: 'pvp' }); else announce('倒れた…　決着を見届けよう', 2400); }
         else if (st && st.stun) stunMe(st.stun);
     }
     // 総合ダメージ量（相手の最大HPに対する%の合計）。time-up のときに多い方が勝つ
@@ -1680,7 +1760,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             popups.push({ x: e.x + rnd(-8, 8), y: e.y - e.r - 6, t: 0.7, text: String(Math.round(dmg)), c: o.crit ? '#ffd84a' : (o.elc || '#fff'), big: !!o.crit });
         }
         e.flash = 0.1;
-        if (window.SBSound && dmg > 0) SBSound.sfx(o.crit ? 'crit' : 'hit');
+        if (window.SBSound && dmg > 0) {
+            // 刃物は「ズバッ」、会心なら「シャキーン」を重ねる。それ以外（打撃・弾・魔法）は今までの音
+            if (BLADES.indexOf(weapon.type) >= 0) { SBSound.sfx('slash'); if (o.crit) SBSound.sfx('shing'); } else SBSound.sfx(o.crit ? 'crit' : SBSound.weapon(weapon.type, T.kind).hit);
+        }
         if (isHost) applyHit(d); else { queueHit(d); e.hp = Math.max(0, e.hp - dmg * (e.takeMul || 1)); }
         if (dmg > 0 && window.ClassPerks) ClassPerks.afterDeal(e, dmg);
     }
@@ -2139,17 +2222,19 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         enemies.forEach(e => { if (e.hp > 0 && dist(e.x, e.y, x, y) < r + e.r) dealHit(e, dm, {}); });
     }
 
-    // ---------- 守りの溜め（バリア）----------
+    // ---------- ガード ----------
+    const guarding = () => !!me.guardHeld && !RANGED && !me.dead && !(me.stunT > 0);
     function startGuard() {
-        if (!me.dead && me.stunT <= 0 && run.phase === 'run' && !RANGED && !(me.parryCd > 0)) {      // ジャストパリィの受付（攻撃が当たる直前に押せたら成功）
+        me.guardHeld = true;
+        if (me.dead || me.stunT > 0 || run.phase !== 'run') return;
+        if (RANGED) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: '遠距離武器はガードできない', c: '#ff9a9a' }); return; }
+        me.dashT = 0;
+        if (!(me.parryCd > 0)) {      // 押した瞬間のジャストパリィ受付の表示
             me.parryT = PARRY_WINDOW; me.parryCd = PARRY_CD;
             fx.push({ k: 'ring', x: me.x, y: me.y, r: 60, max: 22, t: PARRY_WINDOW, life: PARRY_WINDOW, c: '#ffe08a' });
         }
-        if (me.dead || me.stunT > 0 || run.phase !== 'run' || me.cast || me.gch > 0 || me.ultT > 0 || me.guardT > 0) return;
-        if (me.guardCd > 0) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'バリアはあと' + Math.ceil(me.guardCd) + '秒', c: '#ff9a9a' }); return; }
-        me.gch = 0.001; me.dashT = 0;
     }
-    function cancelGuard() { if (me.gch > 0) { const long = me.gch > 0.5; me.gch = 0; if (long) popups.push({ x: me.x, y: me.y - 30, t: 0.7, text: '溜め中断', c: '#ff9a9a' }); } }      // ポンと押しただけ（パリィ）のときは出さない
+    function cancelGuard() { me.guardHeld = false; }
     // ---------- リロード（遠距離武器だけ）----------
     const magSize = () => MAG_SIZE + Math.round(A('magUp'));
     function startReload() {
@@ -2188,26 +2273,19 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (me.gMsgT > 0) me.gMsgT -= dt;
         if (me.guardCd > 0) me.guardCd -= dt;
         if (me.parryT > 0) me.parryT -= dt; if (me.parryCd > 0) me.parryCd -= dt;
-        if (me.dead || run.phase !== 'run') { me.cast = null; me.gch = 0; me.guardT = 0; me.ultT = 0; return; }
+        if (me.dead) { me.sg = 0; } else if (me.sgT > 0) me.sgT -= dt; else if (me.sg > 0) me.sg = Math.max(0, me.sg - SG_DECAY * dt);
+        if (me.dead || run.phase !== 'run') { me.cast = null; me.guardT = 0; me.ultT = 0; return; }
         if (me.guardT > 0) me.guardT -= dt;
         if (me.cutT > 0) me.cutT -= dt;
         if (me.ultT > 0) me.ultT -= dt;
         if (ultFlashT > 0) ultFlashT -= dt;
         if (me.stunT > 0) {
             if (me.cast) { const sl = skillSlots[me.cast.slot]; if (sl) { me.energy = Math.min(ENERGY_MAX, me.energy + sl.cost); updateEnergyUI(); } me.cast = null; popups.push({ x: me.x, y: me.y - 30, t: 0.9, text: '溜め中断！', c: '#ff9a9a' }); }
-            me.gch = 0; return;
+            return;
         }
         if (me.cast) {
             me.cast.t -= dt;
             if (me.cast.t <= 0) { const sl = me.cast.slot; me.cast = null; castSkill(sl, true); }
-        }
-        if (me.gch > 0) {
-            me.gch += dt;
-            if (me.gch >= GUARD_CHARGE) {
-                me.gch = 0; me.guardT = GUARD_SEC; me.guardCd = GUARD_CD;
-                popups.push({ x: me.x, y: me.y - 40, t: 1.1, text: '🛡 バリア展開！', c: '#8fe8ff', big: true });
-                fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 90, t: 0.4, life: 0.4, c: '#8fe8ff' });
-            }
         }
     }
     function guardBlock() {      // バリア中は攻撃を完全に防ぐ（連続で当たるときは、表示を出しすぎない）
@@ -2221,6 +2299,13 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (fx.length < 420) for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2, v = 160 + Math.random() * 360; fx.push({ k: 'spark', x: me.x, y: me.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, sz: 2.5 + Math.random() * 3, t: 0.3 + Math.random() * 0.2, life: 0.5, c: Math.random() < 0.5 ? '#ffe08a' : '#ffffff' }); }
         addShake(4, 0.2); hitStop(0.09);
         if (window.SBSound) SBSound.sfx('guard');
+        me.sg = (me.sg || 0) + SG_ADD; me.sgT = SG_WAIT;
+        if (me.sg >= 100) {      // 受けすぎ：ガードが崩れる（耐性や状態異常無効では防げない）
+            me.sg = 0; me.stunT = STUN_SEC; me.dashT = 0; me.dashBlast = 0;
+            popups.push({ x: me.x, y: me.y - 66, t: 1.5, text: '💫 ガードブレイク！', c: '#ff8a4a', big: true });
+            fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 110, t: 0.45, life: 0.45, c: '#ff8a4a' });
+            if (window.SBSound) SBSound.sfx('heavy');
+        }
     }
     // ---------- 被ダメージ ----------
     function hurtMe(raw, opt) {
@@ -2228,7 +2313,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (me.guardT > 0) { guardBlock(); return; }
         if (me.inv > 0 && !(opt && opt.stun)) return;   // 被弾直後の無敵はスタン攻撃には効かない（小弾に隠されて不発になるのを防ぐ）
         let parried = false;
-        if (me.parryT > 0) { me.parryT = 0; parried = true; parryFx(); }      // ジャストパリィ成功：ダメージは1になる（回避・シールドは使わずに取っておく）
+        if (!RANGED && me.stunT <= 0 && (me.parryT > 0 || (me.guardHeld && !me.cast && !(me.ultT > 0)))) { me.parryT = 0; parried = true; parryFx(); }      // ジャストパリィ成功：ダメージは1になる（回避・シールドは使わずに取っておく）
         if (!parried && Math.random() < Math.min(0.5, A('dodge'))) { popups.push({ x: me.x, y: me.y - 24, t: 0.6, text: 'MISS', c: '#9fe0ff' }); me.inv = 0.25; return; }
         if (!parried && me.shield) { me.shield = false; popups.push({ x: me.x, y: me.y - 24, t: 0.7, text: 'BARRIER', c: '#9fe0ff' }); me.inv = 0.5; return; }
         run.hitTaken = true;      // 被弾した（無限回廊の「一度も被弾せず脱出」の判定に使う）
@@ -2300,7 +2385,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     const FREQ_CD = 0.6, FREQ_DMG = 0.6;      // 通常攻撃：間隔を短く・1発を軽く（1秒あたりの威力はほぼ同じで、手数が増えて手応えが出る）
     const airborne = () => me.jz > JUMP_AIR;
     function doJump() {
-        if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || run.phase !== 'run') return;
+        if (me.dead || me.stunT > 0 || me.cast || guarding() || me.ultT > 0 || run.phase !== 'run') return;
         if (me.jz > 0.5 || me.jland > 0) return;
         if (me.energy < JUMP_COST) { flashEnergy(); return; }
         me.energy -= JUMP_COST; updateEnergyUI(); me.jvz = JUMP_V0; me.jz = 0.01; me.jdive = false;
@@ -2835,7 +2920,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (AW) { awPress(); return; }
         if (reloadBusy()) return;
         if (!me.dead && me.stunT <= 0 && run.phase === 'run' && !(me.ultT > 0) && awStart()) return;
-        if (PVP || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || run.phase !== 'run') return;
+        if (PVP || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || guarding() || me.ultT > 0 || run.phase !== 'run') return;
         if ((me.ult || 0) < ULT_MAX) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '必殺ゲージ ' + Math.floor(me.ult || 0) + '%', c: '#ffe08a' }); return; }
         const U = ultDef(), col = FXCOL || HW.rarityOf(weapon).color; me.ult = 0; curUlt = U; me.ultDefAt = Date.now() + 6000;      // 必殺技のあと6秒は、必殺技防御力（Extend）が効く
         const dur = ultDur(U);
@@ -3325,19 +3410,20 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const ang = aimAngle(); me.ang = ang;
         const cdv = P.cd * FREQ_CD / (me.haste > 0 ? 1.4 : 1);
         const cs = nextComboStep(); cs.m = (cs.m || 1) * FREQ_DMG; me.atkCd = cdv * (cs.cd || 1);      // 手数を増やして、1発は軽く
+        if (window.SBSound) SBSound.sfx(SBSound.weapon(weapon.type, T.kind).atk);      // 振る・撃つ音は武器ごと
         if (weapon.mythicId === 'xmas_bag') { xmasBagAttack(cs, ang); return; }      // 白くて大きいプレゼント袋：袋を降らせる
         if (cs.units) { placedAttack(cs, ang); return; }      // 配置で作った通常攻撃（近接と遠距離を、置いたとおりに出す）
         const TK = cs.shape || T.kind, TS = (cs.shape && cs.shape !== T.kind) ? SHAPE_DEF[cs.shape] : T;
         if (airborne() && TK !== 'proj' && !me.jdive) {      // 空中から近接攻撃：叩きつけ（急降下して、着地点に衝撃波）
             me.jdive = true; me.jvz = -950; me.atkCd = 0.35; me.jhover = 0;
             fx.push({ k: 'line', x: me.x, y: me.y - me.jz, x2: me.x, y2: me.y, t: 0.18, life: 0.18, c: '#ffd9a0', w: 6 });
-            if (window.SBSound) SBSound.sfx('swing');
+            
             return;
         }      // 自作の動きでは、段ごとに攻撃の形を変えられる（TS＝その形の標準の数値）
         const hit = (e, base) => { if (e.pvp && cityBlocked(me.x, me.y, e.x, e.y)) return 0; const h = strike(e, (base || 1) * cs.m, cs.knb ? cs.knb : (T.knock || 0) * (cs.kn || 1)); hitFeel(e, cs, h); return h; };
         const d = { k: TK, x: me.x, y: me.y, a: ang, rng: P.range * (cs.r || 1), arc: (TS.arc || 0) * (cs.a || 1), rad: ((cs.shape && cs.shape !== T.kind) ? TS.radius : (P.radius || T.radius)) * (cs.r || 1), w: (TS.width || 0) * (cs.w || 1), c: cs.col || FXCOL || HW.rarityOf(weapon).color, cs: cs.i, dir: cs.dir || 1, fin: cs.fin ? 1 : 0 };
         spawnAtkFx(d); netSend('atk', d); mySwing(d);
-        if (window.SBSound) SBSound.sfx('swing');
+        
         if (cs.wave || cs.quake || cs.heal || cs.keeper || cs.blades || cs.blades2 || cs.shots || cs.pull || cs.msl || cs.sum) mythicExtras(cs, d, ang);      // （以前は shots・pull が条件に入っておらず、一部の段で弾や引き寄せが出ていなかった）
         if (T.sup === 'heal' || T.sup === 'buff' || T.sup === 'all') supportPulse(T);
         // デュアルウェポン：3回に1回、もう一つの武器で追撃（攻撃力70%）
@@ -3434,7 +3520,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
 
     function doDash() {
         if (reloadBusy()) return;
-        if (me.dead || me.stunT > 0 || me.cast || me.gch > 0 || me.ultT > 0 || (FAST ? me.dashT > 0 || me.dashStock === 0 : me.dashCd > 0) || run.phase !== 'run') return;
+        if (me.dead || me.stunT > 0 || me.cast || guarding() || me.ultT > 0 || (FAST ? me.dashT > 0 || me.dashStock === 0 : me.dashCd > 0) || run.phase !== 'run') return;
         if (window.ClassPerks && !ClassPerks.dashOk()) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
         if (A('noDash') > 0) { if (me.noDashMsg !== true) { popups.push({ x: me.x, y: me.y - 30, t: 0.8, text: 'ダッシュ不可', c: '#ff9a9a' }); me.noDashMsg = true; setTimeout(() => { me.noDashMsg = false; }, 1500); } return; }
         let mx = input.mx, my = input.my;
@@ -3660,7 +3746,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     }
     function castWeaponSkill() {
         if (reloadBusy()) return;
-        if (!wsAvail() || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || me.gch > 0 || run.phase !== 'run') return;
+        if (!wsAvail() || me.dead || me.stunT > 0 || me.silT > 0 || me.cast || guarding() || run.phase !== 'run') return;
         wsInit(); if (!weapon.wsk || weapon.wsk.id === 'prism') { try { ATT.ensureSkill(weapon); HW.save(hack); } catch (e) { /* 抽選できなければ使えない */ } }
         const sk = ATT.skillFor(weapon); if (!sk) return;
         if (WSkill.cdLeft() > 0) { popups.push({ x: me.x, y: me.y - 34, t: 0.8, text: '武器スキル あと' + Math.ceil(WSkill.cdLeft()) + '秒', c: '#c8b0ff' }); return; }
@@ -3679,7 +3765,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (!s || me.dead || me.stunT > 0 || me.silT > 0 || me.ultT > 0 || run.phase !== 'run') return;
         if (s.skill.kind === 'code' && s.skill.passive) { innateInit(); if (window.InnateRuntime) InnateRuntime.event('press', { slot: slot, ang: aimAngle() }); return; }      // 固有能力の常時スクリプト：キーは「押した」という知らせとしてコードへ渡す
         if (!charged) {
-            if (s.cdLeft > 0 || me.cast || me.gch > 0) return;
+            if (s.cdLeft > 0 || me.cast || guarding()) return;
             classInit();
             if (window.ClassPerks && !ClassPerks.castOk(s)) return;                      // 職業パーク：使えない条件
             const pCost = s.cost * (window.ClassPerks ? ClassPerks.costMul(s) : 1), pCd = window.ClassPerks ? ClassPerks.cdMul(s) : 1;
@@ -4241,7 +4327,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             me.stunT -= dt; me.dashT = 0;
             if (me.stunT <= 0) { me.stunT = 0; me.stunImm = PVP ? PVP_STUN_IMM : STUN_IMM; popups.push({ x: me.x, y: me.y - 34, t: 0.9, text: '復帰！', c: '#9df0ff' }); }
         } else if (me.stunImm > 0) me.stunImm -= dt;
-        const stunned = me.stunT > 0 || !!me.cast || me.gch > 0 || me.ultT > 0;      // 動けない（スタン・スキルの溜め・守りの溜め）
+        const stunned = me.stunT > 0 || !!me.cast || me.ultT > 0;      // 動けない（スタン・スキルの溜め・守りの溜め）
         // 移動
         let mx = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) + input.stick.x;
         let my = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) + input.stick.y;
@@ -4253,10 +4339,10 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             me.dashT -= dt; moveSolid(me, me.dashVX * dt, me.dashVY * dt, me.r);
             if (FAST) fx.push({ k: 'puff', x: me.x, y: me.y, t: 0.2, life: 0.2, c: '#64d8ff' });
             if (me.dashT <= 0 && me.dashBlast) { const v = me.dashBlast; me.dashBlast = 0; fx.push({ k: 'ring', x: me.x, y: me.y, r: 0, max: 130, t: 0.3, life: 0.3, c: '#cfe8ff' }); enemies.forEach(e => { if (e.hp > 0 && dist(e.x, e.y, me.x, me.y) < 140 + e.r) dealHit(e, weapon.dmg * P.atkMul * v, { kx: (e.x - me.x) * 3, ky: (e.y - me.y) * 3 }); }); }
-        } else if (!stunned) { if (mx || my) me.movedAt = performance.now(); moveSolid(me, mx * sp * dt, my * sp * dt, me.r); }
+        } else if (!stunned) { if (mx || my) me.movedAt = performance.now(); const gs = guarding() ? GUARD_SLOW : 1; moveSolid(me, mx * sp * gs * dt, my * sp * gs * dt, me.r); }
         pushOutOfRocks(me, me.r);
         if (input.aimOn && !isTouch) me.ang = Math.atan2(input.aimY - (VH / 2 + (me.y - camBase.y)), input.aimX - (VW / 2 + (me.x - camBase.x)));
-        if (!stunned && wantsAttack() && me.atkCd <= 0 && !(me.reloadT > 0) && !(RANGED && me.ammo <= 0) && run.phase === 'run' && (!window.ClassPerks || ClassPerks.attackOk())) { doAttack(); if (window.ClassPerks) ClassPerks.afterAttack(); }
+        if (!stunned && !guarding() && wantsAttack() && me.atkCd <= 0 && !(me.reloadT > 0) && !(RANGED && me.ammo <= 0) && run.phase === 'run' && (!window.ClassPerks || ClassPerks.attackOk())) { doAttack(); if (window.ClassPerks) ClassPerks.afterAttack(); }
         if (RANGED && me.ammo <= 0) startReload();
         if (me.orb) updateOrbit(dt);
         // 持続回復
@@ -4268,10 +4354,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         // 接触ダメージ
         for (const e of enemies) {
             if (e.pvp || e.hp <= 0 || e.st.stunT > 0 || e.air > 20 || e.noContact || airborne()) continue;      // 跳んでいる間は、体当たりも当たらない
-            if (!e.boss && (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank')) { meleeHitCheck(e); continue; }      // 近接の敵：触れてもダメージなし。攻撃モーションの「攻撃」の瞬間にだけ当たる
+            if (!e.boss && (e.arch === 'chaser' || e.arch === 'swarm' || e.arch === 'tank' || (e.arch === 'ranged' && e.ma))) { meleeHitCheck(e); continue; }      // 近接の敵：触れてもダメージなし。攻撃モーションの「攻撃」の瞬間にだけ当たる
             if (e.boss && e.mel && e.state === 0) { meleeHitCheck(e); continue; }      // ボスの通常攻撃：触れてもダメージなし。モーションの「攻撃」の瞬間にだけ当たる（突進・技の最中の接触は従来どおり）
             if (e.arch === 'ranged' && !e.boss) continue;      // 遠距離の敵は弾で攻撃する（体当たりはしない）
             if (e.arch === 'charger' && !e.boss && e.state !== 2) continue;      // 突進の敵は、突進中だけ当たる
+            if (RAID && (e.boss || e.arch === 'wseg') && e.state !== 2 && e.state !== 11) continue;      // 大討伐戦のボス（とワームの胴）：触れるだけではダメージなし。突進の最中だけ当たる
             if (dist(e.x, e.y, me.x, me.y) < e.r + me.r - 2) { if (e.arch === 'bomber' || e.arch === 'heart' || e.arch === 'wscale' || e.arch === 'wcore' || (e.arch === 'slime' && (e.air || 0) > e.r * 0.4) || (G.hid && (e.boss || e.arch === 'wseg')) || (GMK === 'worm' && wmZone(e.x) !== wmZone(me.x))) continue; hurtMe(ed(e) * (e.arch === 'charger' && e.state === 2 ? 1.3 : (e.boss && e.state === 11 ? 1.7 : 1.0)), e.affix === 'venom' ? { poison: true } : null); }
         }
         // 敵弾
@@ -5479,7 +5566,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         const fullRows = ((snapSeq + 1) % 16) === 0;      // 16回に1回は、全員ぶんの名前・絵文字・色を送る（途中から入った人・取りこぼした人のため）
         return {
             e: enemies.map(e => { const fl = ((e.sn = (e.sn || 0) + 1) <= 4) || fullRows; return [e.id, fl ? e.def.icon : 0, fl ? e.def.color : 0, Math.round(e.x), Math.round(e.y), Math.round(e.hp), e.maxHp, e.r, e.boss ? 1 : 0, e.state, fl ? e.def.name : 0, fl ? (e.arch || 'chaser') : 0, e.elite ? 1 : 0, e.dmgMul || 1, Math.round(e.air || 0), (e.inv ? 1 : 0) | (e.echo ? 2 : 0) | (e.boss && !e.echo && bdef(e).gate ? 4 : 0) | (e.valve ? 8 : 0) | (e.mel ? 16 : 0), e.ma > 0 ? [e.ma, Math.round(e.mt * 100), Math.round((e.maim || 0) * 100), e.mk | 0, e.mn | 0, Math.round(e.mL || 0)] : 0, e.boss && e.mv ? [e.mv.def.id, +e.mv.ang.toFixed(2)] : 0]; }),
-            b: eBullets.map(b => [b.id, Math.round(b.x), Math.round(b.y), b.r, b.c, b.kd || 0, b.kd ? +Math.atan2(b.vy, b.vx).toFixed(2) : 0, b.refl || 0]),
+            b: eBullets.map(b => [b.id, Math.round(b.x), Math.round(b.y), b.r, b.c, b.kd || 0, b.kd ? +Math.atan2(b.vy, b.vx).toFixed(2) : 0, b.refl || 0, b.fx || 0]),
             t: telegraphs.map(t => [t.id, t.x, t.y, t.r, +t.t.toFixed(2), t.max, t.c, t.sh || '', t.a != null ? +t.a.toFixed(2) : 0, t.arc != null ? +t.arc.toFixed(2) : 0, t.ri || 0, t.w || 0, t.stun ? 1 : 0, t.live ? 1 : 0]),
             k: run.kills, n: run.need, tm: Math.round(run.time), bs: run.bossSpawned ? 1 : 0, g: G,
             rs: RUSH_ON ? [RS.ph, RS.st, Math.round(RS.limit - RS.t), Math.round(RS.inter)] : 0,
@@ -5515,7 +5602,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         });
         if (Object.keys(snapStat).length > enemies.length + 160) { const keep = {}; enemies.forEach(e => { if (snapStat[e.id]) keep[e.id] = snapStat[e.id]; }); snapStat = keep; }
         const oldB = {}; eBullets.forEach(x => { oldB[x.id] = x; });
-        eBullets = s.b.map(a => { const o = oldB[a[0]]; const bvx = o && o.sx != null ? clamp((a[1] - o.sx) / dtH, -1800, 1800) : 0, bvy = o && o.sx != null ? clamp((a[2] - o.sy) / dtH, -1800, 1800) : 0; return { id: a[0], x: o ? o.x : a[1], y: o ? o.y : a[2], tx: a[1], ty: a[2], sx: a[1], sy: a[2], vx: bvx, vy: bvy, hist: pushHist(o && o.hist, a[1], a[2], htS), r: a[3], c: a[4], kd: a[5] || 0, ang: a[6] || 0, refl: a[7] || 0, dmg: 0, dm: 0 }; });
+        eBullets = s.b.map(a => { const o = oldB[a[0]]; const bvx = o && o.sx != null ? clamp((a[1] - o.sx) / dtH, -1800, 1800) : 0, bvy = o && o.sx != null ? clamp((a[2] - o.sy) / dtH, -1800, 1800) : 0; return { id: a[0], x: o ? o.x : a[1], y: o ? o.y : a[2], tx: a[1], ty: a[2], sx: a[1], sy: a[2], vx: bvx, vy: bvy, hist: pushHist(o && o.hist, a[1], a[2], htS), r: a[3], c: a[4], kd: a[5] || 0, ang: a[6] || 0, fx: a[8] || 0, refl: a[7] || 0, dmg: 0, dm: 0 }; });
         // クライアント側の弾はダメージ値を持たないので、ホストが送った値で最小限の被弾を行う（体当たり相当）
         telegraphs = s.t.map(a => ({ id: a[0], x: a[1], y: a[2], r: a[3], t: a[4], max: a[5], c: a[6], sh: a[7] || null, a: a[8], arc: a[9], ri: a[10], w: a[11], stun: !!a[12], live: !!a[13] }));
         const bulletDmg = fdm('ranged', false, false); for (let i = 0; i < eBullets.length; i++) eBullets[i].dmg = bulletDmg;
@@ -5685,7 +5772,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     // ================= 無限回廊 =================
     //  迷路の階層（ランダム生成）を下へ下へ。敵の強さ＝「自分のステータス合計」×「階層で上がる倍率」。
     //  宝箱（ミミックの罠あり）／ボス部屋の入口（行かなくてもよい）／下への階段。ソロ専用。
-    function corrTotal() { return Math.max(250, (base.maxHp || 0) + (base.atk || 0) + (base.def || 0) + (base.speed || 0) + (base.special || 0) + Math.max(0, (dexVal || 50) - 50)); }      // 技量に振った分も合計に入れる（cost.js の totalOf と同じ）
+    function corrTotal() { return Math.max(250, (base.maxHp || 0) + (base.atk || 0) + (base.def || 0) + (base.speed || 0) + (base.special || 0) + ((dexVal || 50) - 50)); }      // 技量に振った分も合計に入れる（cost.js の totalOf と同じ）
     // 敵の強さの基準：マルチのときは、パーティ全員のステータス合計の平均（各自の合計は pos で配られる）
     function corrPartyTotal() {
         const arr = [corrTotal()]; Object.keys(allies).forEach(id => { if (allies[id].tt > 0) arr.push(allies[id].tt); });
@@ -6181,6 +6268,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             announce('🐉 大討伐戦　' + ((stage.boss && stage.boss.name) || 'ボス') + 'が待ち受ける…　' + hint + '（制限時間 ' + Math.round(TIME_LIMIT / 60) + '分）', 3200);
         } else if (RUSH_ON) announce('🏆 ボスラッシュ（' + DIFF.name + '）　フェーズ1〜5とFinal！', 2600);
         else if (CORR_ON) {
+            if (ABYSS) abyssStart();
             corrMakeRetreatBtn();
             if (isHost) {      // 迷路はホストが決める（シード）。仲間にはスナップショットで伝わり、同じ迷路が作られる
                 CF.seed = (Math.random() * 4294967295) >>> 0;
@@ -6209,6 +6297,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             if (run.escaped) corrCommit();
             else { run.lost = { coins: run.stats.coins, n: run.stats.loot.length, orbs: run.stats.orbs, mats: Object.keys(run.stats.mats).reduce((a, k) => a + run.stats.mats[k], 0), items: Object.assign({}, run.stats.items || {}) }; run.stats.coins = 0; }
         }
+        if (ABYSS) abyssFinish(!!run.escaped);      // 負けたら、装備中の装備と所持コインも失う
         if (stage.quest) { run.stats.coins = 0; }      // クエスト：コインも戦利品もなし（報酬は依頼者が預けたものが、メッセージ箱に届く）
         const p = getPlayerData();
         if (PVP && run.pvpMode) run.stats.coins += win ? 400 : 120;      // 対人戦：勝てば400、負けても120
@@ -6223,7 +6312,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (PVP) h.pvpPlayed = true;      // ビギナーミッション「オンラインマッチに参加しよう」用
         if (!h.clearedDiff) h.clearedDiff = {};
         const diffIdx = DIFFS.indexOf(DIFF);
-        if (CORR_ON && !DG) { h.corridorBest = Math.max(h.corridorBest | 0, CF.floor); }      // 名物ダンジョンの階層は、無限回廊の「行ったことのある階層」には数えない
+        if (CORR_ON && !DG && !ABYSS) { h.corridorBest = Math.max(h.corridorBest | 0, CF.floor); }      // 名物ダンジョンの階層は、無限回廊の「行ったことのある階層」には数えない
         if (RUSH_ON) { const reached = win ? RUSHD.phases.length : Math.max(0, RS.ph - (RS.st === 2 ? 0 : 1)); h.rushBest = h.rushBest || {}; h.rushBest[diffIdx] = Math.max(h.rushBest[diffIdx] | 0, reached); run.rushReached = reached; }
         if (win && !PVP && !CORR_ON && !stage.quest) { const cd = h.clearedDiff[stage.id] = h.clearedDiff[stage.id] || {}; cd[diffIdx] = (cd[diffIdx] | 0) + 1; }     // どの難易度でクリアしたか（ボスラッシュのエクストリーム解放などに使う）
         if (win && RUSH_ON && !h.corridorOpen) { h.corridorOpen = true; h.worldNotice = { t: '無限回廊が解放された！', s: '果てしない迷宮が、町のステージゲートに現れた' }; run.worldBanner = { t: '🌀 無限回廊が解放された！', s: 'ステージゲートの「無限回廊」へ。階段を探して、どこまでも下へ' }; }
@@ -6339,7 +6428,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (QB) QB.drawZones(ctx);
         drawHealer();
         // 敵弾
-        eBullets.forEach(b => { if (wmHidden(b.x)) return; if (b.kd === 1) { drawSword(b); return; } if (b.refl === 1) { ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, 0, 7); ctx.stroke(); } if (pxOn && SBPix.drawBullet) { SBPix.drawBullet(ctx, b.x, b.y, b.r, b.c || '#ff6a5a', { vx: b.vx, vy: b.vy }); return; } ctx.fillStyle = b.c || '#ff6a5a'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.4, 0, 7); ctx.fill(); });
+        eBullets.forEach(b => { if (wmHidden(b.x)) return; if (b.kd === 1) { drawSword(b); return; } if (b.fx && window.SBTactics) { SBTactics.drawShot(ctx, b, performance.now() / 1000); return; } if (b.refl === 1) { ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, 0, 7); ctx.stroke(); } if (pxOn && SBPix.drawBullet) { SBPix.drawBullet(ctx, b.x, b.y, b.r, b.c || '#ff6a5a', { vx: b.vx, vy: b.vy }); return; } ctx.fillStyle = b.c || '#ff6a5a'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.4, 0, 7); ctx.fill(); });
         // 自分の弾
         if (pxOn && SBPix.drawBullet) { myShots.forEach(s => { if (s.kd === 1) drawSword(s); else if (s.tx >= 0 && MY_TEX[s.tx] && SBPix.drawTex) SBPix.drawTex(ctx, MY_TEX[s.tx], s.x, s.y, Math.atan2(s.vy, s.vx), s.ts); else SBPix.drawBullet(ctx, s.x, s.y, s.r, s.c, { vx: s.vx, vy: s.vy, arrow: !!s.ar }); }); ghostShots.forEach(s => { if (s.kd === 1) drawSword(s); else if (s.tp && SBPix.drawTex) SBPix.drawTex(ctx, s.tp, s.x, s.y, Math.atan2(s.vy || 0, s.vx || 0), s.ts); else SBPix.drawBullet(ctx, s.x, s.y, s.r, s.c, { vx: s.vx || 0, vy: s.vy || 0 }); }); }
         else {
@@ -6459,7 +6548,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (document.getElementById('btnRetreat')) return;
         const b = document.createElement('button'); b.id = 'btnRetreat'; b.type = 'button'; b.textContent = '🏳 あきらめる';
         b.style.cssText = 'position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom));z-index:7;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.4);background:rgba(20,15,40,.75);color:#fff;font-size:.8rem;cursor:pointer';
-        b.addEventListener('click', () => { if (confirm('あきらめますか？\n持ち帰れるのは「脱出ゲート」から脱出したときだけです。このまま終わると、ここまでの報酬はすべて失われます。')) corrGiveUp(); });
+        b.addEventListener('click', () => { if (confirm((ABYSS ? '【装備中の装備と所持コインをすべて失います】\n' : '') + 'あきらめますか？\n持ち帰れるのは「脱出ゲート」から脱出したときだけです。このまま終わると、ここまでの報酬はすべて失われます。')) corrGiveUp(); });
         document.body.appendChild(b);
     }
 
@@ -6640,9 +6729,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         slash: { i: 2, shape: 'cone', wind: 0.5, strike: 0.22, rec: 0.5, cd: 0.4, reach: 60, arc: 1.7, dm: 1.25, lunge: 20 },
         slam: { i: 3, shape: 'ring', wind: 0.9, strike: 0.3, rec: 0.9, cd: 0.6, reach: 55, dm: 1.6, lunge: 0 },
         pounce: { i: 4, shape: 'lunge', wind: 0.32, strike: 0.28, rec: 0.5, cd: 0.4, reach: 120, dm: 1.15, lunge: 110 },
-        swipe: { i: 5, shape: 'cone', wind: 0.5, strike: 0.22, rec: 0.5, cd: 0.4, reach: 50, arc: 1.5, dm: 1.25, lunge: 16 }
+        swipe: { i: 5, shape: 'cone', wind: 0.5, strike: 0.22, rec: 0.5, cd: 0.4, reach: 50, arc: 1.5, dm: 1.25, lunge: 16 },
+        cast: { i: 6, shape: 'none', wind: 0.55, strike: 0.22, rec: 0.45, cd: 0.4, reach: 50, lunge: 0 },      // 遠距離の通常攻撃（enemy-tactics.js）
+        mid: { i: 7, shape: 'none', wind: 0.65, strike: 0.3, rec: 0.6, cd: 0.4, reach: 50, lunge: 0 }      // 中距離の技
     };
-    const MK_BY_I = [MK.engulf, MK.claw, MK.slash, MK.slam, MK.pounce, MK.swipe];
+    const MK_BY_I = [MK.engulf, MK.claw, MK.slash, MK.slam, MK.pounce, MK.swipe, MK.cast, MK.mid];
     //  ボスの通常攻撃：ザコと同じモーション（溜め→ドット攻撃→硬直）。範囲と粒は大きめ（mrc）。名前で系統を選ぶ
     function mrc(e) { return e.boss ? 1.9 : 1; }      // ボスは届く範囲が広い
     function bossMeleeOK(e) { const b = bdef(e); return !!(e.boss && !e.echo && !e.vz && !b.stand); }      // 歩いて近づくボスだけ（門・ギミック専用の据え置きボスは対象外）
@@ -6665,23 +6756,44 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return 5;
     }
     const meleeDone = {};      // 敵ID → 最後にダメージを判定した攻撃の通し番号（同じ攻撃で2回当たらないように）
-    function meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los) {      // ホストだけ。true を返したら、この敵はこのフレーム、普通には動かない
+    function meleeUpdate(e, dt, d, ang, sp, mvx, mvy, los, noTac) {      // ホストだけ。true を返したら、この敵はこのフレーム、普通には動かない
         if (!e.ma) {
             e.mcd = (e.mcd == null ? 0.4 : e.mcd) - dt;
-            if (e.mk == null) e.mk = meleeKindOf(e);
+            if (e.mk == null || e.mk >= 6) e.mk = meleeKindOf(e);
             const K = MK_BY_I[e.mk];
             if (e.mcd <= 0 && los && d < e.r + 14 + K.reach * mrc(e)) { e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; }
-            else return false;
+            else return noTac ? false : tryTactic(e, dt, d, ang, los, K);
             return true;
         }
         const K = MK_BY_I[e.mk | 0]; e.mt += dt;
         if (e.ma === 1) {
-            if (e.mt < K.wind * 0.65) { e.maim = ang; e.mL = d; }      // 溜めの前半は標的を追って向きを合わせ、後半で向きを固定（動けば避けられる）
-            if (e.mt >= K.wind) { e.ma = 2; e.mt = 0; e.mn = (e.mn | 0) + 1; }
+            if (e.mt < K.wind * 0.65 && K !== MK.mid) { e.maim = ang; e.mL = d; }      // 溜めの前半は標的を追って向きを合わせ、後半で向きを固定（動けば避けられる）
+            if (e.mt >= K.wind) {
+                e.ma = 2; e.mt = 0; e.mn = (e.mn | 0) + 1;
+                if (K === MK.cast && window.SBTactics) SBTactics.cast(tacFam(e), e, e.x + Math.cos(e.maim) * e.mL, e.y + Math.sin(e.maim) * e.mL, tacApi(e, K));
+            }
         } else if (e.ma === 2) {
+            if (K === MK.mid && e.dash) { const v = e.dash / K.strike * dt; e.x = clamp(e.x + Math.cos(e.maim) * v, 40, WORLD_W - 40); e.y = clamp(e.y + Math.sin(e.maim) * v, 40, WORLD_H - 40); }
             if (K.lunge) { const v = K.lunge / K.strike * dt; e.x += Math.cos(e.maim) * v; e.y += Math.sin(e.maim) * v; }
             if (e.mt >= K.strike) { e.ma = 3; e.mt = 0; }
         } else if (e.mt >= K.rec) { e.ma = 0; e.mt = 0; e.mcd = K.cd * (0.8 + Math.random() * 0.5) * (e.boss && e.enraged ? 0.7 : 1); }
+        return true;
+    }
+    // ---- 距離別の技（中身は enemy-tactics.js）----
+    function tacFam(e) { return SBTactics.family((e.boss && bdef(e).name) || (e.def && e.def.name)); }
+    function tacApi(e, K) {
+        return { wind: K.wind, dmg: ed(e),
+            tg: (x, y, r, t, dmg, c, o) => { telegraph(x, y, r, t, dmg, c, o); (e.tgIds || (e.tgIds = [])).push(telegraphs[telegraphs.length - 1].id); },
+            shot: (x, y, a, spd, dmg, r, life, c, f) => bullet(x, y, a, spd, dmg, r, life, c, 0, { fx: f }) };
+    }
+    function tryTactic(e, dt, d, ang, los, K0) {      // 近接が届かない距離：中距離の技か、遠距離の通常攻撃を出す
+        if (!window.SBTactics || e.pvp || !e.boss) return false;      // 雑魚は近距離型か遠距離型のどちらか一方。距離で使い分けるのはボスだけ
+        e.rcd = (e.rcd == null ? rnd(1.0, 3.5) : e.rcd) - dt;
+        if (e.rcd > 0 || !los || d < e.r + 14 + K0.reach * mrc(e) || d > 720) return false;
+        if (!e.boss && enemies.filter(o => !o.boss && o.ma && o.mk >= 6).length >= 4) { e.rcd = rnd(0.4, 0.9); return false; }      // ザコが一斉に撃つと避けられないので、同時は4体まで
+        e.mk = d < 330 ? 7 : 6; e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; e.dash = 0; e.tgIds = [];
+        e.rcd = (e.mk === 7 ? 4.2 : 2.8) * (e.boss ? (e.enraged ? 0.75 : 1) : 1.6) * rnd(0.85, 1.25);
+        if (e.mk === 7) e.dash = SBTactics.mid(tacFam(e), e, d, ang, tacApi(e, MK.mid)).dash || 0;
         return true;
     }
     function meleeP(e) {      // 今のフェーズの進み具合 { p: 0〜1, el: 経過秒 }（ゲストは、スナップショットが届いてからの時間を足す）
@@ -6697,7 +6809,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         return { t: 'k', x: e.x, y: e.y, a: a, len: e.r + K.reach * mrc(e) + 25, arc: K.arc };
     }
     function meleeHitCheck(e) {      // 各自の画面で：攻撃の瞬間に、自分が範囲に入っていたらダメージ（1回の攻撃につき1回）
-        if (e.pvp || e.hp <= 0 || me.dead || airborne()) return;      // 跳んでいる間は、地上の近接攻撃に当たらない
+        if (e.pvp || e.hp <= 0 || me.dead || airborne() || e.mk >= 6) return;      // 跳んでいる間は、地上の近接攻撃に当たらない（技と飛び道具は予告・弾で判定）
         if (!(e.ma === 2 || (e.ma === 3 && (e.mt || 0) < 0.12))) return;
         if (meleeDone[e.id] === e.mn) return; meleeDone[e.id] = e.mn;
         if (e.boss) addShake(5, 0.18);      // ボスの一撃：画面が揺れる
@@ -6713,6 +6825,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
     let MS = 1;      // 粒の大きさの倍率（ボスは大きい）
     function mDot(x, y, s, c, a) { s *= MS; ctx.globalAlpha = a; ctx.fillStyle = c; ctx.fillRect(Math.round((x - s / 2) / 3) * 3, Math.round((y - s / 2) / 3) * 3, s, s); }      // ドット（3px の格子に吸着）
     function drawMeleeTele(e) {
+        if (e.mk >= 6) return;
         const P = meleeP(e), sh = meleeShape(e), p = P.p;
         ctx.save(); ctx.fillStyle = 'rgba(255,60,60,' + (0.10 + 0.2 * p).toFixed(3) + ')'; ctx.strokeStyle = 'rgba(255,110,110,' + (0.5 + 0.4 * p).toFixed(3) + ')'; ctx.lineWidth = 2;
         ctx.beginPath();
@@ -6730,6 +6843,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         bx *= kb; st *= kb; sq *= kb; ctx.translate(e.x + Math.cos(a) * bx, e.y + Math.sin(a) * bx); ctx.rotate(a); ctx.scale(1 + st, 1 - sq); ctx.rotate(-a); ctx.translate(-e.x, -e.y);
     }
     function drawMeleeFx(e) {
+        if (e.mk >= 6) return;
         const K = MK_BY_I[e.mk | 0], P = meleeP(e), p = P.p, sh = meleeShape(e), a = e.maim || 0, col = (e.def && e.def.color) || '#ff7a5a', id = e.id | 0, strike = e.ma === 2;
         MS = e.boss ? 1.5 : 1;
         ctx.save();
@@ -6831,7 +6945,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.fillStyle = fl ? '#fff' : (e.def.color || '#a44'); ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); if (!pxE && !pxB) ctx.fill(); ctx.globalAlpha = 1;
         if (qpx) { SBPix.drawTex(ctx, qpx, e.x, e.y, 0, Math.max(1, Math.round(e.r * 2 / Math.max(qpx.cols, qpx.rows)))); if (fl) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, 7); ctx.fill(); } }
         else if (rig && window.BossRig && /双界の覇竜/.test(e.def.name)) BossRig.draw(ctx, 'duality', e, e.x, e.y, e.r / 62, { ph: G.ph === 2 ? 2 : 1, move: e.mv ? e.mv.def.id : (e.mvn || null), ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, flash: fl });
-        else if (rig) DragonRig.draw(ctx, e, { move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.mv ? e.mv.ang : (e.mvn ? e.mva : (e.ma ? e.maim : null)), ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
+        else if (rig) DragonRig.draw(ctx, e, { move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.mv ? e.mv.ang : (e.mvn ? e.mva : (e.ma ? e.maim : null)), ma: e.ma | 0, cast: e.mk >= 6, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
         else if (crk) CreatureRig.draw(ctx, e, { kind: crk, color: e.def.color, move: e.mv ? e.mv.def.id : (e.mvn || null), ang: e.maim, ma: e.ma | 0, p: e.ma ? meleeP(e).p : 0, left: me.x < e.x, flash: fl });
         else if (pxB) SBPix.drawBoss(ctx, e.x, e.y, e.r, e.def.name, e.def.icon, e.def.color, { flash: fl, left: me.x < e.x });
         if (pxE && !rig && !crk) SBPix.drawEnemy(ctx, e.x, e.y, e.r, e.arch, e.def.color || '#a44', { flash: fl, left: me.x < e.x, seed: (e.id | 0) * 1.7, now: performance.now() });
@@ -6853,7 +6967,8 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         ctx.textBaseline = 'alphabetic';
         ctx.restore();
         if ((!e.boss || e.mel) && e.ma > 1) drawMeleeFx(e);      // 攻撃のドット絵エフェクト（飲み込み・爪・叩きつけ…）
-        if (window.MeleeFX && (!e.boss || e.mel) && e.ma) { const K = MK_BY_I[e.mk | 0]; MeleeFX.draw(ctx, e, { k: K.i, p: meleeP(e).p, R: (K.R || K.reach) * mrc(e) + e.r, col: e.def.color || '#ff7a5a', near: Math.hypot(me.x - e.x, me.y - e.y) < 320, shake: addShake }); }
+        if (window.SBTactics) SBTactics.sound(e, me);
+        if (window.MeleeFX && (!e.boss || e.mel) && e.ma && e.mk < 6) { const K = MK_BY_I[e.mk | 0]; MeleeFX.draw(ctx, e, { k: K.i, p: meleeP(e).p, R: (K.R || K.reach) * mrc(e) + e.r, col: e.def.color || '#ff7a5a', near: Math.hypot(me.x - e.x, me.y - e.y) < 320, shake: addShake }); }
         if (SE && (e.boss || e.elite) && !e.pvp) {   // 弱点（×1.6）と耐性（×0.5）の属性
             const wk = SE.weakOf(e.def && e.def.name);
             ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
@@ -7095,10 +7210,11 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
                 ring(60 - 40 * f, '#ffe08a', 0.35 + 0.5 * f, 3); ring(20 + 14 * Math.sin(tt * 18), '#fff2b8', 0.5, 2);
                 gauge(f, '#ffe08a', '溜め ' + (CHARGE_NAME[me.cast.form] || ''));
             }
-            if (me.gch > 0 && !me.dead) {
-                const f = me.gch / GUARD_CHARGE;
-                ring(70 - 45 * f, '#8fe8ff', 0.3 + 0.5 * f, 3);
-                gauge(f, '#8fe8ff', '🛡 バリアを溜めている… ' + Math.max(0, GUARD_CHARGE - me.gch).toFixed(1));
+            if (guarding()) ring(34, '#ffe08a', 0.55, 3);      // ガードの構え
+            if (me.sg > 0 && !me.dead) {      // スタンゲージ：自分の足元に表示。満タンに近いほど赤く
+                const k = Math.min(1, me.sg / 100);
+                ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(msx - 27, msy + 27, 54, 8);
+                ctx.fillStyle = k >= 0.8 ? '#ff4a4a' : k >= 0.5 ? '#ff9a3a' : '#ffe14a'; ctx.fillRect(msx - 25, msy + 29, 50 * k, 4);
             }
             if (me.guardT > 0 && !me.dead) {
                 const f = me.guardT / GUARD_SEC;
@@ -7239,7 +7355,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
         if (TEAM && run.pvpMode) el('resTitle').textContent = win ? '🏆 勝利！相手チームを倒した' : (d.winnerTeam === -1 ? '🤝 引き分け' : (d.reason === 'time' ? '⌛ 時間切れ…（チームの総合ダメージ量で判定）' : '💀 敗北…相手チームに倒された'));
         if (run.evGain) el('resTitle').textContent += '　⚔PvPイベント +' + run.evGain + 'EP';
         if (RUSH_ON) { const rr = run.rushReached | 0; el('resTitle').textContent = win ? '🏆 ボスラッシュ制覇！（' + DIFF.name + '）' : ((d.reason === 'time' ? '⌛ 時間切れ…' : '💀 敗北…') + '　' + (rr > 0 ? rushPd(rr).label + 'までクリア' : 'フェーズ1で敗退') + '（' + DIFF.name + '）'); }
-        if (CORR_ON) el('resTitle').textContent = run.escaped ? ('🌀 脱出成功！　地下' + CF.floor + '階（報酬を持ち帰った）') : ((d.reason === 'giveup' ? '🏳 あきらめた' : '💀 力尽きた') + '…　地下' + CF.floor + '階（報酬はすべて失われた）');
+        if (CORR_ON) el('resTitle').textContent = run.escaped ? ('🌀 脱出成功！　地下' + CF.floor + '階（報酬を持ち帰った）') : ((d.reason === 'giveup' ? '🏳 あきらめた' : '💀 力尽きた') + '…　地下' + CF.floor + (ABYSS ? '階（装備していた装備と、所持コインをすべて失った）' : '階（報酬はすべて失われた）'));
         el('resTitle').style.color = win ? '#ffe08a' : '#ff8a8a';
         if (RANK && run.pvpMode && !run.rankedMatch) el('resTitle').textContent += '　（人数が足りなかったので、練習戦：ポイントは動きません）';
         el('resBody').innerHTML =
@@ -7340,6 +7456,7 @@ const PARRY_WINDOW = 0.22, PARRY_CD = 1.0;
             updateMe(dt); awUpdate(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); if (window.WSkill) WSkill.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }
+            else if (DUEL) syncPvpDummies();      // 決闘中は敵のAIを動かさない（相手は通信で動く）
             else if (PVP && run.ghostMode) { ghostUpdate(dt); }
             else if (isHost) { updateHost(dt); } else lerpRemote(dt);
             // 位置の送信
