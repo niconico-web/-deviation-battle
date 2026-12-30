@@ -42,6 +42,18 @@ try {
     });
     Quest.init();
 } catch (e) { console.warn("[server] QuestManager を読み込めませんでした（クエスト発注は無効）:", e.message); }
+// レベルデザイン調整（2026-12-30）：週替わり全体ボス／ワールド初クリア／隠し発見。詳細は managers/LevelDesignManager.js
+try {
+    const LD = require("./managers/LevelDesignManager"), ldHits = new Map();
+    const ldLimit = (req, res) => { const k = req.ip + ":" + Math.floor(Date.now() / 60000), n = (ldHits.get(k) || 0) + 1; ldHits.set(k, n); if (ldHits.size > 5000) ldHits.clear(); if (n > 60) { res.status(429).json({ ok: false, message: "操作が速すぎます。少し待ってください" }); return true; } return false; };
+    const ldWrap = fn => (req, res) => { res.set("Cache-Control", "no-store"); if (ldLimit(req, res)) return; try { res.json(fn(req)); } catch (e) { console.error("[LevelDesign] failed:", e); res.json({ ok: false, message: "サーバーでエラーが起きました" }); } };
+    app.get("/api/leveldesign/weekly/status", ldWrap(req => LD.weeklyStatus(req.query || {})));
+    app.post("/api/leveldesign/weekly/contribute", ldWrap(req => LD.weeklyContribute(req.body || {})));
+    app.post("/api/leveldesign/weekly/claim", ldWrap(req => LD.weeklyClaim(req.body || {})));
+    app.post("/api/leveldesign/first-clear", ldWrap(req => LD.firstClear(req.body || {})));
+    app.get("/api/leveldesign/race", ldWrap(() => LD.race()));
+    app.post("/api/leveldesign/hidden", ldWrap(req => LD.hiddenFound(req.body || {})));
+} catch (e) { console.warn("[server] LevelDesignManager を読み込めませんでした（全体ボス等は無効）:", e.message); }
 // Web Push（サイトを閉じていても届く通知）。勉強終了・緊急ステージの通知。詳細は managers/PushManager.js
 try { require("./managers/PushManager").init(app); } catch (e) { console.warn("[server] PushManager を読み込めませんでした（通知は無効）:", e.message); }
 const server = http.createServer(app);

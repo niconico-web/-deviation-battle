@@ -15,7 +15,8 @@
     'use strict';
 
     // ---------- 調整用の定数 ----------
-    const UNLOCK_LV = 50;                  // 大討伐戦・市場・緊急ステージ・PvPが解放されるレベル
+    const UNLOCK_LV = 50;                  // 大討伐戦とLv50到達報酬のレベル（解放は下の表で分散）
+    const UNLOCK_LVS = { market: 20, emergency: 30, pvp: 40, raid: 50 };   // 解放分散：市場Lv20／緊急ステージLv30／PvP Lv40／大討伐戦Lv50
     const UNLOCK_COINS = 1000000;          // Lv50到達報酬（コイン案）。神話への鍛え直し代（HW.MYTHIC_FORGE）と同じ額
     const UNLOCK_MAT_EACH = 30;            // Lv50到達報酬（素材案）。レア度4の素材を、1種類につきこの個数
     const LV100_CHAOS = 10;                // Lv100報酬の混沌の結晶
@@ -132,21 +133,21 @@
     }
 
     // ---------- 2) Lv50で解放されるもの ----------
-    function lvLocked() { return lvOf(getP()) < UNLOCK_LV; }
-    function lockMsg(what) { return '🔒 ' + what + 'は Lv' + UNLOCK_LV + ' になると解放されます（いまは Lv' + lvOf(getP()) + '）。\n勉強して、レベルを上げましょう！'; }
-    function guardWindowFn(name, what) {
+    function lvLocked(need) { return lvOf(getP()) < (need || UNLOCK_LV); }
+    function lockMsg(what, need) { return '🔒 ' + what + 'は Lv' + (need || UNLOCK_LV) + ' になると解放されます（いまは Lv' + lvOf(getP()) + '）。\n勉強して、レベルを上げましょう！'; }
+    function guardWindowFn(name, what, need) {
         const orig = window[name]; if (typeof orig !== 'function' || orig.__sbGuard) return;
-        const g = function () { if (lvLocked()) { alert(lockMsg(what)); return; } return orig.apply(this, arguments); };
+        const g = function () { if (lvLocked(need)) { alert(lockMsg(what, need)); return; } return orig.apply(this, arguments); };
         g.__sbGuard = true; window[name] = g;
     }
     function installGuards() {
-        guardWindowFn('openPvpArena', 'PvP');
-        guardWindowFn('openRaidLobby', '大討伐戦');
+        guardWindowFn('openPvpArena', 'PvP', UNLOCK_LVS.pvp);
+        guardWindowFn('openRaidLobby', '大討伐戦', UNLOCK_LVS.raid);
         const orig = window.activateSection;
         if (typeof orig === 'function' && !orig.__sbGuard) {
             const g = function (section) {
-                if (section === 'market' && lvLocked()) { alert(lockMsg('市場')); return; }
-                if (section === 'online' && lvLocked()) { alert(lockMsg('PvP（闘技場）')); return; }
+                if (section === 'market' && lvLocked(UNLOCK_LVS.market)) { alert(lockMsg('市場', UNLOCK_LVS.market)); return; }
+                if (section === 'online' && lvLocked(UNLOCK_LVS.pvp)) { alert(lockMsg('PvP（闘技場）', UNLOCK_LVS.pvp)); return; }
                 return orig.apply(this, arguments);
             };
             g.__sbGuard = true; window.activateSection = g;
@@ -276,7 +277,7 @@
     function launchEmg(mode, stage) {
         const st = emgState().open;
         if (!st || st.stage.id !== stage.id) { alert('この緊急ステージは終了しました。'); return; }
-        if (lvLocked()) { alert(lockMsg('緊急ステージ')); return; }
+        if (lvLocked(UNLOCK_LVS.emergency)) { alert(lockMsg('緊急ステージ', UNLOCK_LVS.emergency)); return; }
         if (window.SBCost && !SBCost.guard()) return;
         if (typeof window.cancelStudyTimer === 'function') window.cancelStudyTimer();
         try { localStorage.setItem('sbStageLaunch', JSON.stringify({ stageId: stage.id, mode: mode, roomId: null, diff: 0, at: Date.now() })); } catch (e) {}
@@ -285,7 +286,7 @@
     function showEmergency() {
         const s = emgState();
         if (!s.open) { alert('いまは緊急ステージは開催していません。' + (s.next ? '\n次回：' + new Date(s.next.start).getHours() + '時' : '')); return; }
-        if (lvLocked()) { alert(lockMsg('緊急ステージ')); return; }
+        if (lvLocked(UNLOCK_LVS.emergency)) { alert(lockMsg('緊急ステージ', UNLOCK_LVS.emergency)); return; }
         const st = s.open.stage, mm = modal('🚨 緊急ステージ', '', null);
         const tick = () => { const left = Math.max(0, Math.ceil((s.open.end - Date.now()) / 1000)); const el = mm.body.querySelector('[data-left]'); if (el) el.textContent = Math.floor(left / 60) + ':' + pad2(left % 60); };
         mm.body.innerHTML = '<div style="font-size:1.1rem"><b>' + esc(st.boss.name) + '</b> が出現した！</div>' +
@@ -310,7 +311,7 @@
     function notified(k) { try { return (JSON.parse(localStorage.getItem(NKEY) || '[]')).indexOf(k) >= 0; } catch (e) { return false; } }
     function markNotified(k) { try { const a = JSON.parse(localStorage.getItem(NKEY) || '[]'); a.push(k); localStorage.setItem(NKEY, JSON.stringify(a.slice(-40))); } catch (e) {} }
     function emgTick() {
-        if (lvLocked()) { if (banner) banner.style.display = 'none'; return; }
+        if (lvLocked(UNLOCK_LVS.emergency)) { if (banner) banner.style.display = 'none'; return; }
         const s = emgState(), b = ensureBanner(), now = Date.now();
         if (s.open) {
             const left = Math.max(0, Math.ceil((s.open.end - now) / 1000));
@@ -351,7 +352,7 @@
 
     // ---------- 起動 ----------
     window.SBProg = {
-        UNLOCK_LV: UNLOCK_LV, LV_GAP: 10, stageBlocked: stageBlocked, decorateCards: decorateCards, decorateDetail: decorateDetail,
+        UNLOCK_LV: UNLOCK_LV, UNLOCK_LVS: UNLOCK_LVS, LV_GAP: 10, stageBlocked: stageBlocked, decorateCards: decorateCards, decorateDetail: decorateDetail,
         showMainMission: showMainMission, healerPower: healerPower, showEmergency: showEmergency, emgState: emgState, lvLocked: lvLocked, lockMsg: lockMsg,
         enableNotifications: askNotifyPermission, notify: notify, checkLevelRewards: checkLevelRewards
     };
