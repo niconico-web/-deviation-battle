@@ -25,31 +25,31 @@ window.SBTactics = (function () {
 
     // 中距離の技：予告(telegraph)を出す。戻り値の dash は、攻撃の瞬間に踏み込む距離
     function mid(f, e, d, ang, A) {
-        const b = e.boss, c = COL[f], w = A.wind + 0.05, k = MID[f];
-        if (k === 'breath') A.tg(e.x, e.y, Math.min(b ? 460 : 300, d + 90), w, A.dmg * (b ? 0.6 : 0.5), c, { sh: 'cone', a: ang, arc: b ? 1.25 : 0.9, rep: b ? 3 : 1, gap: 0.22 });
-        else if (k === 'wave') { const n = b ? 3 : 1; for (let i = 0; i < n; i++) A.tg(e.x, e.y, b ? 520 : 340, w + i * 0.12, A.dmg * 1.1, c, { sh: 'line', a: ang + (i - (n - 1) / 2) * 0.42, w: b ? 90 : 60 }); }
-        else if (k === 'dash') { const L = Math.min(d + 60, b ? 420 : 300); A.tg(e.x, e.y, L + e.r, w + 0.1, A.dmg * 1.15, c, { sh: 'line', a: ang, w: e.r * 2 + 16 }); return { dash: L - 30 }; }
-        else { const L = Math.min(d, 300); A.tg(e.x + Math.cos(ang) * L, e.y + Math.sin(ang) * L, e.r + (b ? 90 : 46), w + 0.15, A.dmg * 1.1, c); return { dash: L }; }
+        const b = e.boss, c = COL[f], w = A.wind + 0.05, k = MID[f], extra = A.extra | 0;   // extra: 難易度・ステージによる追加弾数
+        if (k === 'breath') A.tg(e.x, e.y, Math.min(b ? 460 : 300, d + 90), w, A.dmg * (b ? 0.6 : 0.5), c, { sh: 'cone', a: ang, arc: b ? 1.25 : 0.9, rep: (b ? 3 : 1) + extra, gap: 0.22, ldKeepTime: true });
+        else if (k === 'wave') { const n = (b ? 3 : 1) + extra; for (let i = 0; i < n; i++) A.tg(e.x, e.y, b ? 520 : 340, w + i * 0.12, A.dmg * 1.1, c, { sh: 'line', a: ang + (i - (n - 1) / 2) * 0.42, w: b ? 90 : 60, ldKeepTime: true }); }
+        else if (k === 'dash') { const L = Math.min(d + 60, b ? 420 : 300); A.tg(e.x, e.y, L + e.r, w + 0.1, A.dmg * 1.15, c, { sh: 'line', a: ang, w: e.r * 2 + 16, ldKeepTime: true }); return { dash: L - 30 }; }
+        else { const L = Math.min(d, 300); A.tg(e.x + Math.cos(ang) * L, e.y + Math.sin(ang) * L, e.r + (b ? 90 : 46), w + 0.15, A.dmg * 1.1, c, { ldKeepTime: true }); return { dash: L }; }
         return {};
     }
 
     // 遠距離の通常攻撃。弾は直撃でダメージ、爆発する弾は着弾点に範囲ダメージも出る
     function cast(f, e, tx, ty, A) {
-        const b = e.boss, c = COL[f], dx = tx - e.x, dy = ty - e.y, a = Math.atan2(dy, dx), d = Math.max(60, Math.hypot(dx, dy));
+        const b = e.boss, c = COL[f], extra = A.extra | 0, dx = tx - e.x, dy = ty - e.y, a = Math.atan2(dy, dx), d = Math.max(60, Math.hypot(dx, dy));
         const shot = (ang, spd, r, life, m) => A.shot(e.x + Math.cos(ang) * e.r * 0.8, e.y + Math.sin(ang) * e.r * 0.8, ang, spd, A.dmg * m, r, life, c, f);
         const lob = (ang, spd, r, splash, m) => {      // 狙った場所で爆発する弾
             const t = Math.max(0.3, (d - e.r * 0.8) / spd);
             shot(ang, spd, r, t, m);
-            A.tg(e.x + Math.cos(ang) * d, e.y + Math.sin(ang) * d, splash, t, A.dmg * m * 0.8, c);
+            A.tg(e.x + Math.cos(ang) * d, e.y + Math.sin(ang) * d, splash, t, A.dmg * m * 0.8, c, { ldBulletTime: true });
         };
-        if (f === 'fire') { const n = b ? 3 : 1; for (let i = 0; i < n; i++) lob(a + (i - (n - 1) / 2) * 0.28, 430, b ? 18 : 12, b ? 100 : 70, 0.85); }
-        else if (f === 'rock') lob(a, 340, b ? 26 : 16, b ? 130 : 80, 1.0);
-        else if (f === 'poison' || f === 'slime') { const n = b ? 3 : 1; for (let i = 0; i < n; i++) lob(a + (i - (n - 1) / 2) * 0.35, 310, b ? 16 : 11, b ? 95 : 68, 0.75); }
-        else if (f === 'thunder') { const n = b ? 3 : 1; for (let i = 0; i < n; i++) A.tg(tx + (i ? Math.cos(a + i * 2.4) * 120 : 0), ty + (i ? Math.sin(a + i * 2.4) * 120 : 0), b ? 85 : 66, 0.6 + i * 0.18, A.dmg * 0.9, c); }
-        else if (f === 'ice') { const n = b ? 5 : 3; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.15, 420, b ? 11 : 8, 2.2, 0.55); }
-        else if (f === 'slash') { const n = b ? 3 : 1; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.3, 520, b ? 26 : 17, 1.6, 0.8); }
-        else if (f === 'beast') { const n = b ? 5 : 3; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.12, 500, b ? 10 : 7, 1.5, 0.5); }
-        else { const n = b ? 5 : 3; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.22, 320, b ? 13 : 9, 2.6, 0.55); }      // 奇数発：真ん中の1発は必ず狙った場所へ
+        if (f === 'fire') { const n = (b ? 3 : 1) + extra; for (let i = 0; i < n; i++) lob(a + (i - (n - 1) / 2) * 0.28, 430, b ? 18 : 12, b ? 100 : 70, 0.85); }
+        else if (f === 'rock') { const n = 1 + extra; for (let i = 0; i < n; i++) lob(a + (i - (n - 1) / 2) * 0.3, 340, b ? 26 : 16, b ? 130 : 80, 1.0); }
+        else if (f === 'poison' || f === 'slime') { const n = (b ? 3 : 1) + extra; for (let i = 0; i < n; i++) lob(a + (i - (n - 1) / 2) * 0.35, 310, b ? 16 : 11, b ? 95 : 68, 0.75); }
+        else if (f === 'thunder') { const n = (b ? 3 : 1) + extra; for (let i = 0; i < n; i++) A.tg(tx + (i ? Math.cos(a + i * 2.4) * 120 : 0), ty + (i ? Math.sin(a + i * 2.4) * 120 : 0), b ? 85 : 66, 0.6 + i * 0.18, A.dmg * 0.9, c); }
+        else if (f === 'ice') { const n = (b ? 5 : 3) + extra; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.15, 420, b ? 11 : 8, 2.2, 0.55); }
+        else if (f === 'slash') { const n = (b ? 3 : 1) + extra; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.3, 520, b ? 26 : 17, 1.6, 0.8); }
+        else if (f === 'beast') { const n = (b ? 5 : 3) + extra; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.12, 500, b ? 10 : 7, 1.5, 0.5); }
+        else { const n = (b ? 5 : 3) + extra; for (let i = 0; i < n; i++) shot(a + (i - (n - 1) / 2) * 0.22, 320, b ? 13 : 9, 2.6, 0.55); }      // 奇数発：真ん中の1発は必ず狙った場所へ
     }
 
     // 飛び道具の見た目（加算合成で光らせる。影は重いので使わない）
