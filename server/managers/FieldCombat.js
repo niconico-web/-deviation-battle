@@ -73,7 +73,7 @@ function sanitizeBuild(b, defaultT) {
     const sp = Number(b.sp); if (isFinite(sp) && sp > 0) out.sp = Math.min(out.T, Math.round(sp));
     const cl = (v, lo, hi, d) => { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d; };
     out.ex = {}; if (b.ex && typeof b.ex === 'object') Object.keys(EX_CAPS).forEach(k => { const v = Number(b.ex[k]); if (isFinite(v) && v > 0) out.ex[k] = Math.min(EX_CAPS[k], v); });
-    out.dx = cl(b.dx, 0, 1e6, 50); out.rar = cl(b.rar, 0, 5, 0); out.ml = cl(b.ml, 0, 20, 0); out.sl = cl(b.sl, 0, 20, 0);      // 技量・武器のレア度・武器系統の熟練・勉強の熟練
+    out.dw = b.dw == null ? null : (b.dw ? 1 : 0); out.dx = cl(b.dx, 0, 1e6, 50); out.rar = cl(b.rar, 0, 5, 0); out.ml = cl(b.ml, 0, 20, 0); out.sl = cl(b.sl, 0, 20, 0);      // 技量・武器のレア度・武器系統の熟練・勉強の熟練
     if (AS && Array.isArray(b.sk)) {
         for (let i = 0; i < 4; i++) {
             const s = b.sk[i]; if (!s || typeof s !== 'object') continue;
@@ -102,7 +102,7 @@ function create(api) {
     // 基準の1発ぶん（％）。敵の HITS_TO_KILL から決まる。強さ係数 × 向き・バフなど
     // 武器の補正：「技量」を参照する武器（刀・双剣・銃・弓）は技量が威力に効く（1ポイントで他の2.5倍）。熟練は+1.5%/Lv。熟練が足りない武器（レア度が高すぎる）は半分
     function weaponMul(p) {
-        const b = p.build || {}, dexW = DEX_WEAPONS.indexOf(b.w) >= 0, Wk = WEAPONS[b.w]; let k = 1 + 0.015 * (b.ml | 0);
+        const b = p.build || {}, dexW = b.dw != null ? !!b.dw : DEX_WEAPONS.indexOf(b.w) >= 0, Wk = WEAPONS[b.w]; let k = 1 + 0.015 * (b.ml | 0);
         k *= 1 + ((Wk && Wk.kind === 'proj') ? ex(p, 'rangedAtk') : ex(p, 'meleeAtk'));      // 近距離／遠距離の攻撃力
         if (Wk && Wk.kind !== 'proj') k *= MELEE_DMG_BONUS;      // 近距離は敵に近づくぶんリスクが高いので、威力を上乗せ
         if (dexW && b.T > 0) k *= Math.max(0.6, Math.min(8, (b.T + ((b.dx == null ? 50 : b.dx) - 50) * 2.5) / b.T));

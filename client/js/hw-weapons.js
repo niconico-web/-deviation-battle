@@ -775,8 +775,11 @@
         railgun: 'bow', gearblade: 'dual_swords', orbital: 'magic_wand', singularity: 'esper',
         rod: 'spear', sling: 'bow', claws: 'dual_swords', flail: 'hammer', fan: 'dual_swords', boomerang: 'bow', trident: 'spear', chime: 'esper', lance: 'spear',
         chainsaw: 'dual_swords', flamethrower: 'magic_wand', mortar: 'magic_wand', prism: 'esper', comet: 'bow', voidblade: 'sword_shield' };
+    // 「技量」を参照する武器種（短く速い刃物・飛び道具・しなる武器）。ステージ・町のアクションバトル・フィールドの全部がこの一覧を使う
+    const DEX_TYPES = ['katana', 'dagger', 'dual_swords', 'twinblade', 'rapier', 'claws', 'fan', 'whip', 'kusarigama', 'gearblade', 'gunblade',
+        'pistol', 'bow', 'crossbow', 'shotgun', 'chakram', 'boomerang', 'sling', 'railgun', 'comet'];
     function toLegacy(w) {
-        let lw = { id: 'hw_' + w.id, name: w.name, type: LEGACY_TYPE[w.type] || 'sword_shield', isOriginal: true, isHW: true,
+        let lw = { id: 'hw_' + w.id, name: w.name, type: LEGACY_TYPE[w.type] || 'sword_shield', isOriginal: true, isHW: true, dex: DEX_TYPES.indexOf(w.type) >= 0,      // 旧形式の種類にまとめると分からなくなるので、技量の武器かを持たせる
             multiplier: (typeof ORIGINAL_WEAPON_BASE_MULTIPLIER === 'number') ? ORIGINAL_WEAPON_BASE_MULTIPLIER : 1,
             statBonuses: {}, materialBonuses: {}, bonusMaterials: [], upgradeCount: 0, ultimateName: null };
         const orbs = (w.orbs || []).filter(Boolean);
@@ -789,7 +792,7 @@
         if (typeof WEAPON_TYPES === 'undefined') return false;     // 旧システム(weapons.js)が読み込まれていないページ
         const w = getEquipped(d); const p = playerRead();
         if (!w || !p) return false;
-        const sig = w.id + ':' + (w.orbs || []).map(o => o ? o.id : '-').join(',');
+        const sig = w.id + ':' + (w.orbs || []).map(o => o ? o.id : '-').join(',') + ':dex';      // ':dex' は、装備中の武器に技量の印を付け直すため
         if (!force && d.legacySig === sig && p.equippedWeapon && p.equippedWeapon.id === 'hw_' + w.id) return false;
         p.equippedWeapon = toLegacy(w);
         playerWrite(p);
@@ -1417,7 +1420,7 @@
     window.HW = {
         RARITIES, RARITY_ORDER, TYPES, BASES, BASE_BY_ID, EFFECTS, EFFECT_BY_ID,
         roll, pickRarity, rIdx, MYTHICS, MYTHIC_PCT, makeMythic, makeMythicSerenity, giveMythic, displayName, describeEffect, orbToEffects, aggregate, rarityOf,
-        load, save, syncLegacy, getEquipped, sellValue, sellWeapon, socketOrb, unsocketOrb, returnOrbs,
+        DEX_TYPES, load, save, syncLegacy, getEquipped, sellValue, sellWeapon, socketOrb, unsocketOrb, returnOrbs,
         STORAGE_LIMIT, typesOfWorld,
         HIT_BASE, PCT_CAP, pctLabel, studyGrowthMult, bulkTargets, bulkSell,
         FORGE_NAME_MAX, forgeCost, forgeRarityForCoins, cleanName, availableTypes, forgeOriginal, typeChangeCost, changeType,
