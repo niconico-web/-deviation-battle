@@ -535,6 +535,15 @@
     //  ・宝箱（ミミックの罠あり）／ボス部屋（行かなくてもよい）。宝箱から武器と特殊アイテムが出る
     // ============================================================
     add({
+        id: 'abyss_corridor', world: 6, corridor: true, abyss: true, anyChar: true, power: { hp: 1, dmg: 1, spd: 1 }, reqOverride: 1000,
+        name: '奈落の回廊', icon: '💀', ilvl: 46, bg: '#2a1018', bg2: '#14060a',
+        unlock: { flag: 'corridorOpen', text: 'ボスラッシュをクリアすると解放されます（難易度は問いません）' },
+        desc: '負ければ装備もコインも失う回廊。ときどき他の冒険者と出会う。倒せば、相手の持ち物はあなたのもの。',
+        enemies: [E('迷宮の影', '👤', 'chaser', '#b0a0d0')],
+        boss: { name: '回廊のボス', icon: '😈', color: '#ff4a6a', patterns: ['radial'], stand: true },
+        drops: [], bossDrops: []
+    });
+    add({
         id: 'infinite_corridor', world: 6, corridor: true, anyChar: true, power: { hp: 1, dmg: 1, spd: 1 }, reqOverride: 1000,
         name: '無限回廊', icon: '🌀', ilvl: 46, bg: '#262033', bg2: '#15101f',
         unlock: { flag: 'corridorOpen', text: 'ボスラッシュをクリアすると解放されます（難易度は問いません）' },
@@ -742,6 +751,18 @@
     MATS.gate_world4 = { mob: [], elite: [], boss: [['void_essence', 1], ['mithril_ore', .9], ['abyss_gem', .8], ['chaos_orb', .6], ['dragon_soul', .5], ['primeval_core', .5]] };
     MATS.gate_world5 = { mob: [], elite: [], boss: [['void_essence', 1], ['abyss_gem', 1], ['chaos_orb', .8], ['dragon_soul', .6], ['primeval_core', .6]] };
     ['std_gate', 'std_time', 'std_cause', 'std_loop', 'eternal_throne'].forEach(id => { MATS[id] = MATS.god_throne; });
+    MATS.abyss_corridor = MATS.void_throne || MATS.god_throne;
+    // 帰らずの地（序盤向け）。敵の強さは回廊と同じく、プレイヤーのステータスと階層で決まる
+    [['forest', '迷いの森', '🌲', '反対側の脱出ゲートから帰れば、拾った物は自分の物。ゲートには番人がいる。'],
+     ['grave', '地下墓地', '🪦', '他の冒険者の死体からコインを漁れる。ときどき起き上がる。'],
+     ['ruin', '沈む遺跡', '🌊', '下から水が上がる。追いつかれる前に、上の脱出ゲートへ。'],
+     ['bounty', '賞金首の狩場', '🎯', '他の冒険者と出会って決闘する。負けると袋を奪われる。どこかのエリアから1回脱出すると解放。']].forEach(a => {
+        S.push({ id: 'noreturn_' + a[0], exp: a[0], world: 7, corridor: true, anyChar: true, power: { hp: 1, dmg: 1, spd: 1 }, reqOverride: 1,
+            name: a[1], icon: a[2], ilvl: 6, bg: '#14241a', bg2: '#08100b', desc: a[3], enemies: [E('さまよう影', '👤', 'chaser', '#8ab090')],
+            unlock: a[0] === 'bounty' ? { flag: 'noReturnEscaped', text: '帰らずの地のどこかから1回脱出すると解放されます' } : undefined,
+            boss: { name: '森の主', icon: '👹', color: '#7aa85a', patterns: ['radial'], stand: true }, drops: [], bossDrops: [] });
+        MATS['noreturn_' + a[0]] = MATS.abyssal_rift;
+    });
     MATS.infinite_corridor = MATS.void_throne || MATS.god_throne;   // 無限回廊：深いほど、レアな素材を落とす敵が出てくる（stage.js が階層に応じて表を選ぶ）
     S.forEach(st => { st.mats = MATS[st.id] || { mob: [], elite: [], boss: [] }; });
 
@@ -973,6 +994,7 @@
         st.req = Math.round(st.req * MAIN_REQ_RATE);
         Object.assign(st, scaleOf(st.req));
     });
+    WORLDS.push({ id: 7, name: '帰らずの地', icon: '🪦', color: '#9fd08a', anyChar: true, alwaysOpen: true, note: '倒れると袋は死体に残る。次の1回だけ取りに戻れる。' });
     window.STAGE_DATA = { STAGES: S, ARCH: ARCH, PATTERNS: PATTERNS, DIFFS: DIFFS, RUSH_DIFFS: RUSH_DIFFS, RUSH: RUSH, CORRIDOR: CORRIDOR, scaleOf: scaleOf, ilvlForReq: ilvlForReq, WORLDS: WORLDS, STAT_REQ: STAT_REQ, ILVL_MAX: ILVL_MAX, EMERGENCY: EMG, EMG_MUL: EMG_MUL };
     window.getStageById = function (id) { return S.find(s => s.id === id) || EMG.find(s => s.id === id) || null; };
 })();

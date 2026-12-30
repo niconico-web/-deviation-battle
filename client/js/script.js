@@ -318,6 +318,7 @@ function getStatsFromInputs() {
         def: Math.floor(Number(document.getElementById("statDef").value)),
         speed: Math.floor(Number(document.getElementById("statSpeed").value)),
         special: Math.floor(Number(document.getElementById("statSpecial").value)),
+        dex: Math.floor(Number(document.getElementById("statDex").value)),
         grade: Math.floor(Number(document.getElementById("statGrade").value))
     };
 }
@@ -330,6 +331,9 @@ function setStatsToInputs(stats) {
     if (document.getElementById("statSpecial")) {
         document.getElementById("statSpecial").value = stats.special != null ? stats.special : Math.floor(stats.atk * 0.6);
     }
+    // 技量はステータスとは別に保存しているので、指定が無ければ今の値を出す
+    const saved = getPlayerData();
+    document.getElementById("statDex").value = stats.dex != null ? stats.dex : (saved && window.SBPoints ? Math.floor(SBPoints.dex(saved)) : 50);
     if (stats.grade) {
         document.getElementById("statGrade").value = stats.grade;
     }
@@ -340,14 +344,16 @@ function updateRemainingPoints() {
     const el = document.getElementById("remainingPoints");
     if (!el) return;
     const stats = getStatsFromInputs();
-    const used = sumStats(stats);
-    const remaining = TOTAL_STAT_POINTS - used;
-    if (getPlayerData() && used > TOTAL_STAT_POINTS) {
+    const locked = document.getElementById("statDex").disabled;
+    const used = sumStats(stats) + stats.dex - (locked ? 50 : 0);      // 作成後の「合計」は、技量の基礎値50を除く（ステータス画面の合計と同じ）
+    const pool = locked ? TOTAL_STAT_POINTS : TOTAL_STAT_POINTS + 50;
+    const remaining = pool - used;
+    if (getPlayerData() && used > pool) {
         el.textContent = I18N.studiedTotal.replace("{total}", used);
         el.className = "remaining-points points-trained";
         return;
     }
-    el.textContent = I18N.remainingPoints.replace("{remaining}", remaining).replace("{total}", TOTAL_STAT_POINTS);
+    el.textContent = I18N.remainingPoints.replace("{remaining}", remaining).replace("{total}", pool);
     el.className = "remaining-points" + (remaining === 0 ? " points-ok" : remaining < 0 ? " points-over" : " points-under");
 }
 
@@ -430,6 +436,8 @@ function createCharacter() {
         special: existing?.special,
         prestigeCount,
         prestigeBonusPercent,
+        // 作成（再分配）で振った技量。基礎値50との差を持つ。作成後の編集では変えない
+        dexInit: (!existing || statReallocationMode) ? stats.dex - 50 : (existing.dexInit || 0),
         lastLoginDate: existing?.lastLoginDate,
         loginStreak: existing?.loginStreak,
         questionLists: existing?.questionLists || [],
@@ -490,13 +498,13 @@ function startStatReallocation() {
         return;
     }
 
-    const confirmed = confirm("ステータス再分配チケットを1枚使って、持ち点250を最初から配分し直しますか？（レベルや武器、スキルはそのまま維持されます）");
+    const confirmed = confirm("ステータス再分配チケットを1枚使って、持ち点300を最初から配分し直しますか？（レベルや武器、スキルはそのまま維持されます）");
     if (!confirmed) return;
 
     isStatReallocationMode = true;
-    setStatsToInputs(DEFAULT_STATS);
     lockStatInputs(false);
-    document.getElementById("statAllocationDesc").textContent = "ステータス再分配：持ち点250をもう一度配分してください。";
+    setStatsToInputs({ ...DEFAULT_STATS, dex: 50 });
+    document.getElementById("statAllocationDesc").textContent = "ステータス再分配：持ち点300をもう一度配分してください。";
     const createBtn = document.getElementById("createCharBtn");
     if (createBtn) createBtn.textContent = "再分配を確定する";
     updateRemainingPoints();
@@ -587,7 +595,7 @@ function updateStatus(player) {
     if (hasStatReallocationTicket) {
         statReallocationHtml =
             "<div class='prestige-box'><h3>ステータス再分配</h3>" +
-            "<p>ダンジョンで入手したチケットを使って、持ち点250を配分し直せます（レベル・武器・スキルは維持されます）。</p>" +
+            "<p>ダンジョンで入手したチケットを使って、持ち点300を配分し直せます（レベル・武器・スキルは維持されます）。</p>" +
             "<button type='button' id='statReallocationBtn' class='btn btn-secondary'>ステータスを再分配する</button>" +
             "</div>";
     }
@@ -1434,7 +1442,7 @@ function getMatchPlayer() {
 
 // ステータス入力欄などをロック/アンロックする
 function lockStatInputs(locked) {
-    const statKeys = ["maxHp", "atk", "def", "speed"]; // STAT_KEYSがグローバルにない場合を想定
+    const statKeys = ["maxHp", "atk", "def", "speed", "special", "dex"]; // STAT_KEYSがグローバルにない場合を想定
     statKeys.forEach(key => {
         const inputId = key === "maxHp" ? "statMaxHp" : "stat" + key.charAt(0).toUpperCase() + key.slice(1);
         const el = document.getElementById(inputId);
@@ -1664,6 +1672,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 setStatsToInputs(getStatsFromPlayer(initialPlayer));
             }
             lockStatInputs(true);
+            updateRemainingPoints();
             const statDesc = document.getElementById("statAllocationDesc");
             if (statDesc) {
                 statDesc.textContent = (window.I18N ? I18N.fixedStats : "ステータスは固定されています。");
