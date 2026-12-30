@@ -53,9 +53,13 @@ function validateStatAllocation(stats) {
             return { ok: false, message: I18N.statMinError.replace("{min}", MIN_STAT) };
         }
     }
-    const total = sumStats(stats);
-    if (total !== TOTAL_STAT_POINTS) {
-        return { ok: false, message: I18N.statTotalError.replace("{total}", TOTAL_STAT_POINTS).replace("{current}", total) };
+    // 技量の欄がある画面では、技量も同じ持ち点から振り分ける（基礎値50ぶん持ち点が増える）
+    const hasDex = stats.dex !== undefined;
+    if (hasDex && !(Number.isFinite(stats.dex) && stats.dex === Math.floor(stats.dex) && stats.dex >= MIN_STAT)) return { ok: false, message: I18N.statMinError.replace("{min}", MIN_STAT) };
+    const pool = TOTAL_STAT_POINTS + (hasDex ? 50 : 0);
+    const total = sumStats(stats) + (hasDex ? stats.dex : 0);
+    if (total !== pool) {
+        return { ok: false, message: I18N.statTotalError.replace("{total}", pool).replace("{current}", total) };
     }
     return { ok: true };
 }
@@ -538,6 +542,10 @@ function getBattleStats(player) {
     return getEffectiveStats(player);
 }
 
+function savedDexInit(id) {
+    try { const p = JSON.parse(localStorage.getItem("player") || "null"); return p && p.id === id ? (p.dexInit || 0) : 0; } catch (e) { return 0; }
+}
+
 function buildPlayer(name, stats, xp, options = {}) {
     const lv = calcLevel(xp || 0);
     const maxHp = stats.maxHp;
@@ -590,7 +598,9 @@ function buildPlayer(name, stats, xp, options = {}) {
         questionLists: options.questionLists || [],
         // オーブ工房の結晶（勉強時間で貯まる）。他のフィールドと同様、options経由で
         // 明示的に渡さないと呼び出しのたびに0へ戻ってしまうため注意（全呼び出し箇所で引き継ぐこと）。
-        craftCurrency: options.craftCurrency || { chaos: 0, divine: 0, imprint: 0 }
+        craftCurrency: options.craftCurrency || { chaos: 0, divine: 0, imprint: 0 },
+        // 作成時に振った技量。渡し忘れた呼び出し元があっても消えないよう、保存済みの同じキャラから引き継ぐ
+        dexInit: options.dexInit != null ? options.dexInit : savedDexInit(options.id)
     };
 }
 
