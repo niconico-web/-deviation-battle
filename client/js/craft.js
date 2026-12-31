@@ -14,7 +14,7 @@
     const MAXLV = 20, UNLOCK_LV = [0, 3, 7, 11, 15];
     const TRACKS = {
         melee: { tab: 'combat', name: '近接', icon: '🗡', desc: '剣・大剣・槍・鎌・グローブ・シューズ', weapons: ['sword_shield', 'greatsword', 'spear', 'scythe', 'gloves', 'shoes'] },
-        finesse: { tab: 'combat', name: '遠距離・技量', icon: '🏹', desc: '銃・弓・刀・双剣（技量を参照）', weapons: ['pistol', 'bow', 'katana', 'dual_swords'] },
+        finesse: { tab: 'combat', name: '遠距離・技量', icon: '🏹', desc: '銃・弓・刀・双剣の系統（短剣・クロスボウ・散弾銃なども含む。技量を参照）', weapons: ['pistol', 'bow', 'katana', 'dual_swords'] },
         magic: { tab: 'combat', name: '魔法', icon: '🔮', desc: '魔法の杖・念動力', weapons: ['magic_wand', 'esper'] },
         wood: { tab: 'gather', name: '伐採', icon: '🪓', desc: '斧で樹木から木材を採る' },
         mining: { tab: 'gather', name: '採掘', icon: '⛏', desc: 'つるはしで鉱石・岩を採る' },
