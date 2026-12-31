@@ -17,7 +17,7 @@ const FILE = path.join(DIR, 'messages.json');
 if (!fs.existsSync(DIR)) fs.mkdirSync(DIR, { recursive: true });
 
 const MAX_TEXT = 500, MAX_ITEMS = 20, ADMIN_MAX_ITEMS = 300, BOX_LIMIT = 100;
-const SPECIALS = ['slot', 'rarity', 'reroll'], CRYSTALS = ['chaos', 'divine', 'imprint'];
+const SPECIALS = ['slot', 'rarity', 'reroll', 'godhood'], CRYSTALS = ['chaos', 'divine', 'imprint'];
 
 let db = { seq: 0, boxes: {}, ops: {} };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(FILE, 'utf-8'))); } catch (e) { /* 初回 */ }

@@ -775,8 +775,11 @@
         railgun: 'bow', gearblade: 'dual_swords', orbital: 'magic_wand', singularity: 'esper',
         rod: 'spear', sling: 'bow', claws: 'dual_swords', flail: 'hammer', fan: 'dual_swords', boomerang: 'bow', trident: 'spear', chime: 'esper', lance: 'spear',
         chainsaw: 'dual_swords', flamethrower: 'magic_wand', mortar: 'magic_wand', prism: 'esper', comet: 'bow', voidblade: 'sword_shield' };
+    // 「技量」を参照する武器種（短く速い刃物・飛び道具・しなる武器）。ステージ・町のアクションバトル・フィールドの全部がこの一覧を使う
+    const DEX_TYPES = ['katana', 'dagger', 'dual_swords', 'twinblade', 'rapier', 'claws', 'fan', 'whip', 'kusarigama', 'gearblade', 'gunblade',
+        'pistol', 'bow', 'crossbow', 'shotgun', 'chakram', 'boomerang', 'sling', 'railgun', 'comet'];
     function toLegacy(w) {
-        let lw = { id: 'hw_' + w.id, name: w.name, type: LEGACY_TYPE[w.type] || 'sword_shield', isOriginal: true, isHW: true,
+        let lw = { id: 'hw_' + w.id, name: w.name, type: LEGACY_TYPE[w.type] || 'sword_shield', isOriginal: true, isHW: true, dex: DEX_TYPES.indexOf(w.type) >= 0,      // 旧形式の種類にまとめると分からなくなるので、技量の武器かを持たせる
             multiplier: (typeof ORIGINAL_WEAPON_BASE_MULTIPLIER === 'number') ? ORIGINAL_WEAPON_BASE_MULTIPLIER : 1,
             statBonuses: {}, materialBonuses: {}, bonusMaterials: [], upgradeCount: 0, ultimateName: null };
         const orbs = (w.orbs || []).filter(Boolean);
@@ -789,7 +792,7 @@
         if (typeof WEAPON_TYPES === 'undefined') return false;     // 旧システム(weapons.js)が読み込まれていないページ
         const w = getEquipped(d); const p = playerRead();
         if (!w || !p) return false;
-        const sig = w.id + ':' + (w.orbs || []).map(o => o ? o.id : '-').join(',');
+        const sig = w.id + ':' + (w.orbs || []).map(o => o ? o.id : '-').join(',') + ':dex';      // ':dex' は、装備中の武器に技量の印を付け直すため
         if (!force && d.legacySig === sig && p.equippedWeapon && p.equippedWeapon.id === 'hw_' + w.id) return false;
         p.equippedWeapon = toLegacy(w);
         playerWrite(p);
@@ -942,9 +945,10 @@
     const SPECIAL_ITEMS = {
         slot:   { name: '宝珠の拡張石', icon: '💠', color: '#7fd8ff', desc: '武器のオーブスロットを1つ増やす（最大' + MAX_SOCKETS + '）' },
         rarity: { name: '昇華の結晶',   icon: '🔶', color: '#ffb347', desc: '武器のレア度を1段階上げる。レジェンド武器には「＋N」のアップグレード（攻撃の%が少し上がる。最大+100）' },
-        reroll: { name: '混沌の宝珠',   icon: '🌀', color: '#c077ff', desc: '武器・防具の追加効果のうち、選んだもの（いくつでも）を引き直す' }
+        reroll: { name: '混沌の宝珠',   icon: '🌀', color: '#c077ff', desc: '武器・防具の追加効果のうち、選んだもの（いくつでも）を引き直す' },
+        godhood: { name: '神格の宝珠', icon: '🔱', color: '#ffd700', desc: '奈落の回廊限定。選んだ効果1つの数値をランダムに書き換える（下がることもある）' }
     };
-    const SPECIAL_ORDER = ['slot', 'rarity', 'reroll'];
+    const SPECIAL_ORDER = ['slot', 'rarity', 'reroll', 'godhood'];
     function itemCount(d, k) { return Math.max(0, (d && d.items && d.items[k]) | 0); }
     function addItem(d, k, n) { if (!SPECIAL_ITEMS[k]) return; d.items = d.items || {}; d.items[k] = itemCount(d, k) + Math.max(1, n | 0 || 1); }
     function takeItem(d, k) { if (itemCount(d, k) < 1) return false; d.items[k]--; return true; }
@@ -992,6 +996,16 @@
         if (!w.custom) { w.prefix = pick(rn.prefixes); w.name = displayName(w); }
         else { w.exp = w.v2 ? 0 : growCap(w); delete w.anvil; applyGrowth(w); }      // オリジナル武器：新しいレア度の成長に合わせる
         return true;
+    }
+    // 神格の宝珠：効果の種類はそのままで、数値だけを引き直す。神話の武器は、いまの値の0.6〜1.5倍
+    function rewriteEffectValue(w, i) {
+    const fx = w && w.effects && w.effects[i], e = fx && EFFECT_BY_ID[fx.id];
+    if (!e) return false;
+    let v;
+    if (w.mythicId) { v = fx.v * rnd(0.6, 1.5); if (e.int) v = Math.max(1, Math.round(v)); else { if (e.kind === 'proc') v = Math.min(v, Math.max(fx.v, 0.85)); v = Math.round(v * 1000) / 1000; } }
+    else v = rollEffect(e, w.ilvl || 1, w.rarity || 'normal').v;
+    w.effects[i] = Object.assign({}, fx, { v: v });
+    return true;
     }
     // 追加効果の振り直し：idxs（効果の番号の配列。いくつでも選べる）の効果だけを、別の効果に引き直す。省略すると全部
     function rerollWeaponEffects(w, idxs) {
@@ -1417,11 +1431,11 @@
     window.HW = {
         RARITIES, RARITY_ORDER, TYPES, BASES, BASE_BY_ID, EFFECTS, EFFECT_BY_ID,
         roll, pickRarity, rIdx, MYTHICS, MYTHIC_PCT, makeMythic, makeMythicSerenity, giveMythic, displayName, describeEffect, orbToEffects, aggregate, rarityOf,
-        load, save, syncLegacy, getEquipped, sellValue, sellWeapon, socketOrb, unsocketOrb, returnOrbs,
+        DEX_TYPES, load, save, syncLegacy, getEquipped, sellValue, sellWeapon, socketOrb, unsocketOrb, returnOrbs,
         STORAGE_LIMIT, typesOfWorld,
         HIT_BASE, PCT_CAP, pctLabel, studyGrowthMult, bulkTargets, bulkSell,
         FORGE_NAME_MAX, forgeCost, forgeRarityForCoins, cleanName, availableTypes, forgeOriginal, typeChangeCost, changeType,
-        MAX_SOCKETS, SPECIAL_ITEMS, SPECIAL_ORDER, itemCount, addItem, takeItem, canAddSocket, addSocket, canUpgradeRarity, canUpgradePlus, canUseCrystal, upgradePlus, upgradeRarity, rerollWeaponEffects, PLUS_MAX, PLUS_STEP,
+        MAX_SOCKETS, SPECIAL_ITEMS, SPECIAL_ORDER, itemCount, addItem, takeItem, canAddSocket, addSocket, canUpgradeRarity, canUpgradePlus, canUseCrystal, upgradePlus, upgradeRarity, rerollWeaponEffects, rewriteEffectValue, PLUS_MAX, PLUS_STEP,
         TAGS, TAG_ORDER, matTags, biasTop, KIT_NEED_COUNT, KIT_NEED_VALUE, kitValue, makeKit, cleanPix, cleanColor, cleanSize, SIZE_MIN, SIZE_MAX, PIX_MAX_W, PIX_MAX_H, PIX_CHARS, GROW_CAP, growCap, ensureGrowth, growFrac, applyGrowth, expOfMaterial, feedMaterial, forgeFromKit, setLook, MYTHIC_FORGE, MOTION_MAX_STEPS, ULT_MAX_PHASES, BLADE_MODES, SHAPES, ULT_KINDS, cleanMotion, defaultMotion, setMotion, cleanAtk, atkPlan, setAtk, ATK_MAX_UNITS, TEX_SIZE, motionCombo, motionUlt, rankUpInfo, startRankUp, hammer, finishRankUp
     };
 })();

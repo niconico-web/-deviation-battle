@@ -73,6 +73,9 @@ function action () {
         maxStamina: 0, stamina: 0, staminaRegenDelay: 0, guarding: false
     };
     player.hp = Math.min(player.maxHp, num(me.hp, player.maxHp));
+    // 技量の武器は、通常攻撃の威力に技量が乗る（技量1ポイントは攻撃2.5ポイントぶん。ステージと同じ式）
+    const dexWeapon = !!weapon && (weapon.dex != null ? !!weapon.dex : ['katana', 'dual_swords', 'pistol', 'bow'].indexOf(weapon.type) >= 0);
+    player.weaponAtk = dexWeapon ? Math.max(player.atk * 0.6, player.atk + (num(me.dex, 50) - 50) * 2.5) : player.atk;
     // スタミナは防御力・速さから算出する（ステータスとの連携）。
     // ガード・回避で消費し、使わずにいると自動で回復する。
     player.maxStamina = Math.round(60 + player.def * 1.5 + player.speed * 1.0);
@@ -241,7 +244,7 @@ function action () {
     let touchAimActive = false, touchAimAngle = 0; // ブロスタ風ドラッグ照準中の表示用
     function attackMult(a) {
         // 攻撃力（魔法系は特殊）に武器種の倍率を掛ける
-        const stat = a.useSpecial ? player.special : player.atk;
+        const stat = a.useSpecial ? player.special : player.weaponAtk;
         return stat * a.mult;
     }
     function normalHit(target, a, mult, extra) {
