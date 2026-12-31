@@ -150,7 +150,7 @@
                 const c = hack.cleared[s.id] || 0;
                 if (s.rush || s.corridor) {
                     const un = stageUnlocked(s), best = s.rush ? Math.max.apply(null, [0].concat(Object.keys(hack.rushBest || {}).map(k => hack.rushBest[k] | 0))) : (hack.corridorBest | 0);
-                    return '<div class="sbl-card' + (s.id === selId ? ' sel' : '') + '" data-id="' + s.id + '" style="' + (un ? 'border-color:#ffd84a' : 'opacity:.7') + '"><div style="font-size:1.5rem">' + (un ? s.icon : '🔒') + '</div><b>' + esc(s.name) + '</b><small style="color:#ffd36a">' + (s.rush ? 'フェーズ制ボス連戦' : '無限に続く迷宮') + '</small><small>' + (un ? (s.rush ? (c ? '✔ 制覇 ' + c + '回' : (best ? '最高：フェーズ' + best + 'まで' : '未挑戦')) : (best ? '最深：地下' + best + '階' : '未挑戦')) : '🔒 ' + esc(s.unlock.text)) + '</small></div>';
+                    return '<div class="sbl-card' + (s.id === selId ? ' sel' : '') + '" data-id="' + s.id + '" style="' + (un ? 'border-color:#ffd84a' : 'opacity:.7') + '"><div style="font-size:1.5rem">' + (un ? s.icon : '🔒') + '</div><b>' + esc(s.name) + '</b><small style="color:#ffd36a">' + (s.rush ? 'フェーズ制ボス連戦' : (s.exp ? '倒れると装備もコインも失う' : s.abyss ? '負ければ全ロスト・PvPあり' : '無限に続く迷宮')) + '</small><small>' + (un ? (s.rush ? (c ? '✔ 制覇 ' + c + '回' : (best ? '最高：フェーズ' + best + 'まで' : '未挑戦')) : (best ? '最深：地下' + best + '階' : '未挑戦')) : '🔒 ' + esc(s.unlock.text)) + '</small></div>';
                 }
                 return '<div class="sbl-card' + (s.id === selId ? ' sel' : '') + '" data-id="' + s.id + '"><div style="font-size:1.5rem">' + s.icon + '</div><b>' + esc(s.name) + '</b><small>推奨Lv ' + s.ilvl + (s.mini ? '・ミニ' : '') + '</small><small style="color:#ffd36a">推奨合計 ' + fmtBig(s.req || 0) + (s.bossHp ? '　ボスHP ' + fmtBig(s.bossHp) : '') + '</small><small>ボス：' + esc(s.boss.name) + '</small><small>' + (c ? '✔ クリア ' + c + '回' : '未クリア') + '</small></div>';
             }).join('') + '</div>';
@@ -186,6 +186,17 @@
                 (un ? '<div><button class="sbl-btn green" id="sbSolo">ソロで出発</button><button class="sbl-btn" id="sbCreate">部屋を作って募集</button><button class="sbl-btn orange" id="sbQuick">クイック参加</button></div>' + roomsHtml() : '');
             bindDetail(true);
         }
+        function renderAbyss(s) {
+            const un = stageUnlocked(s), eq = HW.getEquipped(hack);
+            detEl.innerHTML =
+                '<h3 style="margin:0 0 4px">' + s.icon + ' ' + esc(s.name) + '</h3><div style="font-size:.85rem;color:#b8c4e0">' + esc(s.desc) + '</div>' +
+                (un ? '' : '<div style="margin:8px 0;padding:8px;border:2px solid #ffb86a;border-radius:8px;color:#ffd9a0;font-weight:bold">🔒 ' + esc(s.unlock.text) + '</div>') +
+                '<div style="margin:8px 0;padding:10px;border:2px solid #ff6a6a;border-radius:8px;background:rgba(120,20,30,.35);color:#ffd0d0;font-size:.85rem;line-height:1.7"><b>⚠ 負けると失うもの</b><br>装備中の武器・防具・アクセサリー／所持コインの全額／この冒険で手に入れた物<br>敵に倒される・相手に倒される・あきらめる・途中で閉じる、のすべてが「負け」です。</div>' +
+                '<div style="font-size:.82rem;line-height:1.7">・ときどき攻略中の冒険者と遭遇して戦う。勝てば相手が失った物を奪える<br>・<b>脱出ゲート</b>から脱出すれば、装備もコインも戦利品も持ち帰れる</div>' +
+                '<div class="sbl-sec">持ち込む武器：<span style="color:' + HW.rarityOf(eq).color + '">' + esc(eq.name) + '</span></div>' +
+                (un ? '<button class="sbl-btn green" id="sbSolo">覚悟して潜る</button>' : '');
+            bindDetail(false);
+        }
         // 無限回廊の詳細
         function renderCorr(s) {
             const un = stageUnlocked(s), items = HW.SPECIAL_ORDER.map(k => HW.SPECIAL_ITEMS[k].icon + HW.SPECIAL_ITEMS[k].name + '×' + HW.itemCount(hack, k)).join('　');
@@ -195,10 +206,11 @@
                 '<div class="sbl-sec">ルール</div><div style="font-size:.82rem;line-height:1.6">・階層ごとにランダムな迷路。<b>下への階段</b>を見つけて進む（深いほど敵は強い）<br>・敵の強さは<b>あなたのステータス合計</b>と階層で決まる<br>・宝箱：武器・防具・特殊アイテムが出る。<b>ミミック</b>の罠に注意<br>・ときどき<b>ボス部屋</b>の入口が現れる（行かなくてもよい。倒すと特別な報酬）<br>・<b>持ち帰れるのは「脱出ゲート」から脱出したときだけ</b>。各階層のどこかにある。<b>倒れると、手に入れた報酬はすべてゼロ</b><br>・仲間と一緒に潜れる（最大4人）。階段・ボス部屋は全員で移動。宝箱の中身は開けた人のもの。脱出は一人ずつ</div>' +
                 '<div class="sbl-sec">特殊アイテム（武器庫で使う）</div><div style="font-size:.82rem;color:#ffd9a0">' + items + '</div>' +
                 '<div class="sbl-sec">記録</div><div style="font-size:.85rem">最深：' + ((hack.corridorBest | 0) ? '地下' + (hack.corridorBest | 0) + '階' : '未挑戦') + '</div>' +
-                (un && (hack.corridorBest | 0) > 1 ? '<div class="sbl-sec">スタートする階層（行ったことのある階まで選べる）</div><div><select id="sbStartFloor" style="padding:5px;min-width:160px">' + startFloorOptions().map(f => '<option value="' + f + '"' + (f === Math.min(selStart, hack.corridorBest | 0) ? ' selected' : '') + '>地下' + f + '階' + (f === (hack.corridorBest | 0) ? '（最深）' : '') + '</option>').join('') + '</select><span style="font-size:.76rem;color:#9fb3d9;margin-left:6px">深い階から始めるほど敵は強く、報酬も良い</span></div>' : '') +
+                (un && !s.exp && (hack.corridorBest | 0) > 1 ? '<div class="sbl-sec">スタートする階層（行ったことのある階まで選べる）</div><div><select id="sbStartFloor" style="padding:5px;min-width:160px">' + startFloorOptions().map(f => '<option value="' + f + '"' + (f === Math.min(selStart, hack.corridorBest | 0) ? ' selected' : '') + '>地下' + f + '階' + (f === (hack.corridorBest | 0) ? '（最深）' : '') + '</option>').join('') + '</select><span style="font-size:.76rem;color:#9fb3d9;margin-left:6px">深い階から始めるほど敵は強く、報酬も良い</span></div>' : '') +
                 (un ? '<div style="margin-top:8px"><button class="sbl-btn green" id="sbSolo">ソロで潜る</button><button class="sbl-btn" id="sbCreate">部屋を作って募集</button><button class="sbl-btn orange" id="sbQuick">クイック参加</button></div>' +
                     '<div class="sbl-sec">募集中の部屋 <button class="sbl-btn gray" id="sbRefresh" style="padding:3px 8px;font-size:.75rem">更新</button></div>' +
                     '<div id="sbRooms">' + (rooms.length ? rooms.filter(r => r.stageId === selId).map(r => { const sf = r.startFloor || 1, ok = corrRoomOk(r); return '<div class="sbl-room"><span>' + esc(r.members[0] ? r.members[0].name : '?') + ' の部屋 (' + r.members.length + '/' + r.max + ')　<b style="color:' + (ok ? '#9fe8b0' : '#ff9a9a') + '">地下' + sf + '階から</b></span>' + (ok ? '<button class="sbl-btn" data-room="' + r.id + '" style="margin:0">参加</button>' : '<button class="sbl-btn gray" data-room-locked="' + sf + '" style="margin:0">🔒 未到達</button>') + '</div>'; }).join('') || '<div style="opacity:.7;font-size:.85rem">募集中の部屋はありません</div>' : '<div style="opacity:.7;font-size:.85rem">募集中の部屋はありません</div>') + '</div>' : '');
+            if (s.exp) [...detEl.querySelectorAll('.sbl-sec')].slice(0, 3).forEach(e => { e.nextElementSibling.remove(); e.remove(); });      // 回廊のルール・特殊アイテム・記録は出さない
             const sf = detEl.querySelector('#sbStartFloor'); if (sf) sf.addEventListener('change', () => { selStart = parseInt(sf.value, 10) || 1; hack.corrStart = selStart; HW.save(hack); });
             bindDetail(false);
         }
@@ -228,6 +240,7 @@
         function renderDetail() {
             const s = window.getStageById(selId);
             if (s.rush) { renderRush(s); return; }
+            if (s.abyss) { renderAbyss(s); return; }
             if (s.corridor) { renderCorr(s); return; }
             const DIFFS = window.STAGE_DATA.DIFFS;
             const eq = HW.getEquipped(hack);
@@ -578,16 +591,17 @@
     // ---------- 特殊アイテム（無限回廊の宝箱・ボス部屋で手に入る）の使用パネル ----------
     //  武器：スロット拡張／レア度上昇／効果リロール　防具：効果リロール
     function itemPanelHtml(hack, kinds, target, isWeapon) {
-        const can = { slot: isWeapon && HW.canAddSocket(target), rarity: isWeapon && HW.canUseCrystal(target), reroll: !!(target && target.effects && target.effects.length) };
+        const can = { slot: isWeapon && HW.canAddSocket(target), rarity: isWeapon && HW.canUseCrystal(target), reroll: !!(target && target.effects && target.effects.length), godhood: !!(isWeapon && target && target.effects && target.effects.length) };
         const legend = isWeapon && target && target.rarity === 'legendary';
-        const why = { slot: '最大スロットです', rarity: legend ? 'すでに最大（+' + HW.PLUS_MAX + '）です' : 'すでに最高レア度です', reroll: '追加効果がありません' };
+        const why = { slot: '最大スロットです', rarity: legend ? 'すでに最大（+' + HW.PLUS_MAX + '）です' : 'すでに最高レア度です', reroll: '追加効果がありません', godhood: '追加効果がありません' };
         const descOf = fx => { try { return isWeapon ? HW.describeEffect(fx) : SBArmor.describeEffect(fx); } catch (e) { return fx.id; } };
         return '<div class="sbl-sec">特殊アイテム（無限回廊で入手）</div>' + kinds.map(k => {
             const it = HW.SPECIAL_ITEMS[k], n = HW.itemCount(hack, k), ok = can[k] && n > 0;
             let label = it.icon + ' ' + it.name + '×' + n, text = can[k] ? it.desc : why[k];
             if (k === 'rarity' && legend && can.rarity) { const pl = target.plus | 0; label = '🔶 ＋' + (pl + 1) + ' に強化 ×' + n; text = '「＋N」のアップグレード：攻撃の%が少し上がる（いま＋' + pl + '／最大＋' + HW.PLUS_MAX + '）'; }
             let html = '<div style="display:flex;gap:6px;align-items:center;margin:3px 0"><button class="sbl-btn" data-item="' + k + '" style="margin:0;' + (ok ? 'background:' + it.color + ';color:#000' : 'opacity:.5') + '"' + (ok ? '' : ' disabled') + '>' + label + '</button><span style="font-size:.74rem;color:#9fb3d9">' + esc(text) + '</span></div>';
-            if (k === 'reroll' && can.reroll) {      // どの効果を引き直すかを選べる（いくつでも）。リスキーな効果は赤で表示
+            if (k === 'godhood' && ok) html += '<select data-gfx style="width:100%;margin:2px 0 6px;padding:5px">' + target.effects.map((fx, i) => '<option value="' + i + '">' + esc(descOf(fx)) + '</option>').join('') + '</select>';
+        if (k === 'reroll' && can.reroll) {      // どの効果を引き直すかを選べる（いくつでも）。リスキーな効果は赤で表示
                 html += '<div style="margin:2px 0 6px 8px;padding:6px;border:1px solid #3a4a78;border-radius:8px;background:rgba(40,60,110,.25)"><div style="font-size:.74rem;color:#9fb3d9;margin-bottom:3px">引き直す効果にチェック（いくつでも選べます。チェックしたものだけが変わります）</div>' +
                     target.effects.map((fx, i) => '<label style="display:flex;gap:6px;align-items:flex-start;font-size:.8rem;padding:2px 0;cursor:pointer"><input type="checkbox" data-fx="' + i + '" style="margin-top:3px"><span style="color:' + (/^(rk_|ar_rk_)/.test(fx.id) ? '#ff9a9a' : '#e8eefc') + '">' + esc(descOf(fx)) + '</span></label>').join('') +
                     '<div style="margin-top:3px"><button class="sbl-btn gray" data-fxall style="padding:2px 8px;font-size:.72rem;margin:0">すべて選ぶ</button> <button class="sbl-btn gray" data-fxnone style="padding:2px 8px;font-size:.72rem;margin:0">選択を外す</button></div></div>';
@@ -617,6 +631,7 @@
             }
             ok = isWeapon && HW.upgradeRarity(target);
         }
+        else if (kind === 'godhood') ok = isWeapon && HW.rewriteEffectValue(target, idxs && idxs[0]);
         else if (kind === 'reroll') ok = isWeapon ? HW.rerollWeaponEffects(target, idxs) : (window.SBArmor && SBArmor.rerollEffects(target, idxs));
         if (ok) HW.takeItem(hack, kind);
         return !!ok;
@@ -683,15 +698,16 @@
                 (w.custom && window.SBOrigUI ? '<div style="margin-top:6px"><button class="sbl-btn orange" id="sbWork">⚒ 工房（成長・見た目・レア度アップ）</button></div>' : '') +
                 (w.custom ? '<div class="sbl-sec">名前を変更（オリジナル武器は、いつでも無料で変えられます）</div><div style="display:flex;gap:4px"><input id="sbRnName" type="text" maxlength="' + HW.FORGE_NAME_MAX + '" value="' + esc(w.name) + '" style="flex:1;min-width:0;padding:5px;box-sizing:border-box"><button class="sbl-btn orange" id="sbRnGo">変更</button></div><div id="sbRnMsg" style="font-size:.8rem;color:#ff9a9a;margin-top:3px"></div>' +
                     '<div class="sbl-sec">武器種を変更（作成費用の1/4：' + HW.typeChangeCost(w).toLocaleString() + ' コイン）</div><div style="display:flex;gap:4px"><select id="sbTyType" style="flex:1;min-width:0;padding:5px">' + HW.availableTypes(hack).map(t => '<option value="' + t + '"' + (t === w.type ? ' selected' : '') + '>' + esc(HW.TYPES[t].label) + '</option>').join('') + '</select><button class="sbl-btn orange" id="sbTyGo">変更する</button></div><div id="sbTyMsg" style="font-size:.8rem;color:#ff9a9a;margin-top:3px"></div>' : '') +
-                itemPanelHtml(hack, ['slot', 'rarity', 'reroll'], w, true) +
+                itemPanelHtml(hack, ['slot', 'rarity', 'reroll', 'godhood'], w, true) +
                 '<div id="sbOrbPick"></div>';
             bindFxPick(wd);
             wd.querySelectorAll('[data-item]').forEach(b => b.addEventListener('click', () => {
                 const k = b.dataset.item, it = HW.SPECIAL_ITEMS[k];
                 let idxs;
                 if (k === 'reroll') { idxs = pickedFx(wd); if (!idxs.length) { alert('引き直す効果にチェックを入れてください。'); return; } if (!confirm('「' + w.name + '」の効果のうち、選んだ ' + idxs.length + ' 個を引き直します。いまの効果は失われます。よろしいですか？')) return; }
-                if (k === 'rarity') { if (w.rarity === 'legendary') { if (!confirm('「' + w.name + '」を ＋' + ((w.plus | 0) + 1) + ' に強化します（攻撃の%が少し上がります）。よろしいですか？')) return; } else if (!confirm('「' + w.name + '」のレア度を1段階上げます。よろしいですか？')) return; }
-                if (applyItem(hack, k, w, true, idxs)) { HW.save(hack); refreshInvInfo(); renderList(); renderDetail(); } else alert(it.name + 'は、この武器には使えません。');
+                if (k === 'godhood') { idxs = [parseInt(wd.querySelector('[data-gfx]').value, 10)]; if (!confirm('「' + HW.describeEffect(w.effects[idxs[0]]) + '」の数値を書き換えます。下がることもあります。よろしいですか？')) return; }
+            if (k === 'rarity') { if (w.rarity === 'legendary') { if (!confirm('「' + w.name + '」を ＋' + ((w.plus | 0) + 1) + ' に強化します（攻撃の%が少し上がります）。よろしいですか？')) return; } else if (!confirm('「' + w.name + '」のレア度を1段階上げます。よろしいですか？')) return; }
+                if (applyItem(hack, k, w, true, idxs)) { HW.save(hack); if (k === 'godhood') alert('🔱 書き換え後：' + HW.describeEffect(w.effects[idxs[0]])); refreshInvInfo(); renderList(); renderDetail(); } else alert(it.name + 'は、この武器には使えません。');
             }));
             if (w.custom) wd.querySelector('#sbTyGo').addEventListener('click', () => {
                 const msg = wd.querySelector('#sbTyMsg'), nt = wd.querySelector('#sbTyType').value;

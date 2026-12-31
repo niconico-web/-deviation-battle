@@ -80,9 +80,9 @@
         r.ext = r.ext || {}; r.ext[id] = (r.ext[id] | 0) + n; r.ept -= n; save(p, r); persist(p); return n;
     }
     // 技量：武器作成・強化の失敗率、採取で手に入る素材のレア度、「技量」を参照する武器（刀・双剣・銃・弓）の威力に効く。基礎値50。ポイントを振って上げる
-    const dex = (p) => { const r = p && load(p); return 50 + (r && r.dex ? r.dex : 0); };
+    const dex = (p) => 50 + dexBonus(p);
     // 技量に振ったポイントの合計（基礎値50は含めない）。「ステータス合計」には、この分だけを足す（他のステータスに振った分と同じ扱い）
-    const dexBonus = (p) => { const r = p && load(p); return r && r.dex ? r.dex : 0; };
+    const dexBonus = (p) => { const r = p && load(p); return ((p && p.dexInit) | 0) + (r && r.dex ? r.dex : 0); };      // 作成時の振り分け＋後から振ったポイント
 
     // シーズン終了の統合：残りポイントをスタンダードに足し、統合で上がったレベルは二重に配らない
     function onMerge(p, hadStandard) {

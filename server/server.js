@@ -10,6 +10,10 @@ const app = express();
 // パッケージが�?�って�?な�?環�?でもサーバ�?�が落ちな�?よう、読み込みに失敗したら圧縮なしで動く�?
 try { app.use(require("compression")()); } catch (e) { console.warn("[server] compression が�?�って�?な�?ため圧縮なしで起動します�?npm install で有効化�?"); }
 app.use(express.json());
+// 帰らずの地の地下墓地：倒れた人の死体（再起動すると消える）。他の人はコインの3割（最大500）を1回だけ漁れる
+const corpses = [];
+app.post("/api/corpse", (req, res) => { const b = req.body || {}, coins = Math.min(500, Math.floor((Number(b.coins) || 0) * 0.3)); if (coins > 0) { corpses.push({ pid: String(b.pid), n: String(b.n).slice(0, 12), floor: Math.max(1, Math.min(99, b.floor | 0)), coins }); if (corpses.length > 100) corpses.shift(); } res.json({ ok: true }); });
+app.post("/api/corpse/loot", (req, res) => { const i = corpses.findIndex(c => c.pid !== String((req.body || {}).pid)); res.json(i < 0 ? {} : corpses.splice(i, 1)[0]); });
 // シーズンの週・解放の判定に使�?サーバ�?�時刻?��端末の時計を�?じっても早まらな�?ように?�?
 app.get("/api/time", (req, res) => { res.set("Cache-Control", "no-store"); res.json({ now: Date.now() }); });
 // お知らせ（投稿は管理者パネルから。socket/admin.js）
@@ -148,6 +152,7 @@ require("./socket/boss")(io);
 require("./socket/ranking")(io);
 require("./socket/social")(io);
 require("./socket/stage")(io);
+require("./socket/abyss")(io);
 require("./socket/dungeon")(io);
 require("./socket/disconnect")(io);
 require("./socket/world")(io);
