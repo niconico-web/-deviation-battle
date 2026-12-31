@@ -220,6 +220,17 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         SC.ilvl = ilvl; PW = pw || { hp: 1, dmg: 1, spd: 1 };
     }
     const RUSHD = window.STAGE_DATA.RUSH, CD = window.STAGE_DATA.CORRIDOR, RUSHD_EXTREME = window.STAGE_DATA.RUSH_DIFFS.length - 1;
+    // 敵の技の難易度スケーリング（level-design.js の ENEMY_TECHNIQUE）。対人戦とクエストは設計どおりの技にする。
+    const LD_TECH_NEUTRAL = { bulletSpeed: 1, range: 1, telegraph: 1, cooldown: 1, extraProjectiles: 0, homing: 0, stageT: 0 };
+    let ldTechCache = null, ldTechKey = '';
+    function ldTech() {
+        if (PVP || stage.quest || !window.SBLevel || !SBLevel.enemyTechnique) return LD_TECH_NEUTRAL;
+        const key = DIFF.name + '|' + SC.ilvl + '|' + (stage.world || 1);
+        if (ldTechCache && ldTechKey === key) return ldTechCache;
+        ldTechKey = key;
+        ldTechCache = SBLevel.enemyTechnique(DIFF.name, SC.ilvl, stage.world || 1);
+        return ldTechCache;
+    }
     const DG = (CORR_ON && stage.dungeon && window.SBDungeons) ? window.SBDungeons.get(stage.dungeon) : null;      // 名物ダンジョン（無限回廊のしくみを使う、終わりのあるテーマ別ダンジョン。stage-data.js）
     const CMOBS = () => (DG ? DG.mobs : CD.mobs);
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -427,7 +438,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
     function sdAtkMul() { return sdOn() ? 1 + SD.atk * Math.max(0, run.time - SD.start) : 1; }                  // 攻撃力の倍率（上限なし）
     function sdDefMul() { return 1 - sdProg(); }                                                                // 防御力（ダメージ軽減）の効き目
     // 回復系の効果の倍率：難易度（ナイトメア50%・エクストリーム75%低下）と、対人戦のサドンデスの両方がかかる
-    function healMul() { if (A('noHeal') > 0 || (window.ClassPerks && ClassPerks.healBlock())) return 0; return Math.max(0, 1 - (DIFF.healRed || 0) - A('healDown')) * (sdOn() ? Math.max(SD.healMin, 1 - sdProg()) : 1) * (tense() && run.bossSpawned && !run.bossDead ? TENSE.heal : 1); }      // 渇望：回復不可／血鎧：回復-50%
+    function healMul() { if (A('noHeal') > 0 || (window.ClassPerks && ClassPerks.healBlock())) return 0; return Math.max(0, 1 - (DIFF.healRed || 0) - A('healDown')) * (window.SBLevel ? SBLevel.healMult() : 1) * (sdOn() ? Math.max(SD.healMin, 1 - sdProg()) : 1) * (tense() && run.bossSpawned && !run.bossDead ? TENSE.heal : 1); }      // 渇望：回復不可／血鎧：回復-50%
     function addHp(v) { v = v * healMul(); if (v <= 0 || me.dead) return 0; const before = me.hp; me.hp = Math.min(me.maxHp, me.hp + v); return me.hp - before; }
     let domains = [];            // スキル「領域」。{ id, x, y, r, t, max, own, fx(味方に効く自己強化), ... }
     let popups = [];
@@ -827,10 +838,13 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         if (isBoss) hp = Math.max(stageHp * 24, fixDps * 45) * SC.hpMul * DIFF.hp * ps * PW.hp;                 // 想定火力で最低45秒ぶん（固定）
         else hp = Math.max(mobHp, 28 * 1.18 * gMob * 1.8) * DIFF.hp * (sc ? 1 : a.hp) * ps * (elite ? 4.5 : (CORR_ON ? 1 : MOB_HP_MUL)) * PW.hp * (PW.mobHp || 1); // 雑魚も最低約2秒ぶん（固定）
         const refRatio = sc ? sc.gHp / G_HP : 1;      // 攻撃力は「基準HPに対する割合」なので、この敵の合計ステータスぶんの基準HPに換算する
+        // レベルデザイン調整：終盤ステージの追随スケーリング（パーティ平均が推奨を超えた分の一部を反映）
+        let followMul = 1;
+        try { if (window.SBLevel && !sc && !CORR_ON) followMul = SBLevel.followScale(stage, null); } catch (e) { followMul = 1; }
         return {
-            maxHp: Math.round(hp),
-            dmg: foeDmg(def.arch, isBoss, elite, !!sc) * (isBoss || elite || CORR_ON ? 1 : MOB_DMG_MUL) * (isBoss ? SC.dmgMul : 1) * refRatio,
-            spd: 118 * (sc ? 1 : a.spd) * (1 + ilvl * 0.015) * DIFF.spd * (elite ? 1.05 : 1) * PW.spd,
+            maxHp: Math.round(hp * followMul),
+            dmg: foeDmg(def.arch, isBoss, elite, !!sc) * (isBoss || elite || CORR_ON ? 1 : MOB_DMG_MUL) * (isBoss ? SC.dmgMul : 1) * refRatio * Math.sqrt(followMul),
+            spd: 118 * (sc ? 1 : a.spd) * (1 + ilvl * 0.015) * DIFF.spd * (elite ? 1.05 : 1) * PW.spd * (window.SBLevel ? SBLevel.enemySpdMult() : 1),
             r: (isBoss ? 46 : a.r) * (elite ? 1.3 : 1)
         };
     }
@@ -904,6 +918,15 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             pushOutOfRocks(e, e.r);
         }
         ZN = null;
+        // レベルデザイン調整：レア出現（黄金スライム等）。倒すと大量コイン＋限定素材。
+        try {
+            if (window.SBLevel && !CORR_ON && !PVP && Math.random() < SBLevel.rareSpawnChance()) {
+                const rd = Object.assign({}, stage.enemies[0], { name: '黄金スライム', icon: '✨', color: '#ffd84a' });
+                const re = spawnEnemy(rd, clamp(c.x + rnd(-200, 200), 40, WORLD_W - 40), clamp(c.y + rnd(-200, 200), 40, WORLD_H - 40), false, false);
+                re.rareSpawn = true; re.hp = re.maxHp = Math.round(re.maxHp * 0.6); re.spd *= 1.3;
+                announce('✨ 黄金スライムが現れた！逃がすな！', 2200);
+            }
+        } catch (e) { /* レア出現の失敗でゲームは止めない */ }
     }
 
     function alivePlayersPos() {
@@ -920,15 +943,35 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
 
     function bullet(x, y, ang, spd, dmg, r, life, color, kd, ex) {   // kd: 1 = 剣（ゲートキーパーの射出物）
         if (eBullets.length > 420) eBullets.splice(0, 60);      // 弾が増えすぎると処理が重くなり、画面が固まって見える。古い弾から消す
+        const tech = ldTech();
+        spd *= tech.bulletSpeed;                                   // 難易度・ステージで弾速が上がる（よけづらさ）
         if (FAST) { spd *= 1.9; life = (life || 3.2) / 1.9; }      // 高速戦：弾速を上げる（飛ぶ距離は同じ）
-        eBullets.push({ id: nextId++, x: x, y: y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg: dmg, r: r || 7, life: life || 3.2, c: color || '#ff6a5a', kd: kd || 0 });
-        if (ex) Object.assign(eBullets[eBullets.length - 1], ex);      // クエスト：誘導(hom)・加速(acc)・当たったときの効果(qst)
+        const b = { id: nextId++, x: x, y: y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, dmg: dmg, r: (r || 7) * tech.range, life: life || 3.2, c: color || '#ff6a5a', kd: kd || 0 };
+        if (ex) { const ex2 = Object.assign({}, ex); delete ex2.ldHom; Object.assign(b, ex2); }   // クエスト：誘導(hom)・加速(acc)・当たったときの効果(qst)
+        // 狙撃系（ldHom指定）だけ高難易度で追尾する。全方位弾まで追尾すると避けようがないため
+        const hom = Math.max(b.hom || 0, (ex && ex.ldHom) ? tech.homing : 0);
+        if (hom > 0) b.hom = hom; else delete b.hom;
+        eBullets.push(b);
     }
     // 予告範囲。o で形を指定できる：{ sh:'cone'|'line'|'donut', a:向き, arc:角度, ri:内半径, w:幅, stun:スタン付き, rep/gap:持続ヒット }
     function telegraph(x, y, r, t, dmg, c, o) {
+        const tech = ldTech();
+        const isPortal = !!(o && o.sh === 'portal');
+        if (!isPortal) {
+            r *= tech.range;                                       // 難易度・ステージで範囲が広がる
+            // 予告が短くなる。袋の落下・溜め連動の予告（ldKeepTime）は変えず、着弾マーカー（ldBulletTime）は弾速に合わせる
+            if (o && o.ldBulletTime) t = Math.max(0.18, t / tech.bulletSpeed);
+            else if (!(o && (o.bag || o.ldKeepTime))) t = Math.max(0.18, t * tech.telegraph);
+        }
         if (FAST && t < 2.5) t = Math.max(0.22, t * 0.45);      // 長い予告（端まで逃げる大技など）はそのまま      // 高速戦：予告から着弾までを短く
         const tg = { id: nextId++, x: x, y: y, r: r, t: t, max: t, dmg: dmg, c: c || '#ff5a5a' };
         if (o) Object.keys(o).forEach(k => { if (o[k] != null && o[k] !== false) tg[k] = o[k]; });
+        if (!isPortal) {
+            if (tg.w) tg.w *= tech.range;                          // 直線の幅
+            if (tg.ri) tg.ri /= tech.range;                        // ドーナツの安全な穴は狭くなる
+            if (tg.arc) tg.arc = Math.min(Math.PI * 2, tg.arc * Math.sqrt(tech.range));   // 扇の角度
+            if (tg.gap) tg.gap *= tech.cooldown;                   // 持続ヒットの間隔
+        }
         telegraphs.push(tg);
     }
 
@@ -971,12 +1014,14 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
                 if (e.t > 1.5 && d < 720 && los && window.SBTactics) { e.t = rnd(-0.6, 0); e.mk = 6; e.ma = 1; e.mt = 0; e.maim = ang; e.mL = d; e.tgIds = []; if (e.elite) e.t = 0.3; } else if (e.t > 1.5 && d < 720 && los) { e.t = rnd(0, 0.4); bullet(e.x, e.y, ang, 300, ed(e), 7, 3.4, e.def.color); if (e.elite) { bullet(e.x, e.y, ang + 0.22, 300, ed(e), 7, 3.4, e.def.color); bullet(e.x, e.y, ang - 0.22, 300, ed(e), 7, 3.4, e.def.color); } if (window.SBTactics) { const f = tacFam(e); eBullets.slice(e.elite ? -3 : -1).forEach(b => { b.fx = f; b.c = SBTactics.COL[f]; }); } }
                 }
             } else if (e.arch === 'charger') {
-                if (e.state === 0) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; if (d < 340 && e.t > 1.4 && los) { e.state = 1; e.t = 0; e.aim = ang; } }
-                else if (e.state === 1) { if (e.t > 0.7) { e.state = 2; e.t = 0; } }
-                else { e.x += Math.cos(e.aim) * 540 * slow * dt; e.y += Math.sin(e.aim) * 540 * slow * dt; if (e.t > 0.55) { e.state = 0; e.t = -0.6; } }
+                const tech = ldTech();
+                if (e.state === 0) { e.x += mvx * sp * dt; e.y += mvy * sp * dt; if (d < 340 * tech.range && e.t > 1.4 * tech.cooldown && los) { e.state = 1; e.t = 0; e.aim = ang; } }
+                else if (e.state === 1) { e.aim = ang; if (e.t > 0.7 * tech.telegraph) { e.state = 2; e.t = 0; } }   // 高難易度ほど溜めが短く、最後まで狙いを合わせる
+                else { const dashSpd = 540 * tech.bulletSpeed; e.x += Math.cos(e.aim) * dashSpd * slow * dt; e.y += Math.sin(e.aim) * dashSpd * slow * dt; if (e.t > 0.55) { e.state = 0; e.t = -0.6 * tech.cooldown; } }
             } else if (e.arch === 'bomber') {
-                if (e.fuse > 0) { e.fuse -= dt; if (e.fuse <= 0) { boomAt(e.x, e.y, 85, ed(e) * 1.3, e.def.color); e.hp = 0; removeDead(e); } }
-                else { e.x += mvx * sp * dt; e.y += mvy * sp * dt; if (d < 60 && los) e.fuse = 0.6; }
+                const tech = ldTech();
+                if (e.fuse > 0) { e.fuse -= dt; if (e.fuse <= 0) { boomAt(e.x, e.y, 85 * tech.range, ed(e) * 1.3, e.def.color); e.hp = 0; removeDead(e); } }
+                else { e.x += mvx * sp * dt; e.y += mvy * sp * dt; if (d < 60 * tech.range && los) e.fuse = 0.6 * tech.telegraph; }
             }
             pushOutOfRocks(e, e.r);
         }
@@ -1294,23 +1339,24 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         // 歩行
         if (e.state === 0 && !bdef(e).stand) { const sp = e.spd * slow * (e.enraged ? 1.3 : 0.8); if (d > 150) { e.x += Math.cos(ang) * sp * dt; e.y += Math.sin(ang) * sp * dt; } }
         // 技セット(boss-moves.js)があるボスは技の合間を短めにして、技そのものの見せ場を増やす
-        const cdMax = (SET ? (e.enraged ? 0.7 : 1.2) * (SET.cdMul || 1) : (e.enraged ? 1.1 : 1.9)) / (DIFF.dmg > 1.5 ? 1.15 : 1) * (FAST ? 0.45 : 1) * (tense() ? TENSE.cd : 1);      // SET.cdMul：大討伐戦ボスは技の合間が短い
+        const cdMax = (SET ? (e.enraged ? 0.7 : 1.2) * (SET.cdMul || 1) : (e.enraged ? 1.1 : 1.9)) / (DIFF.dmg > 1.5 ? 1.15 : 1) * (FAST ? 0.45 : 1) * (tense() ? TENSE.cd : 1) * ldTech().cooldown;      // SET.cdMul：大討伐戦ボスは技の合間が短い
         if (e.state === 0 && e.t > cdMax) {
             if (SET) { const md = pickMove(e); if (md) { startMove(e, md, ang); return; } }
             const pat = pats[e.patIdx % pats.length]; e.patIdx++; e.t = 0;
             const k = ed(e) * (e.enraged ? 1.15 : 1);
-            if (pat === 'radial') { const n = e.enraged ? 26 : 18, off = rnd(0, 6.28); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + i * Math.PI * 2 / n, 250, k, 8, 4, bdef(e).color); }
-            else if (pat === 'volley') { const n = e.enraged ? 11 : 7; for (let i = 0; i < n; i++) bullet(e.x, e.y, ang + (i - (n - 1) / 2) * 0.17, 360, k, 8, 3.2, bdef(e).color); }
+            if (pat === 'radial') { const n = (e.enraged ? 26 : 18) + ldTech().extraProjectiles, off = rnd(0, 6.28); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + i * Math.PI * 2 / n, 250, k, 8, 4, bdef(e).color); }
+            else if (pat === 'volley') { const n = (e.enraged ? 11 : 7) + ldTech().extraProjectiles; for (let i = 0; i < n; i++) bullet(e.x, e.y, ang + (i - (n - 1) / 2) * 0.17, 360, k, 8, 3.2, bdef(e).color, 0, { ldHom: true }); }
             else if (pat === 'slam') { const alive = alivePlayersPos(); alive.forEach(p => telegraph(p.x, p.y, 120, 1.2, k * 1.6, bdef(e).color)); telegraph(e.x, e.y, 150, 1.2, k * 1.4, bdef(e).color); }
             else if (pat === 'charge') { e.state = 1; e.aim = ang; e.t = 0; }
-            else if (pat === 'summon') { const def = stage.enemies[0]; for (let i = 0; i < (e.enraged ? 6 : 4); i++) { const m = spawnEnemy(def, e.x + rnd(-120, 120), e.y + rnd(-120, 120), false); m.hp = m.maxHp = Math.round(m.maxHp * 0.7); } }
+            else if (pat === 'summon') { const def = stage.enemies[0]; for (let i = 0; i < (e.enraged ? 6 : 4) + ldTech().extraProjectiles; i++) { const m = spawnEnemy(def, e.x + rnd(-120, 120), e.y + rnd(-120, 120), false); m.hp = m.maxHp = Math.round(m.maxHp * 0.7); } }
             else if (pat === 'spiral') { e.state = 3; e.t = 0; e.spin = 0; }
         } else if (e.state >= 10 && e.mv) { // 技の実行中
             runMove(e, dt);
-        } else if (e.state === 1) { // 突進（予告0.6秒→突進0.7秒）
-            if (e.t < 0.6) { /* 予告中：その場で構える */ } else if (e.t < 1.3) { e.x += Math.cos(e.aim) * 620 * dt; e.y += Math.sin(e.aim) * 620 * dt; } else { e.state = 0; e.t = 0; }
-        } else if (e.state === 3) { // 渦巻き弾
-            e.spin += dt * 9; if (Math.floor(e.t * 14) !== Math.floor((e.t - dt) * 14)) { bullet(e.x, e.y, e.spin, 240, ed(e) * 0.8, 7, 4, bdef(e).color); bullet(e.x, e.y, e.spin + Math.PI, 240, ed(e) * 0.8, 7, 4, bdef(e).color); }
+        } else if (e.state === 1) { // 突進（予告→突進。難易度で予告が短く、突進が速くなる）
+            const tech = ldTech(), wind = 0.6 * tech.telegraph;
+            if (e.t < wind) { e.aim = ang; /* 予告中：狙いを合わせ続ける */ } else if (e.t < wind + 0.7) { const dashSpd = 620 * tech.bulletSpeed; e.x += Math.cos(e.aim) * dashSpd * dt; e.y += Math.sin(e.aim) * dashSpd * dt; } else { e.state = 0; e.t = 0; }
+        } else if (e.state === 3) { // 渦巻き弾（難易度で腕が増える）
+            e.spin += dt * 9; if (Math.floor(e.t * 14) !== Math.floor((e.t - dt) * 14)) { const arms = 2 + Math.ceil(ldTech().extraProjectiles / 2); for (let ai = 0; ai < arms; ai++) bullet(e.x, e.y, e.spin + ai * Math.PI * 2 / arms, 240, ed(e) * 0.8, 7, 4, bdef(e).color); }
             if (e.t > 2.2) { e.state = 0; e.t = 0; }
         }
     }
@@ -1367,7 +1413,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         else netAnnounce((def.stun ? '⚡ ' : '⚔ ') + def.name + (def.stun ? '！　当たるとスタン' : ''), def.stun ? 1500 : 1000);
     }
     function endMove(e) {
-        const rec = e.mv ? e.mv.def.rec : 0.5;
+        const rec = (e.mv ? e.mv.def.rec : 0.5) * ldTech().cooldown;
         e.mv = null; e.state = 0; e.air = 0; e.t = -rec;
     }
     function runMove(e, dt) {
@@ -1409,6 +1455,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         const aimNow = () => { const p = nearestPlayer(e.x, e.y); return p ? Math.atan2(p.y - e.y, p.x - e.x) : m.ang; };
         const ang = (s.aim === 'l' ? m.ang : aimNow()) + (s.off || 0) * Math.PI / 180;
         const shape = { stun: s.stun, rep: s.rep, gap: s.gap };
+        const tech = ldTech(), extra = tech.extraProjectiles;
         switch (s.k) {
             case 'qarea': case 'qbul': case 'qsum': case 'qmove': case 'qfx': if (QB) QB.step(e, m, s); break;      // クエスト：細かい攻撃の部品（範囲・弾・手下・移動・自分への効果）
             case 'tp': {        // 瞬間移動：いちばん近いプレイヤーの近くへ一瞬で詰める（魔装合体ヴェルスザーク）
@@ -1421,7 +1468,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
                 break;
             }
             case 'beamfan': {   // ボスから扇状に、細いビームを何本も撃つ
-                const n = Math.max(1, s.n | 0);
+                const n = Math.max(1, s.n | 0) + extra;
                 for (let i = 0; i < n; i++) telegraph(e.x, e.y, s.r, s.tele * tm, dmg, c, Object.assign({ sh: 'line', a: ang + (n > 1 ? (i - (n - 1) / 2) * (s.sp || 0) / (n - 1) : 0), w: s.w }, shape));
                 break;
             }
@@ -1433,7 +1480,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             }
             case 'blast': {     // 標的の周りに砲口を並べ、標的へ向けて撃つ（ガスターブラスター風）
                 const al = alivePlayersPos(); if (!al.length) break;
-                const tg = al[Math.floor(Math.random() * al.length)], n = Math.round(s.n * (en ? 1.15 : 1)), R = s.R || 440, off = rnd(0, 6.28);
+                const tg = al[Math.floor(Math.random() * al.length)], n = Math.round(s.n * (en ? 1.15 : 1)) + extra, R = s.R || 440, off = rnd(0, 6.28);
                 for (let i = 0; i < n; i++) {
                     const a0 = off + i * Math.PI * 2 / n, x = clamp(tg.x + Math.cos(a0) * R, 40, WORLD_W - 40), y = clamp(tg.y + Math.sin(a0) * R, 40, WORLD_H - 40);
                     telegraph(x, y, 40, s.tele * tm, 0, '#ffd36a', { sh: 'portal' });
@@ -1443,7 +1490,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             }
             case 'wall': {      // 画面を横切る弾の壁。隙間が1か所だけある
                 const al = alivePlayersPos(); const tg = al.length ? al[Math.floor(Math.random() * al.length)] : { x: WORLD_W / 2, y: WORLD_H / 2 };
-                const horiz = s.dir === 'h' || (s.dir === 'rand' && Math.random() < 0.5), gapW = (s.gapW || 190) * (en ? 0.92 : 1), sp = s.spd || 320, step = 30;
+                const horiz = s.dir === 'h' || (s.dir === 'rand' && Math.random() < 0.5), gapW = (s.gapW || 190) * (en ? 0.92 : 1) / tech.range, sp = s.spd || 320, step = 30;   // 高難易度ほど壁の隙間が狭い
                 if (horiz) {
                     const gx = clamp(tg.x + rnd(-260, 260), gapW, WORLD_W - gapW), fromTop = Math.random() < 0.5;
                     for (let x = 14; x < WORLD_W; x += step) if (Math.abs(x - gx) > gapW / 2) bullet(x, fromTop ? -10 : WORLD_H + 10, fromTop ? Math.PI / 2 : -Math.PI / 2, sp, dmg, 10, WORLD_H / sp + 0.8, c);
@@ -1455,7 +1502,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             }
             case 'cone': telegraph(e.x, e.y, s.r, s.tele * tm, dmg, c, Object.assign({ sh: 'cone', a: ang, arc: s.arc }, shape)); break;
             case 'line': telegraph(e.x, e.y, s.r, s.tele * tm, dmg, c, Object.assign({ sh: 'line', a: ang, w: s.w }, shape)); break;
-            case 'warn': m.wAng = ang; telegraph(e.x, e.y, s.r, s.tele * tm, 0, '#ff9a5a', { sh: 'line', a: ang, w: s.w }); break;
+            case 'warn': m.wAng = ang; telegraph(e.x, e.y, s.r, s.tele * tm, 0, '#ff9a5a', { sh: 'line', a: ang, w: s.w, ldKeepTime: true }); break;
             case 'ring': telegraph(e.x, e.y, s.r, s.tele * tm, dmg, c, shape); break;
             case 'donut': telegraph(e.x, e.y, s.r, s.tele * tm, dmg, c, Object.assign({ sh: 'donut', ri: s.ri }, shape)); break;
             case 'at': {
@@ -1466,7 +1513,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             }
             case 'rain': {
                 const al = alivePlayersPos(); if (!al.length) break;
-                const n = Math.round(s.n * (en ? 1.25 : 1));
+                const n = Math.round(s.n * (en ? 1.25 : 1)) + extra;
                 for (let i = 0; i < n; i++) {
                     const b = al[Math.floor(Math.random() * al.length)];
                     const x = i === 0 ? b.x : clamp(b.x + rnd(-380, 380), 40, WORLD_W - 40), y = i === 0 ? b.y : clamp(b.y + rnd(-300, 300), 40, WORLD_H - 40);
@@ -1476,13 +1523,14 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             }
             case 'dash': {
                 const da = (s.aim === 'l' ? m.ang : (m.wAng != null ? m.wAng : aimNow())) + (s.off || 0) * Math.PI / 180;
-                m.act = { k: 'dash', el: 0, dur: s.dur, spd: s.spd, ang: da };
+                m.act = { k: 'dash', el: 0, dur: s.dur, spd: s.spd * tech.bulletSpeed, ang: da };
                 break;
             }
             case 'leap': {
                 const p = nearestPlayer(e.x, e.y); const tx = clamp(p ? p.x : e.x, 60, WORLD_W - 60), ty = clamp(p ? p.y : e.y, 60, WORLD_H - 60);
-                telegraph(tx, ty, s.r, s.dur, dmg, c, shape);                 // 着地点を予告（着地の瞬間に爆発）
-                m.act = { k: 'leap', el: 0, dur: s.dur, sx: e.x, sy: e.y, tx: tx, ty: ty };
+                const leapDur = Math.max(0.18, s.dur * tech.telegraph);
+                telegraph(tx, ty, s.r, leapDur, dmg, c, shape);                 // 着地点を予告（着地の瞬間に爆発。高難易度ほど跳躍が速い）
+                m.act = { k: 'leap', el: 0, dur: leapDur, sx: e.x, sy: e.y, tx: tx, ty: ty };
                 break;
             }
             case 'pull': {    // 全員を、ボスの足元へ引き寄せる（重力）
@@ -1493,7 +1541,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             case 'ports': {   // ゲートキーパー：標的の周りに「門」を開く
                 const al = alivePlayersPos(); if (!al.length) break;
                 const tg = al[Math.floor(Math.random() * al.length)];
-                const n = Math.round(s.n * (en ? 1.2 : 1)), R = s.R || 420, list = [];
+                const n = Math.round(s.n * (en ? 1.2 : 1)) + extra, R = s.R || 420, list = [];
                 const cl = (v, hi) => clamp(v, 40, hi - 40);
                 if (s.mode === 'around') { const off = rnd(0, 6.28); for (let i = 0; i < n; i++) { const a0 = off + i * Math.PI * 2 / n, x = cl(tg.x + Math.cos(a0) * R, WORLD_W), y = cl(tg.y + Math.sin(a0) * R, WORLD_H); list.push({ x: x, y: y, a: Math.atan2(tg.y - y, tg.x - x) }); } }
                 else if (s.mode === 'sky') { for (let i = 0; i < n; i++) list.push({ x: cl(tg.x + (i - (n - 1) / 2) * (s.gapX || 140) + rnd(-20, 20), WORLD_W), y: cl(tg.y - R, WORLD_H), a: Math.PI / 2 }); }
@@ -1510,7 +1558,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
                     let a = p.a;
                     if (s.track && al.length) { let best = al[0], bd = 1e9; al.forEach(q => { const dd = dist(p.x, p.y, q.x, q.y); if (dd < bd) { bd = dd; best = q; } }); a = Math.atan2(best.y - p.y, best.x - p.x); }
                     const per = s.per || 1;
-                    for (let k = 0; k < per; k++) bullet(p.x, p.y, a + (per > 1 ? (k - (per - 1) / 2) * (s.sp || 0.12) : 0) + rnd(-0.03, 0.03), s.spd, dmg, 10, 3.8, '#ffe9a0', 1);
+                    for (let k = 0; k < per; k++) bullet(p.x, p.y, a + (per > 1 ? (k - (per - 1) / 2) * (s.sp || 0.12) : 0) + rnd(-0.03, 0.03), s.spd, dmg, 10, 3.8, '#ffe9a0', 1, { ldHom: true });
                 });
                 break;
             }
@@ -1524,12 +1572,12 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
                 });
                 break;
             }
-            case 'fan': { const n = Math.round(s.n * (en ? 1.3 : 1)); for (let i = 0; i < n; i++) bullet(e.x, e.y, ang + (i - (n - 1) / 2) * s.sp, s.spd, dmg, 8, 3.4, s.c || bdef(e).color); break; }
-            case 'rad': { const n = Math.round(s.n * (en ? 1.3 : 1)), off = rnd(0, 6.28); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + i * Math.PI * 2 / n, s.spd, dmg, 8, 4, s.c || bdef(e).color); break; }
-            case 'spiral': m.act = { k: 'spiral', el: 0, dur: s.dur, spd: s.spd, arms: s.arms || 2, acc: 0, spin: rnd(0, 6.28), dmg: dmg, c: s.c || null }; break;
+            case 'fan': { const n = Math.round(s.n * (en ? 1.3 : 1)) + extra; for (let i = 0; i < n; i++) bullet(e.x, e.y, ang + (i - (n - 1) / 2) * s.sp, s.spd, dmg, 8, 3.4, s.c || bdef(e).color, 0, { ldHom: true }); break; }
+            case 'rad': { const n = Math.round(s.n * (en ? 1.3 : 1)) + extra, off = rnd(0, 6.28); for (let i = 0; i < n; i++) bullet(e.x, e.y, off + i * Math.PI * 2 / n, s.spd, dmg, 8, 4, s.c || bdef(e).color); break; }
+            case 'spiral': m.act = { k: 'spiral', el: 0, dur: s.dur, spd: s.spd, arms: (s.arms || 2) + Math.ceil(extra / 2), acc: 0, spin: rnd(0, 6.28), dmg: dmg, c: s.c || null }; break;
             case 'bag': {      // 黒須　三太郎：袋を投げる。落ちた場所で、中身（弾幕／手下／拾えるプレゼント／爆発する箱）が飛び出す
                 const al = alivePlayersPos(); if (!al.length) break;
-                const n = Math.round((s.n || 1) * (en ? 1.3 : 1));
+                const n = Math.round((s.n || 1) * (en ? 1.3 : 1)) + extra;
                 for (let i = 0; i < n; i++) {
                     const p = al[Math.floor(Math.random() * al.length)];
                     const x = clamp(p.x + (i === 0 ? 0 : rnd(-300, 300)), 60, WORLD_W - 60), y = clamp(p.y + (i === 0 ? 0 : rnd(-240, 240)), 60, WORLD_H - 60);
@@ -1540,7 +1588,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
                 break;
             }
             case 'summon': {
-                const def = stage.enemies[0], n = Math.round(s.n * (en ? 1.4 : 1));
+                const def = stage.enemies[0], n = Math.round(s.n * (en ? 1.4 : 1)) + extra;
                 for (let i = 0; i < n; i++) { const mm = spawnEnemy(def, e.x + rnd(-120, 120), e.y + rnd(-120, 120), false); mm.hp = mm.maxHp = Math.round(mm.maxHp * 0.7); }
                 break;
             }
@@ -1753,6 +1801,17 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             if ((e.invAt || 0) < Date.now() - 700) { e.invAt = Date.now(); popups.push({ x: e.x, y: e.y - e.r - 8, t: 0.8, text: 'ガード中', c: '#7fffd4' }); }
             e.flash = 0.05; return;
         }
+        // レベルデザイン調整：クイズ連動の与ダメージ倍率と、終盤ボスの弱点（クイズ正解で10秒開く）
+        try {
+            if (window.SBLevel && dmg > 0 && !e.pvp) {
+                dmg *= SBLevel.damageMult();
+                if (e.boss && (stage.world || 1) >= 4 && !stage.emergency && !AMB_ON && SBLevel.bossWeakOpen() && run.ldGim && run.ldGim.type === 'weakShare') dmg *= 1.5;
+                if (e.boss && (stage.world || 1) >= 4 && !stage.emergency && !AMB_ON && !SBLevel.bossWeakOpen()) {
+                    dmg *= 0.25;
+                    if ((e.weakAt || 0) < Date.now() - 1500) { e.weakAt = Date.now(); popups.push({ x: e.x, y: e.y - e.r - 10, t: 1.0, text: '弱点が閉じている…クイズに正解しよう', c: '#9fd0ff' }); }
+                }
+            }
+        } catch (err) { /* 調整ロジックの失敗でゲームは止めない */ }
         if (window.ClassPerks && dmg > 0) dmg = ClassPerks.dealMul(e, dmg);              // 職業パーク：与ダメージの補正
         if (window.Summoner && dmg > 0) dmg = Summoner.dealMul(e, dmg, o);               // サモナー：憑依中の攻撃力など
         o = Object.assign({}, o); if (dmg > 0) dmg = accAttack(dmg, o);
@@ -1824,7 +1883,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         const others = main && enemies.some(o => o !== e && o.boss && !o.echo && !o.dead && o.hp > 0);
         const last = main && !others && !(GMK === 'velzark' && !G.vzF);                    // 最後の1体を倒したときだけクリア＆ボスドロップ（ヴェルスザークは、合体するまでは「最後」ではない）
         if (window.SBSound) { SBSound.sfx(last ? 'bossdie' : (e.boss ? 'bossdie' : 'die')); if (last) SBSound.bgm('victory', stage.id); }      // 倒した：勝利の曲（結果画面へ）
-        const ev = { id: e.id, x: e.x, y: e.y, boss: last, part: (main && !last && !RUSH_ON) || !!e.noLoot, echo: !!e.echo, elite: !!e.elite, by: by, ilvl: SC.ilvl, ico: e.def.icon, col: e.def.color || '#fff', r: e.r, nm: String(e.def.name || ''), ar: e.arch || 'chaser', bs: !!e.boss, sp: !!e.lastSp };      // nm・ar・bs・sp：サモナーのソウル用（名前・動き・ボスか・精霊が倒したか）
+        const ev = { id: e.id, x: e.x, y: e.y, boss: last, rare: !!e.rareSpawn, part: (main && !last && !RUSH_ON) || !!e.noLoot, echo: !!e.echo, elite: !!e.elite, by: by, ilvl: SC.ilvl, ico: e.def.icon, col: e.def.color || '#fff', r: e.r, nm: String(e.def.name || ''), ar: e.arch || 'chaser', bs: !!e.boss, sp: !!e.lastSp };      // nm・ar・bs・sp：サモナーのソウル用（名前・動き・ボスか・精霊が倒したか）
         if (RUSH_ON && main) {      // ボスラッシュ：1体ごとに報酬（rb=1）、フェーズの最後の1体は豪華（rb=2）
             const pd = RUSHD.phases[Math.max(0, RS.ph - 1)] || RUSHD.phases[0];
             ev.rb = last ? 2 : 1; ev.ph = RS.ph; ev.fin = !!pd.final; ev.lw = pd.lootWorld; ev.ilvl = pd.ilvl; ev.src = e.rushSrc || '';
@@ -1994,6 +2053,14 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         killFx(ev);
         if (stage.quest && !ev.boss) run.qKills = (run.qKills || 0) + 1;      // クエストのランキング用：手下の撃破数
         if (stage.pvp || DBG || stage.quest) return;   // アリーナのボット・デバッグ戦闘・クエスト（報酬は依頼者が決めたもののみ）は戦利品なし
+        if (ev.rare) {   // レア出現（黄金スライム等）：大量コイン＋限定素材
+            run.stats.kills++;
+            const rc = Math.round((1 + stage.ilvl * 0.8) * 200 * (1 + A('goldPct')));
+            run.stats.coins += rc;
+            popups.push({ x: ev.x, y: ev.y - 30, t: 2.0, text: '✨ 黄金スライム撃破！ +' + rc + 'コイン', c: '#ffd84a', big: true });
+            rollMats('boss', ev.x, ev.y);
+            return;
+        }
         if (ev.part || ev.echo) {   // 双子の片方・召喚されたボス・安全弁：コインだけ
             run.stats.kills++; run.stats.coins += Math.round((1 + (ev.ilvl || stage.ilvl) * 0.8) * (ev.echo ? 6 : 3) * (1 + A('goldPct')));
             return;
@@ -2012,6 +2079,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             if (wg) setTimeout(() => announce(wg.unlock.clearText, 5200), 700);
         }
         run.stats.kills++;
+        try { if (window.SBLevel && ev.nm) SBLevel.noteEnemySeen(ev.nm); } catch (e) { /* 図鑑記録の失敗でゲームは止めない */ }
         try { if (window.SBAch && !DBG) SBAch.report('kill', ev.boss ? 1 : 0, weapon.type); } catch (e) { /* 実績の記録に失敗してもゲームは続ける */ }
         if (ev.rb) { rushKillReward(ev); return; }          // ボスラッシュ：専用の報酬
         { const al = A('rarePct') + DIFF.luck;      // アクセサリー：ボス・精鋭・雑魚の順に出にくい
@@ -2028,12 +2096,14 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         const coin = Math.round((1 + stage.ilvl * 0.8) * (ev.boss ? 25 : 1) * (1 + A('goldPct')));
         run.stats.coins += coin;
         const luck = A('dropPct');
-        const rareBonus = A('rarePct') + DIFF.luck + (ev.boss ? 0.8 : 0) + (ev.elite ? 0.5 : 0);
+        const rareBonus = A('rarePct') + DIFF.luck + (ev.boss ? 0.8 : 0) + (ev.elite ? 0.5 : 0) + (window.SBLevel ? SBLevel.dropLuckBonus() : 0);   // 加護・シーズンルールのドロップ補正
         rollMats(ev.boss ? 'boss' : (ev.elite ? 'elite' : 'mob'), ev.x, ev.y);
         if (ev.boss) {
             // ボス専用ドロップ：レア以上確定を2本＋通常ドロップ1本
             rollLoot(stage.bossDrops, rareBonus, 'rare', ev.x, ev.y, 'boss');
             rollLoot(stage.bossDrops, rareBonus, 'rare', ev.x + 22, ev.y, 'boss');
+            // レベルデザイン調整：難易度限定ドロップ枠（ハード以上で最低レア度つきの追加枠）
+            if (DIFF.dropMin) { rollLoot(stage.bossDrops, rareBonus + 0.5, DIFF.dropMin, ev.x, ev.y + 24, 'diff'); popups.push({ x: ev.x, y: ev.y - 58, t: 2.0, text: '🔥 ' + DIFF.name + '限定ドロップ枠', c: '#ffb35a', big: true }); }
             rollLoot(stage.drops, rareBonus, 'magic', ev.x - 22, ev.y, 'boss');
             rollArmor(rareBonus, 'rare', ev.x, ev.y - 20, 'boss'); if (Math.random() < 0.5) rollArmor(rareBonus, 'magic', ev.x + 18, ev.y - 24, 'boss');
             bossSetDrop('st_' + stage.id, (stage.boss && stage.boss.name) || ev.name || '', rareBonus, ev.x, ev.y);      // ボス専用のレアドロップ
@@ -2158,6 +2228,14 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         const w = HW.roll({ ilvl: L().ilvl, baseIds: pool, luck: luck, minRarity: minR, source: L().id + ':' + src });
         if (CORR_ON) BAG.weapons.push(w); else { const d = hwLoad(); d.weapons.push(w); hwSave(d); }
         run.stats.loot.push(w);
+        // レベルデザイン調整：レア以上の開封・鑑定演出と初入手のお知らせ
+        try {
+            const rIdx = HW.RARITY_ORDER.indexOf(w.rarity);
+            if (window.SBLevel && rIdx >= HW.RARITY_ORDER.indexOf('rare')) {
+                announce('🎁 鑑定中… ' + HW.rarityOf(w).label + '「' + w.name + '」を手に入れた！', 2800);
+                if (SBLevel.noteItemSeen(w.baseId || w.name)) popups.push({ x: x, y: y - 44, t: 2.2, text: '🆕 初入手！', c: '#ffe08a', big: true });
+            }
+        } catch (e) { /* 演出の失敗でゲームは止めない */ }
         popups.push({ x: x, y: y - 14, t: 1.6, text: '✦ ' + w.name, c: HW.rarityOf(w).color, big: true });
         fx.push({ k: 'ring', x: x, y: y, r: 0, max: 50, t: 0.5, life: 0.5, c: HW.rarityOf(w).color });
         refreshLootLog();
@@ -4828,7 +4906,8 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
     // 緊急ステージ（ニグス）のボスを倒した：混沌の結晶・昇華の結晶・武器・防具・アクセサリー（通常のボス報酬に上乗せ）
     function emgBossBonus(ev) {
         const rb = A('rarePct') + DIFF.luck;
-        run.stats.coins += Math.round((1 + stage.ilvl * 0.8) * 60 * (1 + A('goldPct')));
+        run.stats.coins += Math.round((1 + stage.ilvl * 0.8) * 60 * 5 * (1 + A('goldPct')));   // 緊急ステージは当たり：コイン5倍
+        rollMats('boss', ev.x, ev.y + 30);   // 限定素材枠
         rollLoot(stage.bossDrops, rb + 1.4, 'epic', ev.x + 24, ev.y, 'boss'); rollLoot(stage.bossDrops, rb + 1.8, 'legendary', ev.x - 24, ev.y + 14, 'boss');
         rollArmor(rb + 1.2, 'epic', ev.x, ev.y - 30, 'boss'); rollAcc(rb + 1.4, 'epic', ev.x - 30, ev.y + 30);
         const chaos = 3 + Math.floor(Math.random() * 3), sub = 1 + (Math.random() < 0.35 ? 1 : 0);      // 混沌の結晶 3〜5個／昇華の結晶 1〜2個
@@ -4843,7 +4922,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
     }
     function ambKillReward(ev) {      // 王を倒した：専用の報酬（大量のコイン・素材・エピック装備・レジェンダリー確定・称号）
         const rb = A('rarePct') + DIFF.luck;
-        run.stats.coins += Math.round((1 + 46 * 0.8) * 40 * (1 + A('goldPct')));
+        run.stats.coins += Math.round((1 + 46 * 0.8) * 40 * 3 * (1 + A('goldPct')));   // 襲撃は当たり：王のコイン3倍＋限定素材枠
         rollMats('boss', ev.x, ev.y); rollMats('boss', ev.x + 20, ev.y); rollMats('boss', ev.x - 20, ev.y);
         const pool = (window.STAGE_DATA.RUSH && window.STAGE_DATA.RUSH.lootPool) ? window.STAGE_DATA.RUSH.lootPool(5).bossDrops : [];
         if (pool.length) { rollLoot(pool, rb + 1.2, 'epic', ev.x, ev.y, 'ambush'); rollLoot(pool, rb + 1.6, 'epic', ev.x + 24, ev.y, 'ambush'); rollLoot(pool, rb + 2.0, 'legendary', ev.x, ev.y + 26, 'ambush'); }
@@ -6419,6 +6498,16 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             announce('🌀 無限回廊　階段を探して下へ！　持ち帰るには「脱出ゲート」から脱出', 3400);
         }
         else announce(stage.icon + ' ' + stage.name + (PVP ? '　スパーリングボットを倒せ！' : '　敵を倒してボスを呼び出せ！'), 2600);
+        // レベルデザイン調整：クイズ連動のリセットと、シーズン特殊ルール・加護・連勝の告知
+        try {
+            if (window.SBLevel) {
+                SBLevel.battleStart();
+                const rule = SBLevel.seasonRule(), bl = SBLevel.blessingOf(), stk = SBLevel.loadState().streak | 0;
+                if (rule) setTimeout(() => { if (run.phase === 'run') announce(rule.icon + ' シーズン特殊ルール「' + rule.name + '」：' + rule.desc, 3600); }, 2800);
+                if (bl) setTimeout(() => { if (run.phase === 'run') announce(bl.icon + ' 加護「' + bl.name + '」：' + bl.desc, 3000); }, 6600);
+                if (stk > 0) setTimeout(() => { if (run.phase === 'run') announce('🔥 連勝チャレンジ ' + stk + '連勝中！次回報酬 ×' + SBLevel.streakMult(stk) + '（全滅でリセット）', 3200); }, 9800);
+            }
+        } catch (e) { /* 告知の失敗でゲームは止めない */ }
         if (DBG) announce('🛠 デバッグ戦闘（報酬・クリア記録なし）' + (DBG.god ? '　無敵' : '') + (DBG.hp && DBG.hp !== 1 ? '　ボスHP×' + DBG.hp : ''), 3200);
         refreshLootLog();
     }
@@ -6483,6 +6572,17 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         try { if (window.SBAch) { if (PVP && !run.ghostMode) SBAch.report('pvp', win ? 1 : 0, weapon.type); if (RUSH_ON && win && diffIdx === RUSHD_EXTREME) SBAch.report('rushEx', 1, weapon.type); if (win && !PVP && !CORR_ON) SBAch.report('clear', stage.id); SBAch.evaluate(); } } catch (e) { /* 実績の記録に失敗してもゲームは続ける */ }
         if (win && stage.quest && !DBG) { try { questClear(); } catch (e) { /* 失敗してもリザルトは出す */ } }
         if (win && stage.xmas && !DBG) { try { xmasSubmit(); } catch (e) { /* 登録に失敗してもリザルトは出す */ } }
+        // レベルデザイン調整：格上/難易度/連勝/先行ボーナス・敗北報酬（コイン）の精算と、全体ボスへの貢献報告
+        try {
+            if (window.SBLevel && !DBG) {
+                run.ldSummary = SBLevel.settleStage({
+                    stage: stage, diffIdx: diffIdx, diffName: DIFF.name, isRush: RUSH_ON, win: !!win, kills: run.stats.kills,
+                    coinsEarned: run.stats.coins,
+                    isNormal: !PVP && !CORR_ON && !RUSH_ON && !RAID && !stage.quest && !stage.pvp
+                });
+                if (!PVP && run.stats.dmg > 0) SBLevel.reportWeeklyDamage(run.stats.dmg);
+            }
+        } catch (e) { /* 精算の失敗でリザルトは止めない */ }
         showResult(win, d || {});
     }
     function xmasNote(html, ms) {
@@ -6916,7 +7016,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             else return noTac ? false : tryTactic(e, dt, d, ang, los, K);
             return true;
         }
-        const K = MK_BY_I[e.mk | 0]; e.mt += dt;
+        const K = ldMeleeK(e.mk | 0); e.mt += dt;
         if (e.ma === 1) {
             if (e.mt < K.wind * 0.65 && K !== MK.mid) { e.maim = ang; e.mL = d; }      // 溜めの前半は標的を追って向きを合わせ、後半で向きを固定（動けば避けられる）
             if (e.mt >= K.wind) {
@@ -6948,16 +7048,16 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         return true;
     }
     function meleeP(e) {      // 今のフェーズの進み具合 { p: 0〜1, el: 経過秒 }（ゲストは、スナップショットが届いてからの時間を足す）
-        const K = MK_BY_I[e.mk | 0], el = (e.mt || 0) + (e.mrx ? Math.max(0, (performance.now() - e.mrx) / 1000) : 0);
+        const K = ldMeleeK(e.mk | 0), el = (e.mt || 0) + (e.mrx ? Math.max(0, (performance.now() - e.mrx) / 1000) : 0);
         const dur = e.ma === 1 ? K.wind : (e.ma === 2 ? K.strike : K.rec);
         return { p: clamp(el / dur, 0, 1), el: el };
     }
     function meleeShape(e) {
-        const K = MK_BY_I[e.mk | 0], a = e.maim || 0;
+        const K = ldMeleeK(e.mk | 0), a = e.maim || 0, tech = ldTech();
         if (K.shape === 'circle') { const L = Math.min(e.mL || e.r + 14, e.r + 14 + K.reach * mrc(e)); return { t: 'c', x: e.x + Math.cos(a) * L, y: e.y + Math.sin(a) * L, R: K.R * (e.boss ? 1.6 : 1) + e.r * 0.6 }; }
-        if (K.shape === 'lunge') { const L = e.r + K.reach * mrc(e) * 0.55; return { t: 'c', x: e.x + Math.cos(a) * L, y: e.y + Math.sin(a) * L, R: e.r + 24 }; }
-        if (K.shape === 'ring') return { t: 'r', x: e.x, y: e.y, R: e.r + K.reach * mrc(e) + 30 };
-        return { t: 'k', x: e.x, y: e.y, a: a, len: e.r + K.reach * mrc(e) + 25, arc: K.arc };
+        if (K.shape === 'lunge') { const L = e.r + K.reach * mrc(e) * 0.55; return { t: 'c', x: e.x + Math.cos(a) * L, y: e.y + Math.sin(a) * L, R: e.r + 24 * tech.range }; }
+        if (K.shape === 'ring') return { t: 'r', x: e.x, y: e.y, R: e.r + K.reach * mrc(e) + 30 * tech.range };
+        return { t: 'k', x: e.x, y: e.y, a: a, len: e.r + K.reach * mrc(e) + 25 * tech.range, arc: K.arc };
     }
     function meleeHitCheck(e) {      // 各自の画面で：攻撃の瞬間に、自分が範囲に入っていたらダメージ（1回の攻撃につき1回）
         if (e.pvp || e.hp <= 0 || me.dead || airborne() || e.mk >= 6) return;      // 跳んでいる間は、地上の近接攻撃に当たらない（技と飛び道具は予告・弾で判定）
@@ -6987,9 +7087,9 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         ctx.fill(); ctx.restore();
     }
     function meleeBodyXf(e) {      // 体の変形：溜め＝しゃがんで引く／攻撃＝攻撃方向へ伸びる（飲み込みは大きく膨らむ）
-        const K = MK_BY_I[e.mk | 0], P = meleeP(e), p = P.p, a = e.maim || 0, kb = e.boss ? 0.45 : 1; let st = 0, sq = 0, bx = 0;
-        if (e.ma === 1) { sq = 0.16 * p; bx = -9 * p; if (K === MK.engulf) { st = -0.15 * p; sq = -0.12 * p; } }
-        else if (e.ma === 2) { const s = Math.sin(p * Math.PI); st = (K === MK.engulf ? 1.0 : (K === MK.pounce ? 0.5 : 0.18)) * s; sq = (K === MK.engulf ? 0.35 : 0.1) * s; }
+        const K = ldMeleeK(e.mk | 0), P = meleeP(e), p = P.p, a = e.maim || 0, kb = e.boss ? 0.45 : 1; let st = 0, sq = 0, bx = 0;
+        if (e.ma === 1) { sq = 0.16 * p; bx = -9 * p; if (K.i === MK.engulf.i) { st = -0.15 * p; sq = -0.12 * p; } }
+        else if (e.ma === 2) { const s = Math.sin(p * Math.PI); st = (K.i === MK.engulf.i ? 1.0 : (K.i === MK.pounce.i ? 0.5 : 0.18)) * s; sq = (K.i === MK.engulf.i ? 0.35 : 0.1) * s; }
         else { const q = 1 - p; st = 0.12 * q; sq = -0.1 * q; }
         bx *= kb; st *= kb; sq *= kb; ctx.translate(e.x + Math.cos(a) * bx, e.y + Math.sin(a) * bx); ctx.rotate(a); ctx.scale(1 + st, 1 - sq); ctx.rotate(-a); ctx.translate(-e.x, -e.y);
     }
@@ -6998,7 +7098,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         const K = MK_BY_I[e.mk | 0], P = meleeP(e), p = P.p, sh = meleeShape(e), a = e.maim || 0, col = (e.def && e.def.color) || '#ff7a5a', id = e.id | 0, strike = e.ma === 2;
         MS = e.boss ? 1.5 : 1;
         ctx.save();
-        if (K === MK.engulf) {            // 飲み込み：粒が標的の円いっぱいに広がり、ぎゅっと縮む
+        if (K.i === MK.engulf.i) {            // 飲み込み：粒が標的の円いっぱいに広がり、ぎゅっと縮む
             const grow = strike ? 1 - Math.pow(1 - p, 3) : Math.max(0, 1 - P.el / (K.rec * 0.55)), N = e.boss ? 96 : 52;
             for (let i = 0; i < N; i++) {
                 const ang = mHash(id, i) * 6.283, rad = Math.sqrt(mHash(id, i + 99)) * sh.R * 0.95, t = strike ? grow : 1;
@@ -7007,8 +7107,8 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
                 mDot(sx0 + (tx - sx0) * t, sy0 + (ty - sy0) * t - Math.sin(t * 3.14) * 14, 6 + ((mHash(id, i + 5) * 6) | 0), i % 3 ? col : '#eaffef', (strike ? 0.9 : 0.85) * (grow > 0.02 ? 1 : 0));
             }
             for (let i = 0; i < 20; i++) { const ang = i / 20 * 6.283; mDot(sh.x + Math.cos(ang) * sh.R * grow, sh.y + Math.sin(ang) * sh.R * grow, 6, '#ffffff', 0.9 * (grow > 0.05 ? 1 : 0)); }
-        } else if (K === MK.claw || K === MK.slash || K === MK.swipe) {      // 爪・斬撃：弧をなぞる粒の軌跡（爪は3本、斬撃は1本）
-            const claws = K === MK.claw ? 3 : 1, fade = strike ? 1 : Math.max(0, 1 - P.el / (K.rec * 0.5));
+        } else if (K.i === MK.claw.i || K.i === MK.slash.i || K.i === MK.swipe.i) {      // 爪・斬撃：弧をなぞる粒の軌跡（爪は3本、斬撃は1本）
+            const claws = K.i === MK.claw.i ? 3 : 1, fade = strike ? 1 : Math.max(0, 1 - P.el / (K.rec * 0.5));
             for (let c = 0; c < claws; c++) {
                 const rr = claws === 1 ? e.r + K.reach * mrc(e) * 0.7 : e.r + K.reach * mrc(e) * (0.5 + 0.25 * c), delay = c * 0.14, pp = strike ? clamp((p - delay) / (1 - delay), 0, 1) : 1;
                 const a0 = a - K.arc / 2, a1 = a0 + K.arc * pp;
@@ -7019,7 +7119,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
                     if (i % 3 === 0) mDot(e.x + Math.cos(ang) * (rr + 8 * (mHash(id, i + c * 31) - 0.5) * 2), e.y + Math.sin(ang) * (rr + 8 * (mHash(id, i + c * 31 + 7) - 0.5) * 2), 3, '#ffffff', al * 0.7);
                 }
             }
-        } else if (K === MK.slam) {      // 叩きつけ：輪が広がり、破片が舞い上がる
+        } else if (K.i === MK.slam.i) {      // 叩きつけ：輪が広がり、破片が舞い上がる
             const grow = strike ? 1 - Math.pow(1 - p, 2) : 1, fade = strike ? 1 : Math.max(0, 1 - P.el / (K.rec * 0.5));
             for (let i = 0; i < 40; i++) { const ang = i / 40 * 6.283; mDot(e.x + Math.cos(ang) * sh.R * grow, e.y + Math.sin(ang) * sh.R * grow, 7, i % 2 ? col : '#ffffff', 0.9 * fade); }
             for (let i = 0; i < 18; i++) { const ang = mHash(id, i) * 6.283, rad = sh.R * (0.2 + 0.7 * mHash(id, i + 40)) * grow, t = strike ? p : 1; mDot(e.x + Math.cos(ang) * rad, e.y + Math.sin(ang) * rad - Math.sin(t * 3.14) * 34 * mHash(id, i + 9), 5, '#cfcfcf', 0.85 * fade); }
@@ -7516,6 +7616,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             (CORR_ON && run.escaped && d.ghost ? '<div style="margin:0 0 10px;padding:8px;border:2px solid #9fe8ff;border-radius:10px;color:#d8f4ff;text-align:center">仲間はまだ冒険中です。ここで町に戻ると、仲間の冒険も終わります（ホストのため）</div>' : '') +
             '<div>討伐数：' + run.stats.kills + '　与ダメージ：' + Math.round(run.stats.dmg) + '</div>' +
             '<div>コイン +' + (CORR_ON && !run.escaped ? 0 : run.stats.coins) + '　オーブ +' + (CORR_ON && !run.escaped ? 0 : run.stats.orbs) + '</div>' +
+            (run.ldSummary && run.ldSummary.lines.length ? '<div style="margin:6px 0;padding:8px;border:1px solid #ffd84a;border-radius:8px;background:rgba(120,90,20,.25);color:#ffe9a8">' + run.ldSummary.lines.map(l => '<div>' + escapeHtml(l) + '</div>').join('') + '</div>' : '') +
             (CORR_ON ? '<div>宝箱 ' + CF.st.chests + '個　ミミック ' + CF.st.mimics + '体　ボス討伐 ' + CF.st.bosses + '体</div>' : '') +
             (run.stats.items ? '<div style="margin:6px 0;color:#ffd9a0">特殊アイテム：' + Object.keys(run.stats.items).map(k => (HW.SPECIAL_ITEMS[k] ? HW.SPECIAL_ITEMS[k].icon + HW.SPECIAL_ITEMS[k].name : k) + '×' + run.stats.items[k]).join('　') + '</div>' : '') +
             '<h4>' + (CORR_ON && !run.escaped ? '失った' : '獲得した') + '素材（' + Object.keys(run.stats.mats).reduce((n, k) => n + run.stats.mats[k], 0) + '）</h4>' +
@@ -7571,18 +7672,111 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             curQ = { q: pick.q, a: pick.a, o: opts(pick.raw, quizPool[pick.s]), subj: pick.s, src: quizSrc, rev: rev };
         }
         quizLock = false;
-        el('quizQ').textContent = (curQ.rev ? '🔁 ' : '') + curQ.q;
+        // レベルデザイン調整：ボス戦では低確率で「逆転の一問」になる
+        let ldReverse = false;
+        try { if (window.SBLevel) ldReverse = SBLevel.quizQuestion(run.bossSpawned && !run.bossDead); } catch (e) { /* 無視 */ }
+        el('quizQ').textContent = (ldReverse ? '🔥逆転の一問！ ' : '') + (curQ.rev ? '🔁 ' : '') + curQ.q;
         const box = el('quizC'); box.innerHTML = '';
         curQ.o.forEach((o, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = (i + 1) + '. ' + o; b.dataset.v = o; b.addEventListener('click', () => answer(o, b)); box.appendChild(b); });
     }
     function answer(o, b) {
         if (quizLock || !curQ || run.phase === 'end') return; quizLock = true;
         if (window.SBMemory && !curQ.noLog) SBMemory.record({ q: curQ.q, a: curQ.a, subj: curQ.subj, src: curQ.src, ok: o === curQ.a });      // 忘却曲線の記録
-        if (o === curQ.a) { streak++; b.classList.add('ok'); if (window.SBSound) SBSound.sfx('correct'); addEnergy((25 + (streak >= 3 ? 10 : 0)) * P.energyMul); popups.push({ x: me.x, y: me.y - 40, t: 0.8, text: '+ENERGY', c: '#7fe3ff' }); setTimeout(nextQuiz, 300); }
-        else { streak = 0; b.classList.add('ng'); if (window.SBSound) SBSound.sfx('wrong'); Array.from(el('quizC').children).forEach(x => { if (x.dataset.v === curQ.a) x.classList.add('ok'); }); setTimeout(nextQuiz, 1300); }
+        if (o === curQ.a) {
+            streak++; b.classList.add('ok'); if (window.SBSound) SBSound.sfx('correct');
+            // レベルデザイン調整：正解の効果を可視化（問題数・エネルギー量・回復量・弱点開放・フィーバー・逆転）
+            let ld = null;
+            try { if (window.SBLevel) ld = SBLevel.quizAnswer(true); } catch (e) { /* 無視 */ }
+            const enGain = Math.round((25 + (streak >= 3 ? 10 : 0)) * P.energyMul * (window.SBLevel ? SBLevel.quizEnergyMult() : 1));
+            addEnergy(enGain);
+            const healed = addHp(me.maxHp * 0.02);   // 回復量は addHp 内の healMul（難易度の回復低下）を通る
+            popups.push({ x: me.x, y: me.y - 40, t: 0.9, text: '⭕ ' + (ld ? ld.correct + '/' + ld.count + '問 ' : '') + '+ENERGY ' + enGain + (healed > 0 ? '　HP+' + Math.round(healed) : ''), c: '#7fe3ff' });
+            if (ld && ld.weakOpened && run.bossSpawned && !run.bossDead && (stage.world || 1) >= 4) announce('🎯 ボスの弱点が開いた！（10秒）', 1400);
+            if (ld && ld.fever) announce('🔥 連続正解フィーバー！15秒間 与ダメージ×1.5', 2200);
+            if (ld && ld.reverseHit) {
+                const boss = enemies.find(e => e.boss && e.hp > 0 && !e.dead);
+                if (boss) { announce('🔥 逆転の一問！ボスに大ダメージ！', 2400); dealHit(boss, boss.maxHp * 0.08, { crit: true }); }
+            }
+            if (run.ldGim && run.ldGim.type === 'switches') run.ldGim.quizPress = Date.now();
+            setTimeout(nextQuiz, 300);
+        } else {
+            streak = 0; b.classList.add('ng'); if (window.SBSound) SBSound.sfx('wrong');
+            try { if (window.SBLevel) SBLevel.quizAnswer(false); } catch (e) { /* 無視 */ }
+            Array.from(el('quizC').children).forEach(x => { if (x.dataset.v === curQ.a) x.classList.add('ok'); }); setTimeout(nextQuiz, 1300);
+        }
     }
     function quizPick(i) { const b = el('quizC').children[i]; if (b) b.click(); }
     function toggleQuiz() { quizOn = !quizOn; el('quiz').style.display = quizOn ? 'block' : 'none'; }
+
+    // ---------- レベルデザイン調整：終盤ボスの協力ギミック ----------
+    // 第四世界以降の通常ステージボスに、ilvlで回る4種のギミックを付ける。
+    // 同時スイッチ／分身の同時撃破／回復チェック／弱点分担。ソロでもクイズ正解で代替できる。
+    function ldGimmickTick(dt) {
+        try {
+            if (!window.SBLevel || PVP || CORR_ON || RUSH_ON || RAID || AMB_ON || stage.quest || stage.emergency || (stage.world || 1) < 4) return;
+            if (!run.bossSpawned || run.bossDead || run.phase !== 'run') return;
+            const boss = enemies.find(e => e.boss && e.hp > 0 && !e.dead && !e.echo);
+            if (!boss) return;
+            if (!run.ldGim) {
+                const types = ['switches', 'twin', 'healCheck', 'weakShare'];
+                const type = types[(stage.ilvl || 0) % types.length];
+                run.ldGim = { type: type, t: 0, openUntil: 0, quizPress: 0, cloned: false, deadAt: 0, checkAt: run.time + 25 };
+                const msg = {
+                    switches: '🔘 協力ギミック「同時スイッチ」：2つのスイッチを同時に踏む（ソロはクイズ正解でも1つ押せる）とボスの守りが解ける！',
+                    twin: '👥 協力ギミック「分身の同時撃破」：ボスが分身したら、10秒以内に両方倒せ！',
+                    healCheck: '💚 協力ギミック「回復チェック」：25秒ごとに、直近12秒でクイズ正解していないと全体ダメージ！',
+                    weakShare: '🎯 協力ギミック「弱点分担」：クイズ正解で弱点が開き、その間ダメージ×1.5！'
+                }[type];
+                announce(msg, 4200);
+            }
+            const g = run.ldGim;
+            if (g.type === 'switches') {
+                const pts = [{ x: WORLD_W * 0.25, y: WORLD_H * 0.5 }, { x: WORLD_W * 0.75, y: WORLD_H * 0.5 }];
+                const players = alivePlayersPos();
+                const on = pts.map(pt => players.some(pl => dist(pl.x, pl.y, pt.x, pt.y) < 110));
+                const quizOn = Date.now() - (g.quizPress || 0) < 5000;
+                const pressed = (on[0] ? 1 : 0) + (on[1] ? 1 : 0) + (quizOn ? 1 : 0);
+                if (pressed >= 2 && Date.now() >= g.openUntil) {
+                    g.openUntil = Date.now() + 15000;
+                    announce('🔘 スイッチ同時押し成功！ボスの守りが15秒解けた！', 2400);
+                }
+                boss.inv = Date.now() >= g.openUntil;
+                if ((g.annAt || 0) < Date.now() - 6000 && boss.inv) { g.annAt = Date.now(); popups.push({ x: boss.x, y: boss.y - boss.r - 16, t: 1.4, text: '🔘 左右のスイッチを同時に踏め（クイズ正解でも可）', c: '#9fd0ff', big: true }); }
+            } else if (g.type === 'twin') {
+                if (!g.cloned && boss.hp <= boss.maxHp * 0.5) {
+                    g.cloned = true;
+                    const clone = spawnEnemy(boss.def, clamp(boss.x + 220, 60, WORLD_W - 60), boss.y, true, false);
+                    clone.echo = true; clone.hp = clone.maxHp = Math.round(boss.maxHp * 0.5);
+                    announce('👥 ボスが分身した！10秒以内に両方倒せ！', 3000);
+                }
+                if (g.cloned) {
+                    const clone = enemies.find(e => e.boss && e.echo);
+                    const bossAlive = boss.hp > 0, cloneAlive = clone && clone.hp > 0 && !clone.dead;
+                    if (bossAlive !== !!cloneAlive) {
+                        if (!g.deadAt) { g.deadAt = Date.now(); announce('⏳ あと10秒で復活する！もう片方を倒せ！', 2600); }
+                        else if (Date.now() - g.deadAt > 10000) {
+                            g.deadAt = 0;
+                            if (!bossAlive) { boss.dead = false; boss.hp = Math.round(boss.maxHp * 0.3); if (!enemies.includes(boss)) enemies.push(boss); }
+                            if (!cloneAlive && clone) { clone.dead = false; clone.hp = Math.round(clone.maxHp * 0.3); }
+                            announce('👥 分身が復活した…同時撃破が必要だ！', 2600);
+                        }
+                    } else g.deadAt = 0;
+                }
+            } else if (g.type === 'healCheck') {
+                if (run.time >= g.checkAt) {
+                    g.checkAt = run.time + 25;
+                    const recentQuiz = window.SBLevel && SBLevel.quizState && SBLevel.quizState.correct > (g.lastCorrect || 0);
+                    g.lastCorrect = window.SBLevel ? SBLevel.quizState.correct : 0;
+                    if (recentQuiz) announce('💚 回復チェック通過！クイズ正解がみんなを守った', 2200);
+                    else { announce('💚 回復チェック失敗！全体ダメージ！', 2600); if (!me.dead) hurtMe(0.08); }
+                } else if (g.checkAt - run.time <= 5 && (g.warnAt || 0) < run.time - 5) {
+                    g.warnAt = run.time;
+                    announce('💚 まもなく回復チェック！クイズに正解しよう', 2000);
+                }
+            }
+            // weakShare は dealHit 側で弱点開放中の倍率として処理する
+        } catch (e) { /* ギミックの失敗でゲームは止めない */ }
+    }
 
     // ---------- ループ ----------
     let last = performance.now(), skillT = 0;
@@ -7604,7 +7798,7 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
             if ((skillT -= dt) <= 0) { skillT = 0.1; updateSkillBar(); }
             if (window.InnateRuntime) { startInnatePassives(); InnateRuntime.update(dt); }
             if (CITY) cityVisUpdate(dt);
-            updateMe(dt); awUpdate(dt); updateShots(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); if (window.WSkill) WSkill.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
+            updateMe(dt); awUpdate(dt); updateShots(dt); ldGimmickTick(dt); classInit(); if (window.ClassFx) ClassFx.update(dt); if (window.ClassForms) ClassForms.update(dt); if (window.Summoner) Summoner.update(dt); if (window.WSkill) WSkill.update(dt); gmLocal(dt); updateDomains(dt); updateMinions(dt); updateGifts(dt); updateHealer(dt); corrUpdate(dt);
             if (DBG) { if (DBG.god) { me.invHard = 99; if (me.dead) { me.dead = false; me.hp = me.maxHp; } } if (DBG.energy !== false) me.energy = ENERGY_MAX; }   // デバッグ：無敵・エネルギー無限
             if (PVP && run.pvpMode) { syncPvpDummies(); if (isHost) pvpHostCheck(); }
             else if (DUEL) syncPvpDummies();      // 決闘中は敵のAIを動かさない（相手は通信で動く）

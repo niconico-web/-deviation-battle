@@ -259,13 +259,14 @@ function getStudyEfficiency() {
 function getOrbGrowthMult() {
     try { return (window.HW && window.HW.studyGrowthMult && window.HW.studyGrowthMult()) || 1; } catch (e) { return 1; }
 }
-// Lv50に届くまでは経験値・ステータス成長量が3倍（序盤を早く進められるように）
+// 経験値・ステータス成長量のブースト（段階制：Lv50未満×3、Lv50〜59×2、Lv60以降×1。
+// Lv50で一気に3倍鈍化する「崖」をならすための調整）
 const XP_BOOST_UNTIL_LEVEL = 50, XP_BOOST_MULT = 3;
 function getLevelXpBoost(player) {
     try {
         const p = player || ((typeof getPlayerData === 'function') ? getPlayerData() : null);
         const lv = p ? (p.level || calcLevel(p.xp || 0)) : 1;
-        return lv < XP_BOOST_UNTIL_LEVEL ? XP_BOOST_MULT : 1;
+        return lv < 50 ? 3 : (lv < 60 ? 2 : 1);
     } catch (e) { return 1; }
 }
 function calcStudyXp(s) { return Math.floor(Math.floor(s / 4) * getStudyEfficiency() * getLevelXpBoost()); }
@@ -287,7 +288,7 @@ function calcStatGain(s, player) {
     const gain = Math.max(base, Math.floor(base * growthMultiplier));
     return Math.max(gain, Math.round(gain * eff)) * boost;
 }
-function calcBattleXp(won, turns, damage) { const base = won ? 40 : 15; return base + Math.floor(turns * 3) + Math.floor(damage / 10); }
+function calcBattleXp(won, turns, damage) { const base = won ? 40 : 15; return Math.floor((base + Math.floor(turns * 3) + Math.floor(damage / 10)) * getLevelXpBoost()); }   // バトルXPにもブーストを適用（勉強との非対称を解消）
 
 function applyBattleRewards(won, turns, damage, options = {}) {
     // 報酬が既に適用されているかチェック
