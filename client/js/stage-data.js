@@ -485,7 +485,7 @@
 
     // ---- 第五世界のラスボス（ディメンション・キーパー）----
     add({
-        id: 'dimension_end', world: 5, bossOnly: true, power: { hp: 4.4, dmg: 2.5, spd: 1.0 }, reqOverride: 240000,
+        id: 'dimension_end', world: 5, bossOnly: true, power: { hp: 4.4, dmg: 2.5, spd: 1.0 }, reqOverride: 140000,   // 実効推奨 35,000（旧60,000から緩和）
         name: '次元の終点', icon: '🌀', ilvl: 46, bg: '#12061f', bg2: '#08030f',
         desc: 'すべての次元が行き着く、世界の一番外側。次元の番人ディメンション・キーパーは6つの核に守られている。核は放射状の技をスキルで跳ね返すと砕け、すべて砕くと門の主としての真の姿を現す。',
         enemies: [E('次元の影', '👤', 'chaser', '#d0a0ff')],
@@ -808,12 +808,12 @@
     // 難易度：敵のHP・攻撃・速さ・精鋭の出現率と、ドロップのレア度補正
     //  healRed : 回復系の効果（回復スキル・吸血・自然回復・撃破時回復・支援の回復など）がこの割合だけ弱くなる
     const DIFFS = [
-        { name: 'ノーマル',   hp: 1.0, dmg: 1.0, spd: 1.0,  elite: 0.10, luck: 0.0, healRed: 0,    color: '#3a6ee8', note: '標準。装備を整えながら進める難易度。' },
-        { name: 'ハード',     hp: 3.0, dmg: 2.0, spd: 1.10, elite: 0.18, luck: 0.8, healRed: 0,    color: '#d9812a', note: '敵が硬く強い（ノーマルの約3倍のHP・2倍の攻撃）。高レア武器が出やすい。' },
-        { name: 'ナイトメア', hp: 9,   dmg: 3.5, spd: 1.20, elite: 0.28, luck: 2.0, healRed: 0.5,  color: '#b03a3a', note: '被弾が痛い上級者向け（ハードのさらに約3倍のHP）。伝説武器を狙える。回復系の効果（回復スキル・吸血・自然回復など）が50%低下。' },
+        { name: 'ノーマル',   reward: 1, dropMin: null, hp: 1.0, dmg: 1.0, spd: 1.0,  elite: 0.10, luck: 0.0, healRed: 0,    color: '#3a6ee8', note: '標準。装備を整えながら進める難易度。' },
+        { name: 'ハード',     reward: 2, dropMin: 'magic', hp: 3.0, dmg: 2.0, spd: 1.10, elite: 0.18, luck: 0.8, healRed: 0,    color: '#d9812a', note: '敵が硬く強い（ノーマルの約3倍のHP・2倍の攻撃）。高レア武器が出やすい。' },
+        { name: 'ナイトメア', reward: 4, dropMin: 'rare', hp: 9,   dmg: 3.5, spd: 1.20, elite: 0.28, luck: 2.0, healRed: 0.5,  color: '#b03a3a', note: '被弾が痛い上級者向け（ハードのさらに約3倍のHP）。伝説武器を狙える。回復系の効果（回復スキル・吸血・自然回復など）が50%低下。' },
         // ---- ここから下は、さらに上の難易度。ひとつ下の難易度で、そのステージをクリアすると解放される ----
-        { name: 'エクストリーム', hp: 27, dmg: 6,   spd: 1.28, elite: 0.38, luck: 3.6, healRed: 0.75, color: '#8a3ad0', note: '一撃が致命傷になる超高難度。ナイトメアをクリアすると解放。伝説武器がさらに出やすい。回復系の効果が75%低下。' },
-        { name: 'インフェルノ',   hp: 80, dmg: 9,   spd: 1.35, elite: 0.48, luck: 5.5, healRed: 0.9,  color: '#e8402a', note: '最上位の難易度。ほぼ全ての攻撃を避けきる腕前と、完成した装備が必要。エクストリームをクリアすると解放。回復系の効果が90%低下。' }
+        { name: 'エクストリーム', reward: 8, dropMin: 'epic', hp: 27, dmg: 6,   spd: 1.28, elite: 0.38, luck: 3.6, healRed: 0.75, color: '#8a3ad0', note: '一撃が致命傷になる超高難度。ナイトメアをクリアすると解放。伝説武器がさらに出やすい。回復系の効果が75%低下。' },
+        { name: 'インフェルノ',   reward: 16, dropMin: 'legendary', hp: 80, dmg: 9,   spd: 1.35, elite: 0.48, luck: 5.5, healRed: 0.9,  color: '#e8402a', note: '最上位の難易度。ほぼ全ての攻撃を避けきる腕前と、完成した装備が必要。エクストリームをクリアすると解放。回復系の効果が90%低下。' }
     ];
 
     // ボスラッシュの難易度（イージー／ハード／ナイトメア／エクストリーム）

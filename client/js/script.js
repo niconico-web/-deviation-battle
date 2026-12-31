@@ -798,8 +798,28 @@ function applyStudyRewards(seconds) {
     try { if (window.SBAch) { SBAch.report('study', seconds); SBAch.evaluate(); } } catch (e) { /* 実績の記録に失敗しても勉強の報酬は渡す */ }
     const subject = document.getElementById("studyFocus").value;
     const stats = getStatsFromPlayer(player);
-    const gainedXp = calcStudyXp(seconds);
+    let gainedXp = calcStudyXp(seconds);
     let statGain = calcStatGain(seconds, player);
+    // レベルデザイン調整：加護「学びの加護」と、集中チャレンジ（完走で×1.5、途中終了は通常報酬のみ）
+    let ldStudyNote = '';
+    try {
+        if (window.SBLevel) {
+            const sm = SBLevel.studyMult();
+            if (sm !== 1) { gainedXp = Math.floor(gainedXp * sm); statGain = Math.floor(statGain * sm); }
+            const completed = seconds >= (studyDurationSec || 0) - 1;
+            if (SBLevel.studyChallengeOn()) {
+                if (completed) {
+                    gainedXp = Math.floor(gainedXp * SBLevel.CHALLENGE_STUDY_MUL);
+                    statGain = Math.floor(statGain * SBLevel.CHALLENGE_STUDY_MUL);
+                    ldStudyNote = '\n🔥 集中チャレンジ成功！報酬×' + SBLevel.CHALLENGE_STUDY_MUL;
+                } else {
+                    ldStudyNote = '\n🔥 集中チャレンジは未完走（通常報酬のみ）';
+                }
+                SBLevel.setStudyChallenge(false);
+                const cb = document.getElementById('sbStudyChallenge'); if (cb) cb.checked = false;
+            }
+        }
+    } catch (e) { /* 調整ロジックの失敗で勉強報酬は止めない */ }
     const oldLevel = player.level || calcLevel(player.xp || 0);
     
     // 圧倒的成長性をチェック
@@ -928,6 +948,18 @@ function applyStudyRewards(seconds) {
     if (hasApexWisdom) msg += "（叡智の頂発動中！）";
     else if (hasOverwhelmingGrowth) msg += "（圧倒的成長性発動中！）";
     if (gainedCoins > 0) msg += `\n30分以上の勉強ボーナス +${gainedCoins}コイン`;
+    if (ldStudyNote) msg += ldStudyNote;
+    // レベルデザイン調整：勉強完走時の「ひらめき」抽選（10分以上・1日3回まで）
+    try {
+        if (window.SBLevel && seconds >= (studyDurationSec || 0) - 1) {
+            const insp = SBLevel.rollInspiration(seconds);
+            if (insp) {
+                const pp = getPlayerData();
+                if (pp) { insp.apply(pp); localStorage.setItem('player', JSON.stringify(pp)); }
+                msg += '\n\n💡 ひらめき！ ' + insp.icon + ' ' + insp.text;
+            }
+        }
+    } catch (e) { /* 抽選の失敗で勉強報酬は止めない */ }
     if (droppedOrb && typeof getOrbDisplayName === "function") {
         msg += "\n\n★オーブを入手！★\n" + getOrbDisplayName(droppedOrb);
     }
