@@ -6991,6 +6991,16 @@ const SG_WAIT = 4.5, SG_DECAY = 12;      // 4.5秒パリィしなければ毎秒
         mid: { i: 7, shape: 'none', wind: 0.65, strike: 0.3, rec: 0.6, cd: 0.4, reach: 50, lunge: 0 }      // 中距離の技
     };
     const MK_BY_I = [MK.engulf, MK.claw, MK.slash, MK.slam, MK.pounce, MK.swipe, MK.cast, MK.mid];
+    // レベルデザイン調整を反映した近接攻撃の設定：溜めと硬直の長さを、敵の技量（ldTech）に合わせる。
+    // cast と mid は、ほかの場所で MK そのものと比べているので変えない。
+    const ldMeleeCache = {};
+    function ldMeleeK(i) {
+        const base = MK_BY_I[i] || MK.slash, tech = ldTech();
+        const tele = tech.telegraph || 1, cool = tech.cooldown || 1;
+        if (base === MK.cast || base === MK.mid || (tele === 1 && cool === 1)) return base;
+        const key = base.i + ':' + tele + ':' + cool;
+        return ldMeleeCache[key] || (ldMeleeCache[key] = Object.assign({}, base, { wind: base.wind * tele, rec: base.rec * cool }));
+    }
     //  ボスの通常攻撃：ザコと同じモーション（溜め→ドット攻撃→硬直）。範囲と粒は大きめ（mrc）。名前で系統を選ぶ
     function mrc(e) { return e.boss ? 1.9 : 1; }      // ボスは届く範囲が広い
     function bossMeleeOK(e) { const b = bdef(e); return !!(e.boss && !e.echo && !e.vz && !b.stand); }      // 歩いて近づくボスだけ（門・ギミック専用の据え置きボスは対象外）
