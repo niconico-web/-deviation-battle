@@ -79,8 +79,14 @@ function readLocal(name) { try { const t = fs.readFileSync(path.join(DATA_DIR, n
 //  ・自分だけが変えた → 自分のを使う　・相手だけが変えた → 相手のを使う　・両方変えた → 自分（いま動いているサーバー）を優先
 //  ・自分が消した → 消す（相手が変えていなければ）　・相手だけが足した → 残す（自分が知らないだけ）
 //  ・id つきの配列（市場のメールなど）は、idごとに同じ考え方で混ぜる
-const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x)) ? Object.keys(x).sort().reduce((o, kk) => (o[kk] = x[kk], o), {}) : x);
-const same = (a, b) => a === b || stable(a) === stable(b);
+// 中身が同じかを、文字列を作らずに比べる（以前は比べるたびに全体を並べ替えて文字列にしていて、大きいファイルでメモリを使い切っていた）
+const same = (a, b) => {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => same(v, b[i]));
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(k => Object.prototype.hasOwnProperty.call(b, k) && same(a[k], b[k]));
+};
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const idArr = (v) => Array.isArray(v) && v.length > 0 && v.every(e => isObj(e) && e.id != null);
 function merge3(b, l, r, depth) {
@@ -219,7 +225,8 @@ async function syncOnce(force) {
             if (failedKeys.has(name)) continue;      // 復元できなかったファイルは送らない
             const s = sigOf(name); if (s == null || (!force && sig.get(name) === s)) continue;
             const st = stat(name); if (st.fails > 0 && now - st.errAt < Math.min(60000, 2000 * st.fails * st.fails)) continue;      // 失敗中は、間をあけて再試行
-            if (!force && now - (lastSent.get(name) || 0) < (FAST.has(name) ? FAST_MS : SLOW_MS)) continue;
+            const gap = Math.max(FAST.has(name) ? FAST_MS : SLOW_MS, Math.min(60000, (st.size || 0) / 20));      // 大きいファイルは間隔をあける（1MBで50秒）
+            if (!force && now - (lastSent.get(name) || 0) < gap) continue;
             todo.push({ name: name, s: s, size: s.split(":")[1] | 0 });
         }
         todo.sort((a, b) => a.size - b.size);      // 小さいファイル（市場など）を先に。大きいファイルの失敗に、巻き込まれない

@@ -10,6 +10,13 @@ const app = express();
 // パッケージが�?�って�?な�?環�?でもサーバ�?�が落ちな�?よう、読み込みに失敗したら圧縮なしで動く�?
 try { app.use(require("compression")()); } catch (e) { console.warn("[server] compression が�?�って�?な�?ため圧縮なしで起動します�?npm install で有効化�?"); }
 app.use(express.json());
+// メモリの使用量を1分ごとに記録する（落ちる直前の様子を Render の Logs で確認するため）
+setInterval(() => {
+    const m = process.memoryUsage(), mb = v => Math.round(v / 1048576);
+    let files = [];
+    try { const dir = require("path").join(__dirname, "data"), fs = require("fs"); files = fs.readdirSync(dir).map(n => [n, fs.statSync(require("path").join(dir, n)).size]).sort((a, b) => b[1] - a[1]).slice(0, 3); } catch (e) { /* 記録できなくても動かす */ }
+    console.log("[mem] rss=" + mb(m.rss) + "MB heap=" + mb(m.heapUsed) + "MB ext=" + mb(m.external) + "MB " + files.map(f => f[0] + "=" + Math.round(f[1] / 1024) + "KB").join(" "));
+}, 60000).unref();
 // 帰らずの地の地下墓地：倒れた人の死体（再起動すると消える）。他の人はコインの3割（最大500）を1回だけ漁れる
 const corpses = [];
 app.post("/api/corpse", (req, res) => { const b = req.body || {}, coins = Math.min(500, Math.floor((Number(b.coins) || 0) * 0.3)); if (coins > 0) { corpses.push({ pid: String(b.pid), n: String(b.n).slice(0, 12), floor: Math.max(1, Math.min(99, b.floor | 0)), coins }); if (corpses.length > 100) corpses.shift(); } res.json({ ok: true }); });
